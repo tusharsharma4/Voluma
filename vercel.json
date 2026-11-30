@@ -5,7 +5,7 @@
       "destination": "/api/gutenberg?path=:path*"
     },
     {
-      "source": "/((?!api/|assets/|favicon\\.svg).*)",
+      "source": "/((?!api/|assets/|favicon\\.svg|robots\\.txt|sitemap\\.xml|site\\.webmanifest).*)",
       "destination": "/index.html"
     }
   ],

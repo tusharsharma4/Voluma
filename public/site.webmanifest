@@ -1,0 +1,16 @@
+{
+  "name": "Voluma — Interactive 3D Literary Library",
+  "short_name": "Voluma",
+  "description": "Read the top 100 best books of all time free online in a realistic 3D page-flipping reader.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FAF9F6",
+  "theme_color": "#FAF9F6",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

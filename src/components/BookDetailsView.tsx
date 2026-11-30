@@ -119,7 +119,7 @@ export function BookDetailsView({
             {showImage ? (
               <img
                 src={book.coverUrl}
-                alt={`${book.title} cover`}
+                alt={`${book.title} by ${book.author} book cover`}
                 onLoad={(e) => {
                   const img = e.currentTarget;
                   if (img.naturalWidth <= 10 || img.naturalHeight <= 10) {

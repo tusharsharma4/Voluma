@@ -3,10 +3,52 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#141414" />
+    <meta name="theme-color" content="#FAF9F6" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="shortcut icon" href="/favicon.svg" />
-    <title>Voluma. — Interactive 3D Literary Library</title>
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <title>Voluma — Read Free Books Online in Interactive 3D</title>
+    <meta
+      name="description"
+      content="Read the top 100 best books of all time free online in a realistic 3D page-flipping reader. Explore classic novels, sci-fi, mystery, philosophy, and upload your own PDFs."
+    />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://voluma.app/" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Voluma" />
+    <meta property="og:title" content="Voluma — Read Free Books Online in Interactive 3D" />
+    <meta
+      property="og:description"
+      content="Read the top 100 best books of all time free online in a realistic 3D page-flipping reader. Explore classic novels, sci-fi, mystery, philosophy, and upload your own PDFs."
+    />
+    <meta property="og:url" content="https://voluma.app/" />
+
+    <!-- Twitter Cards -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Voluma — Read Free Books Online in Interactive 3D" />
+    <meta
+      name="twitter:description"
+      content="Read the top 100 best books of all time free online in a realistic 3D page-flipping reader. Explore classic novels, sci-fi, mystery, philosophy, and upload your own PDFs."
+    />
+
+    <!-- WebSite Structured Data -->
+    <script id="voluma-seo-jsonld" type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "Voluma",
+        "url": "https://voluma.app/",
+        "potentialAction": {
+          "@type": "SearchAction",
+          "target": "https://voluma.app/?q={search_term_string}",
+          "query-input": "required name=search_term_string"
+        }
+      }
+    </script>
+
     <script>
       try {
         if (localStorage.getItem('voluma:site-theme') === 'dark') {

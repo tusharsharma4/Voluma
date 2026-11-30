@@ -5,7 +5,7 @@ interface CatalogGridProps {
   books: readonly BookEntry[];
   emptyHeading?: string;
   emptyBody?: string;
-  onSelectBook: (book: BookEntry) => void;
+  onSelectBook?: (book: BookEntry) => void;
   onResetFilters: () => void;
 }
 

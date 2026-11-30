@@ -1,4 +1,5 @@
 import { EditorialDocPage, type DocSection } from '../components/EditorialDocPage';
+import { useSEO } from '../hooks/useSEO';
 
 const ABOUT_SECTIONS: readonly DocSection[] = [
   {
@@ -164,6 +165,13 @@ const TERMS_SECTIONS: readonly DocSection[] = [
 ];
 
 export function AboutPage() {
+  useSEO({
+    title: 'About Voluma — Interactive 3D Literary Library',
+    description:
+      'Learn how Voluma brings 100 public-domain classics and local PDF/TXT uploads into a realistic 3D page-flipping reading experience.',
+    canonicalPath: '/about',
+  });
+
   return (
     <EditorialDocPage
       category="Resources"
@@ -176,6 +184,13 @@ export function AboutPage() {
 }
 
 export function PrivacyPage() {
+  useSEO({
+    title: 'Privacy Policy — Voluma',
+    description:
+      'Read Voluma’s privacy policy on local browser IndexedDB storage for PDF/TXT uploads, reading progress, and optional Google Sign-In sync.',
+    canonicalPath: '/privacy',
+  });
+
   return (
     <EditorialDocPage
       category="Legal"
@@ -188,6 +203,13 @@ export function PrivacyPage() {
 }
 
 export function TermsPage() {
+  useSEO({
+    title: 'Terms & Conditions — Voluma',
+    description:
+      'Terms and conditions governing your use of Voluma’s free 3D public-domain library and local PDF/TXT reader.',
+    canonicalPath: '/terms',
+  });
+
   return (
     <EditorialDocPage
       category="Legal"

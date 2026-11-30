@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import type { BookEntry, LastReadProgress } from '../types/book';
 import { EditorialCover } from './EditorialCover';
@@ -6,7 +7,7 @@ import { EditorialCover } from './EditorialCover';
 interface EditorialHeroProps {
   featuredBook: BookEntry;
   lastRead: LastReadProgress | null;
-  onOpenBook: (book: BookEntry) => void;
+  onOpenBook?: (book: BookEntry) => void;
 }
 
 export function EditorialHero({
@@ -77,14 +78,14 @@ export function EditorialHero({
           )}
 
           <div className="mt-7 flex flex-wrap items-center gap-4 sm:gap-5">
-            <button
-              type="button"
-              onClick={() => onOpenBook(featuredBook)}
+            <Link
+              to={`/book/${featuredBook.id}`}
+              onClick={() => onOpenBook?.(featuredBook)}
               className="inline-flex items-center gap-2 rounded-full bg-[#141414] px-6 py-3 text-xs font-medium tracking-wide text-white hover:bg-[#2D2D2D] dark:bg-[#F3F0EA] dark:text-[#121110] dark:hover:bg-white"
             >
               <span>Open in 3D</span>
               <ArrowRight className="h-3.5 w-3.5" />
-            </button>
+            </Link>
 
             <span className="text-xs text-[#73716C] dark:text-[#9A958C]">
               100 public-domain editions
@@ -94,9 +95,9 @@ export function EditorialHero({
 
         {/* Right Featured Book Showcase */}
         <div className="lg:col-span-5">
-          <button
-            type="button"
-            onClick={() => onOpenBook(featuredBook)}
+          <Link
+            to={`/book/${featuredBook.id}`}
+            onClick={() => onOpenBook?.(featuredBook)}
             className="group mx-auto flex flex-col items-center gap-5 text-center focus:outline-none sm:mx-0 sm:flex-row sm:items-center sm:gap-8 sm:text-left lg:justify-end"
           >
             <div
@@ -117,7 +118,7 @@ export function EditorialHero({
               {showImage ? (
                 <img
                   src={featuredBook.coverUrl}
-                  alt={`${featuredBook.title} cover`}
+                  alt={`${featuredBook.title} by ${featuredBook.author} book cover`}
                   onLoad={(e) => {
                     const img = e.currentTarget;
                     if (img.naturalWidth <= 10 || img.naturalHeight <= 10) {
@@ -149,7 +150,7 @@ export function EditorialHero({
                   : 'Full 3D Edition'}
               </p>
             </div>
-          </button>
+          </Link>
         </div>
       </div>
     </section>

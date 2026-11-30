@@ -20,6 +20,7 @@ import { FilterBar, type GenreFilter } from './components/FilterBar';
 import { Header } from './components/Header';
 import { useAuth } from './context/AuthContext';
 import { TOP_100_BOOKS } from './data/top100Books';
+import { getSiteBaseUrl, useSEO } from './hooks/useSEO';
 import { useSmoothScroll } from './hooks/useSmoothScroll';
 import { AboutPage, PrivacyPage, TermsPage } from './pages/InfoPages';
 import { deleteCachedBook, setCachedBook } from './services/bookLoader';
@@ -102,6 +103,11 @@ interface BookRouteProps {
   onProgressChange: (progress: LastReadProgress) => void;
 }
 
+function RouteSEO(props: Parameters<typeof useSEO>[0]) {
+  useSEO(props);
+  return null;
+}
+
 function BookDetailsRoute({
   findBookById,
   uploadedBooksReady,
@@ -116,12 +122,51 @@ function BookDetailsRoute({
   const navigate = useNavigate();
   const { bookId } = useParams<{ bookId: string }>();
   const numericId = Number(bookId);
+  const book = Number.isInteger(numericId) ? findBookById(numericId) : null;
+  const siteBaseUrl = getSiteBaseUrl();
+
+  const yearLabel = book
+    ? book.year < 0
+      ? `${Math.abs(book.year)} BCE`
+      : String(book.year)
+    : '';
+
+  useSEO({
+    title: book
+      ? `Read ${book.title} by ${book.author} Free Online — Voluma 3D`
+      : 'Voluma — Free Books Online | Interactive 3D Ebook Library',
+    description: book
+      ? `Read ${book.title} (${yearLabel}) by ${book.author} free online in an interactive 3D hardcover reader. ${book.summary.slice(0, 120)}`
+      : 'Read the top 100 best books of all time free online in a realistic 3D page-flipping reader.',
+    canonicalPath: book ? `/book/${book.id}` : '/',
+    ogType: book ? 'book' : 'website',
+    ogImage: book?.coverUrl || undefined,
+    noindex: !book || book.id < 0,
+    jsonLd:
+      book && book.id > 0
+        ? {
+            '@context': 'https://schema.org',
+            '@type': 'Book',
+            name: book.title,
+            author: {
+              '@type': 'Person',
+              name: book.author,
+            },
+            datePublished: String(book.year),
+            genre: book.genre,
+            ...(book.coverUrl ? { image: book.coverUrl } : {}),
+            inLanguage: 'en',
+            isAccessibleForFree: true,
+            url: `${siteBaseUrl}/book/${book.id}`,
+            description: book.summary,
+          }
+        : null,
+  });
 
   if (!bookId || !Number.isInteger(numericId)) {
     return <Navigate to="/" replace />;
   }
 
-  const book = findBookById(numericId);
   if (!book) {
     if (numericId < 0 && !uploadedBooksReady) {
       return (
@@ -177,6 +222,17 @@ function BookReaderRoute({
   const [searchParams] = useSearchParams();
   const { bookId } = useParams<{ bookId: string }>();
   const numericId = Number(bookId);
+  const book = Number.isInteger(numericId) ? findBookById(numericId) : null;
+
+  useSEO({
+    title: book ? `Reading ${book.title} — Voluma 3D` : 'Reading — Voluma 3D',
+    description: book
+      ? `Reading ${book.title} by ${book.author} in Voluma's interactive 3D hardcover book reader.`
+      : 'Reading in Voluma 3D.',
+    canonicalPath: book && book.id > 0 ? `/book/${book.id}` : '/',
+    noindex: true,
+    jsonLd: null,
+  });
 
   const handleUrlStateChange = useCallback(
     (page: number, isFullView: boolean) => {
@@ -201,7 +257,6 @@ function BookReaderRoute({
     return <Navigate to="/" replace />;
   }
 
-  const book = findBookById(numericId);
   if (!book) {
     if (numericId < 0 && !uploadedBooksReady) {
       return (
@@ -480,13 +535,6 @@ export default function App() {
     return sorted;
   }, [searchQuery, selectedGenre, sortBy, activeSection, savedSet]);
 
-  const handleOpenBookDetails = useCallback(
-    (book: BookEntry) => {
-      navigate(`/book/${book.id}`);
-    },
-    [navigate]
-  );
-
   const handleLaunch3D = useCallback(
     (book: BookEntry, prefetched?: LoadedBook | null) => {
       if (prefetched) {
@@ -640,15 +688,40 @@ export default function App() {
     searchQuery.trim() === '' &&
     selectedGenre === 'All';
 
+  const siteBaseUrl = getSiteBaseUrl();
+
+  const homeSeoProps = {
+    title: 'Voluma — Free Books Online | Interactive 3D Ebook Library',
+    description:
+      'Read free books online in Voluma’s interactive 3D book reader. Explore the best books to read, classic books online across fiction, sci-fi, mystery, and philosophy, or upload your own PDFs.',
+    canonicalPath: '/',
+    ogType: 'website' as const,
+    noindex: activeSection === 'saved' || searchQuery.trim().length > 0,
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: 'Voluma',
+      url: `${siteBaseUrl}/`,
+      potentialAction: {
+        '@type': 'SearchAction',
+        target: `${siteBaseUrl}/?q={search_term_string}`,
+        'query-input': 'required name=search_term_string',
+      },
+    },
+  };
+
   const libraryHomeElement = (
     <>
-      {showHero && (
+      {showHero ? (
         <EditorialHero
           featuredBook={featuredBook}
           lastRead={lastRead}
-          onOpenBook={handleOpenBookDetails}
         />
-      )}
+      ) : activeSection === 'library' ? (
+        <h1 className="sr-only">
+          Voluma — Free Books Online | Interactive 3D Ebook Library
+        </h1>
+      ) : null}
 
       {activeSection === 'saved' && (
         <div className="mx-auto max-w-7xl border-b border-[#EAE7E1] px-5 pt-10 pb-6 sm:px-8 dark:border-[#2A2825]">
@@ -698,7 +771,6 @@ export default function App() {
                     book={item.book}
                     badge={item.kind.toUpperCase()}
                     progressLabel={progressLabel}
-                    onSelect={handleOpenBookDetails}
                     onRemove={(id) => {
                       void handleDeleteUploadedBook(id);
                     }}
@@ -734,7 +806,6 @@ export default function App() {
                 ? 'Open any book details page and select Save to Library, or upload a PDF/TXT to keep it here.'
                 : 'Try adjusting your search or return to the full library.'
             }
-            onSelectBook={handleOpenBookDetails}
             onResetFilters={handleResetFilters}
           />
         </>
@@ -779,7 +850,15 @@ export default function App() {
 
       <main className="flex-1">
         <Routes>
-          <Route path="/" element={libraryHomeElement} />
+          <Route
+            path="/"
+            element={
+              <>
+                <RouteSEO {...homeSeoProps} />
+                {libraryHomeElement}
+              </>
+            }
+          />
           <Route
             path="/book/:bookId"
             element={

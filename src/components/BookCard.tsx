@@ -1,4 +1,5 @@
 import { useState, type MouseEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { Trash2 } from 'lucide-react';
 import type { BookEntry } from '../types/book';
 import { EditorialCover } from './EditorialCover';
@@ -7,7 +8,7 @@ interface BookCardProps {
   book: BookEntry;
   badge?: string;
   progressLabel?: string;
-  onSelect: (book: BookEntry) => void;
+  onSelect?: (book: BookEntry) => void;
   onRemove?: (bookId: number) => void;
 }
 
@@ -15,7 +16,7 @@ export function BookCard({ book, badge, progressLabel, onSelect, onRemove }: Boo
   const [tilt, setTilt] = useState({ rotateX: 0, rotateY: 0, active: false });
   const [coverFailed, setCoverFailed] = useState(false);
 
-  const handleMouseMove = (event: MouseEvent<HTMLButtonElement>) => {
+  const handleMouseMove = (event: MouseEvent<HTMLAnchorElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     const x = (event.clientX - rect.left) / rect.width;
     const y = (event.clientY - rect.top) / rect.height;
@@ -34,9 +35,9 @@ export function BookCard({ book, badge, progressLabel, onSelect, onRemove }: Boo
 
   return (
     <div className="group relative flex flex-col items-stretch">
-      <button
-        type="button"
-        onClick={() => onSelect(book)}
+      <Link
+        to={`/book/${book.id}`}
+        onClick={() => onSelect?.(book)}
         onMouseMove={handleMouseMove}
         onMouseLeave={handleMouseLeave}
         data-book-id={book.id}
@@ -74,7 +75,7 @@ export function BookCard({ book, badge, progressLabel, onSelect, onRemove }: Boo
           {showImage ? (
             <img
               src={book.coverUrl}
-              alt={`${book.title} cover`}
+              alt={`${book.title} by ${book.author} book cover`}
               loading="lazy"
               onLoad={(e) => {
                 const img = e.currentTarget;
@@ -104,7 +105,7 @@ export function BookCard({ book, badge, progressLabel, onSelect, onRemove }: Boo
             </p>
           )}
         </div>
-      </button>
+      </Link>
 
       {onRemove && (
         <button
