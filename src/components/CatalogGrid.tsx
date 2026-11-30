@@ -35,8 +35,8 @@ export function CatalogGrid({
   }
 
   return (
-    <section aria-label="Voluma book gallery" className="mx-auto max-w-7xl px-5 py-10 sm:px-8 lg:py-12">
-      <div className="grid grid-cols-2 gap-x-8 gap-y-12 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+    <section aria-label="Voluma book gallery" className="mx-auto max-w-7xl px-4 py-8 sm:px-8 sm:py-10 lg:py-12">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-10 lg:grid-cols-4 xl:grid-cols-5 xl:gap-x-8 xl:gap-y-12">
         {books.map((book) => (
           <BookCard key={book.id} book={book} onSelect={onSelectBook} />
         ))}

@@ -19,12 +19,12 @@ export function FilterBar({
   const genres: readonly GenreFilter[] = ['All', ...BOOK_GENRES];
 
   return (
-    <div id="genre-bar" className="mx-auto max-w-7xl px-5 pt-8 pb-2 sm:px-8">
-      <div className="flex flex-col gap-4 border-b border-[#EAE7E1] pb-5 md:flex-row md:items-center md:justify-between dark:border-[#2A2825]">
+    <div id="genre-bar" className="mx-auto max-w-7xl px-4 pt-6 pb-2 sm:px-8 sm:pt-8">
+      <div className="flex flex-col gap-3.5 border-b border-[#EAE7E1] pb-4 sm:gap-4 sm:pb-5 md:flex-row md:items-center md:justify-between dark:border-[#2A2825]">
         {/* Minimal Scandinavian Category Chips */}
         <nav
           aria-label="Filter by genre"
-          className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5"
+          className="no-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-0.5 whitespace-nowrap sm:mx-0 sm:px-0"
         >
           {genres.map((genre) => {
             const active = selectedGenre === genre;
@@ -33,7 +33,7 @@ export function FilterBar({
                 key={genre}
                 type="button"
                 onClick={() => onSelectGenre(genre)}
-                className={`shrink-0 rounded-sm px-3.5 py-1.5 text-xs font-medium tracking-tight transition-colors ${
+                className={`shrink-0 rounded-sm px-3.5 py-1.5 text-xs font-medium tracking-tight whitespace-nowrap ${
                   active
                     ? 'bg-[#141414] text-white dark:bg-[#F3F0EA] dark:text-[#121110]'
                     : 'bg-[#F2F0EB] text-[#141414] hover:bg-[#E7E4DC] dark:bg-[#1C1B19] dark:text-[#F3F0EA] dark:hover:bg-[#262421]'

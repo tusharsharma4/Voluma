@@ -35,9 +35,9 @@ export function EditorialHero({
   return (
     <section
       aria-label="Featured volume"
-      className="mx-auto max-w-7xl border-b border-[#EAE7E1] px-5 py-12 sm:px-8 lg:py-16 dark:border-[#2A2825]"
+      className="mx-auto max-w-7xl border-b border-[#EAE7E1] px-4 py-10 sm:px-8 lg:py-16 dark:border-[#2A2825]"
     >
-      <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-12">
+      <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-12">
         {/* Left Editorial Column */}
         <div className="lg:col-span-7">
           <p className="text-[11px] font-medium tracking-[0.18em] uppercase text-[#73716C] dark:text-[#9A958C]">
@@ -50,11 +50,11 @@ export function EditorialHero({
             )}
           </p>
 
-          <h1 className="mt-3 font-display text-5xl leading-[1.02] font-normal tracking-tight text-[#141414] sm:text-6xl lg:text-[64px] dark:text-[#F3F0EA]">
+          <h1 className="mt-3 font-display text-4xl leading-[1.04] font-normal tracking-tight text-[#141414] sm:text-5xl lg:text-[64px] dark:text-[#F3F0EA]">
             {isContinuing ? 'Continue reading.' : 'Step inside the page.'}
           </h1>
 
-          <p className="mt-4 max-w-xl text-base leading-relaxed text-[#73716C] dark:text-[#9A958C]">
+          <p className="mt-4 max-w-xl text-sm leading-relaxed text-[#73716C] sm:text-base dark:text-[#9A958C]">
             {featuredBook.summary}
           </p>
 
@@ -76,11 +76,11 @@ export function EditorialHero({
             </div>
           )}
 
-          <div className="mt-7 flex items-center gap-5">
+          <div className="mt-7 flex flex-wrap items-center gap-4 sm:gap-5">
             <button
               type="button"
               onClick={() => onOpenBook(featuredBook)}
-              className="inline-flex items-center gap-2 rounded-full bg-[#141414] px-6 py-3 text-xs font-medium tracking-wide text-white transition-colors hover:bg-[#2D2D2D] dark:bg-[#F3F0EA] dark:text-[#121110] dark:hover:bg-white"
+              className="inline-flex items-center gap-2 rounded-full bg-[#141414] px-6 py-3 text-xs font-medium tracking-wide text-white hover:bg-[#2D2D2D] dark:bg-[#F3F0EA] dark:text-[#121110] dark:hover:bg-white"
             >
               <span>Open in 3D</span>
               <ArrowRight className="h-3.5 w-3.5" />
@@ -97,10 +97,10 @@ export function EditorialHero({
           <button
             type="button"
             onClick={() => onOpenBook(featuredBook)}
-            className="group flex items-center gap-6 text-left focus:outline-none sm:gap-8 lg:justify-end"
+            className="group mx-auto flex flex-col items-center gap-5 text-center focus:outline-none sm:mx-0 sm:flex-row sm:items-center sm:gap-8 sm:text-left lg:justify-end"
           >
             <div
-              className="relative aspect-[2/3] w-36 shrink-0 overflow-hidden rounded-r-[3px] rounded-l-[1px] bg-[#F4F1EA] transition-transform duration-300 ease-out group-hover:-translate-y-1.5 sm:w-44 dark:bg-[#1C1B19]"
+              className="relative aspect-[2/3] w-44 max-w-[220px] shrink-0 overflow-hidden rounded-r-[3px] rounded-l-[1px] bg-[#F4F1EA] transition-transform duration-300 ease-out group-hover:-translate-y-1.5 sm:w-44 dark:bg-[#1C1B19]"
               style={{
                 boxShadow: '0 22px 36px -12px rgba(0, 0, 0, 0.34)',
               }}
@@ -132,11 +132,11 @@ export function EditorialHero({
               )}
             </div>
 
-            <div className="min-w-0 max-w-[210px]">
+            <div className="min-w-0 max-w-[230px]">
               <p className="text-[11px] font-medium tracking-[0.14em] uppercase text-[#73716C] dark:text-[#9A958C]">
                 {featuredBook.genre}
               </p>
-              <h2 className="mt-2 font-display text-2xl leading-tight font-normal text-[#141414] transition-colors group-hover:text-[#C85A32] sm:text-3xl dark:text-[#F3F0EA] dark:group-hover:text-[#D9774A]">
+              <h2 className="mt-2 font-display text-2xl leading-tight font-normal text-[#141414] group-hover:text-[#C85A32] sm:text-3xl dark:text-[#F3F0EA] dark:group-hover:text-[#D9774A]">
                 {featuredBook.title}
               </h2>
               <p className="mt-1.5 text-sm text-[#73716C] dark:text-[#9A958C]">

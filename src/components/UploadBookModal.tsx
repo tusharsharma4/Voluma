@@ -149,7 +149,8 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg border border-[#EAE7E1] bg-[#FFFFFF] p-7 shadow-2xl dark:border-[#2A2825] dark:bg-[#1C1B19]"
+        data-lenis-prevent
+        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto border border-[#EAE7E1] bg-[#FFFFFF] p-5 shadow-2xl sm:p-7 dark:border-[#2A2825] dark:bg-[#1C1B19]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4 border-b border-[#EAE7E1] pb-4 dark:border-[#2A2825]">
@@ -159,7 +160,7 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
             </p>
             <h2
               id="upload-modal-title"
-              className="mt-1 font-display text-3xl font-normal text-[#141414] dark:text-[#F3F0EA]"
+              className="mt-1 font-display text-2xl font-normal text-[#141414] sm:text-3xl dark:text-[#F3F0EA]"
             >
               Upload PDF or TXT edition
             </h2>

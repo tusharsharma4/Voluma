@@ -11,6 +11,7 @@ interface BookDetailsViewProps {
   onToggleSave: (bookId: number) => void;
   onDeleteLocal?: (bookId: number) => void;
   onOpen3D: (book: BookEntry, prefetched?: LoadedBook | null) => void;
+  onQuickReadOpenChange?: (open: boolean) => void;
   onBack: () => void;
 }
 
@@ -21,6 +22,7 @@ export function BookDetailsView({
   onToggleSave,
   onDeleteLocal,
   onOpen3D,
+  onQuickReadOpenChange,
   onBack,
 }: BookDetailsViewProps) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -62,6 +64,13 @@ export function BookDetailsView({
     return () => controller.abort();
   }, [book]);
 
+  useEffect(() => {
+    onQuickReadOpenChange?.(isQuickReadOpen);
+    return () => {
+      onQuickReadOpenChange?.(false);
+    };
+  }, [isQuickReadOpen, onQuickReadOpenChange]);
+
   const yearLabel = book.year < 0 ? `${Math.abs(book.year)} BCE` : String(book.year);
   const showImage = Boolean(book.coverUrl) && !imgFailed;
   const isResuming = savedProgress !== null && savedProgress.currentPage > 1;
@@ -77,23 +86,23 @@ export function BookDetailsView({
   return (
     <section
       aria-label={`Details for ${book.title}`}
-      className="mx-auto max-w-6xl px-5 py-8 sm:px-8 lg:py-12"
+      className="mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-8 lg:py-12"
     >
       {/* Top Back Navigation */}
       <button
         type="button"
         onClick={onBack}
-        className="inline-flex items-center gap-2 text-xs font-medium tracking-wide text-[#73716C] transition-colors hover:text-[#141414] dark:text-[#9A958C] dark:hover:text-[#F3F0EA]"
+        className="inline-flex items-center gap-2 text-xs font-medium tracking-wide text-[#73716C] hover:text-[#141414] dark:text-[#9A958C] dark:hover:text-[#F3F0EA]"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
         <span>Back to Library</span>
       </button>
 
-      <div className="mt-8 grid grid-cols-1 items-start gap-10 md:grid-cols-12 lg:gap-16">
+      <div className="mt-6 grid grid-cols-1 items-start gap-8 sm:mt-8 md:grid-cols-12 md:gap-10 lg:gap-16">
         {/* Left Column: Physical Book Cover */}
         <div className="flex justify-center md:col-span-5 md:justify-start">
           <div
-            className="relative aspect-[2/3] w-60 overflow-hidden rounded-r-[4px] rounded-l-[1px] bg-[#F4F1EA] sm:w-72 lg:w-80 dark:bg-[#1C1B19]"
+            className="relative aspect-[2/3] w-52 max-w-[220px] overflow-hidden rounded-r-[4px] rounded-l-[1px] bg-[#F4F1EA] sm:w-64 sm:max-w-[260px] md:w-full md:max-w-[300px] dark:bg-[#1C1B19]"
             style={{
               boxShadow: '0 24px 44px -14px rgba(0, 0, 0, 0.32)',
             }}
@@ -132,7 +141,7 @@ export function BookDetailsView({
             {book.genre} &bull; {yearLabel}
           </p>
 
-          <h1 className="mt-3 font-display text-4xl leading-[1.04] font-normal tracking-tight text-[#141414] sm:text-5xl lg:text-6xl dark:text-[#F3F0EA]">
+          <h1 className="mt-3 font-display text-3xl leading-[1.06] font-normal tracking-tight text-[#141414] sm:text-4xl lg:text-5xl dark:text-[#F3F0EA]">
             {book.title}
           </h1>
 
@@ -286,7 +295,7 @@ export function BookDetailsView({
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-6 py-8 sm:px-10">
+            <div data-lenis-prevent className="flex-1 overflow-y-auto px-5 py-6 sm:px-10 sm:py-8">
               {prefetchedBook ? (
                 <div className="space-y-10">
                   {prefetchedBook.pages

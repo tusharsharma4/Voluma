@@ -15,12 +15,17 @@
     font-family: var(--font-sans);
     background-color: #FAF9F6;
     color: #141414;
+    overflow-x: clip;
   }
 
   html.dark {
     color-scheme: dark;
     background-color: #121110;
     color: #F3F0EA;
+  }
+
+  body {
+    overflow-x: clip;
   }
 
   ::-webkit-scrollbar {
@@ -52,6 +57,21 @@
   html.dark ::-webkit-scrollbar-thumb:hover {
     background: #3F3C37;
   }
+}
+
+/* Circular reveal transition via View Transitions API */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
 }
 
 .no-scrollbar::-webkit-scrollbar {

@@ -245,28 +245,29 @@ export function BookReaderModal({
 
   return (
     <div
-      className={`fixed inset-0 z-40 flex flex-col ${shellStyles}`}
+      data-lenis-prevent
+      className={`fixed inset-0 z-40 flex h-[100dvh] flex-col ${shellStyles}`}
       role="dialog"
       aria-modal="true"
       aria-label={`Reading ${book.title}`}
     >
       {/* Whisper-Quiet Single-Row Top Bar */}
       <header
-        className={`relative z-20 flex items-center justify-between gap-4 border-b px-4 py-3 backdrop-blur-md sm:px-6 ${barBg}`}
+        className={`relative z-20 flex items-center justify-between gap-2 border-b px-3 py-2.5 backdrop-blur-md sm:gap-4 sm:px-6 sm:py-3 ${barBg}`}
       >
-        <div className="flex min-w-0 items-center gap-4">
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-4">
           <button
             type="button"
             onClick={onClose}
             aria-label="Back"
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${mutedText} ${subtleHover}`}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full p-1.5 text-xs font-medium sm:px-2.5 sm:py-1 ${mutedText} ${subtleHover}`}
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Back</span>
+            <ArrowLeft className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+            <span className="hidden sm:inline">Back</span>
           </button>
 
-          <div className="min-w-0">
-            <h2 className="truncate font-display text-xl leading-none font-normal sm:text-2xl">
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate font-display text-lg leading-none font-normal sm:text-2xl">
               {book.title}
             </h2>
             <p className={`mt-0.5 truncate text-[11px] ${mutedText}`}>{book.author}</p>
@@ -274,7 +275,7 @@ export function BookReaderModal({
         </div>
 
         {/* Minimal Right Controls */}
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-0.5 sm:gap-2">
           {/* Theme Toggle */}
           <div role="group" aria-label="Reading theme" className="flex items-center gap-0.5">
             {THEMES.map((item) => {
@@ -286,7 +287,8 @@ export function BookReaderModal({
                   type="button"
                   onClick={() => setTheme(item.id)}
                   aria-pressed={active}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs transition-colors ${
+                  title={item.label}
+                  className={`inline-flex items-center gap-1.5 rounded-full p-1.5 text-xs sm:px-2.5 sm:py-1 ${
                     active
                       ? isNight
                         ? 'bg-white/15 font-medium text-white'
@@ -316,7 +318,7 @@ export function BookReaderModal({
                 ? 'Unlock view first to move book'
                 : 'Drag to move book up/down/sideways (or Shift+drag / Arrow Up & Down)'
             }
-            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-full p-1.5 text-xs sm:px-2.5 sm:py-1 ${
               isViewLocked
                 ? `cursor-not-allowed opacity-40 ${mutedText}`
                 : interactionMode === 'pan'
@@ -340,7 +342,7 @@ export function BookReaderModal({
                 ? 'Unlock 3D view to zoom & move book again'
                 : 'Lock current 3D view (only page flips & color themes stay active)'
             }
-            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-full p-1.5 text-xs sm:px-2.5 sm:py-1 ${
               isViewLocked
                 ? 'bg-[#C85A32] font-medium text-white hover:bg-[#B24D27]'
                 : `${mutedText} ${subtleHover}`
@@ -363,7 +365,8 @@ export function BookReaderModal({
               setIsClosedCover((prev) => !prev);
               pageRustleAudio.playFlip('backward');
             }}
-            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
+            title={isClosedCover ? 'Open Book' : 'Close Cover'}
+            className={`inline-flex items-center gap-1.5 rounded-full p-1.5 text-xs font-medium sm:px-2.5 sm:py-1 ${
               isViewLocked
                 ? `cursor-not-allowed opacity-40 ${mutedText}`
                 : isClosedCover
@@ -383,7 +386,7 @@ export function BookReaderModal({
               onClick={() => onToggleSave(book.id)}
               aria-pressed={isSaved}
               title={isSaved ? 'Saved' : 'Save to library'}
-              className={`rounded-full p-1.5 transition-colors ${
+              className={`rounded-full p-1.5 ${
                 isSaved ? 'text-[#C85A32]' : `${mutedText} ${subtleHover}`
               }`}
             >
@@ -396,7 +399,7 @@ export function BookReaderModal({
             onClick={handleToggleMute}
             aria-label={isMuted ? 'Sound off' : 'Sound on'}
             title={isMuted ? 'Sound Off' : 'Sound On'}
-            className={`rounded-full p-1.5 transition-colors ${mutedText} ${subtleHover}`}
+            className={`rounded-full p-1.5 ${mutedText} ${subtleHover}`}
           >
             {isMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
           </button>
@@ -407,7 +410,7 @@ export function BookReaderModal({
             onClick={() => setResetCameraNonce((n) => n + 1)}
             aria-label="Reset view"
             title={isViewLocked ? 'Unlock view first to reset camera' : 'Reset View'}
-            className={`rounded-full p-1.5 transition-colors ${
+            className={`rounded-full p-1.5 ${
               isViewLocked
                 ? `cursor-not-allowed opacity-40 ${mutedText}`
                 : `${mutedText} ${subtleHover}`
@@ -446,7 +449,7 @@ export function BookReaderModal({
               onClick={handleFlipPrev}
               disabled={!isClosedCover && currentSpread === 0}
               aria-label="Previous page"
-              className={`absolute top-1/2 left-4 z-10 -translate-y-1/2 rounded-full p-2.5 transition-opacity disabled:pointer-events-none disabled:opacity-20 sm:left-6 ${mutedText} ${subtleHover}`}
+              className={`absolute top-1/2 left-2 z-10 -translate-y-1/2 rounded-full p-2.5 transition-opacity disabled:pointer-events-none disabled:opacity-20 sm:left-6 ${mutedText} ${subtleHover}`}
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
@@ -456,7 +459,7 @@ export function BookReaderModal({
               onClick={handleFlipNext}
               disabled={!isClosedCover && currentSpread >= totalSpreads - 1}
               aria-label="Next page"
-              className={`absolute top-1/2 right-4 z-10 -translate-y-1/2 rounded-full p-2.5 transition-opacity disabled:pointer-events-none disabled:opacity-20 sm:right-6 ${mutedText} ${subtleHover}`}
+              className={`absolute top-1/2 right-2 z-10 -translate-y-1/2 rounded-full p-2.5 transition-opacity disabled:pointer-events-none disabled:opacity-20 sm:right-6 ${mutedText} ${subtleHover}`}
             >
               <ChevronRight className="h-5 w-5" />
             </button>
@@ -506,7 +509,9 @@ export function BookReaderModal({
 
       {/* Minimal Bottom Scrubber */}
       {loadedBook && (
-        <footer className={`relative z-20 border-t px-4 py-3 backdrop-blur-md sm:px-6 ${barBg}`}>
+        <footer
+          className={`relative z-20 border-t px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:px-6 ${barBg}`}
+        >
           <div className="mx-auto flex max-w-xl flex-col items-center gap-1.5">
             <div className="flex items-center gap-2 text-xs font-medium tabular-nums">
               <span className={mutedText}>{pageReadout}</span>
@@ -521,7 +526,7 @@ export function BookReaderModal({
                 </span>
               ) : null}
             </div>
-            <div className="relative flex h-5 w-full items-center">
+            <div className="relative flex h-7 w-full items-center sm:h-5">
               <div
                 className={`pointer-events-none h-[2px] w-full rounded-full ${
                   isNight ? 'bg-[#2E2C27]' : 'bg-[#B5AEA1]'
@@ -537,11 +542,11 @@ export function BookReaderModal({
                   setCurrentSpread(Number(e.target.value));
                 }}
                 aria-label="Scrub through book pages"
-                className={`absolute inset-0 h-5 w-full cursor-pointer appearance-none bg-transparent focus:outline-none [&::-moz-range-thumb]:h-3.5 [&::-moz-range-thumb]:w-3.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 ${
+                className={`absolute inset-0 h-7 w-full cursor-pointer appearance-none bg-transparent focus:outline-none sm:h-5 [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 sm:[&::-moz-range-thumb]:h-3.5 sm:[&::-moz-range-thumb]:w-3.5 ${
                   isNight
                     ? '[&::-moz-range-thumb]:bg-[#EBE7DF] [&::-webkit-slider-thumb]:bg-[#EBE7DF]'
                     : '[&::-moz-range-thumb]:bg-[#141414] [&::-webkit-slider-thumb]:bg-[#141414]'
-                } [&::-webkit-slider-thumb]:h-3.5 [&::-webkit-slider-thumb]:w-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full`}
+                } [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full sm:[&::-webkit-slider-thumb]:h-3.5 sm:[&::-webkit-slider-thumb]:w-3.5`}
               />
             </div>
           </div>

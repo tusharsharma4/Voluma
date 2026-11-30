@@ -305,12 +305,25 @@ function BookScene({
     flipGeoPair,
   ]);
 
+  const targetCameraDist = useMemo(() => {
+    const aspect = size.width / Math.max(1, size.height);
+    const fovDeg = (camera as THREE.PerspectiveCamera).fov || 34;
+    const vTan = Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5));
+    const hTan = vTan * Math.max(0.35, aspect);
+    const halfBookW = isClosedCover ? 1.25 : 2.38;
+    const halfBookH = 1.75;
+    const baseDist = Math.hypot(5.15, 3.85);
+    const neededW = (halfBookW * 1.12) / hTan;
+    const neededH = (halfBookH * 1.16) / vTan;
+    return Math.max(baseDist, neededW, neededH);
+  }, [camera, size.width, size.height, isClosedCover]);
+
   // Balanced camera framing ensuring full open book + margins sit inside viewport
   useEffect(() => {
     if (isViewLockedRef.current) return;
-    const aspect = size.width / Math.max(1, size.height);
     const cam = camera as THREE.PerspectiveCamera;
-    const distanceScale = aspect < 0.78 ? 1.65 : aspect < 1.05 ? 1.3 : 1.0;
+    const baseDist = Math.hypot(5.15, 3.85);
+    const distanceScale = targetCameraDist / baseDist;
     const targetX = isClosedCover ? 1.02 : 0;
     cam.position.set(targetX, 5.15 * distanceScale, 3.85 * distanceScale);
     cam.updateProjectionMatrix();
@@ -318,7 +331,7 @@ function BookScene({
       controlsRef.current.target.set(targetX, 0.05, 0);
       controlsRef.current.update();
     }
-  }, [camera, size.width, size.height, resetCameraNonce, isClosedCover, controlsRef]);
+  }, [camera, targetCameraDist, resetCameraNonce, isClosedCover, controlsRef]);
 
   // Keep camera target clamped inside book bounds so panning up/down never loses the pages
   const clampCameraTarget = useMemo(
@@ -582,7 +595,7 @@ function BookScene({
     if (!pointerDownPos.current) return false;
     const dx = e.clientX - pointerDownPos.current.x;
     const dy = e.clientY - pointerDownPos.current.y;
-    return Math.hypot(dx, dy) < 6;
+    return Math.hypot(dx, dy) < 12;
   };
 
   const handleLeftPageClick = (e: ThreeEvent<PointerEvent>) => {
@@ -832,7 +845,7 @@ function BookScene({
         enableDamping
         dampingFactor={0.07}
         minDistance={1.9}
-        maxDistance={9.8}
+        maxDistance={Math.max(11.5, targetCameraDist * 1.65)}
         minPolarAngle={0.14}
         maxPolarAngle={isClosedCover ? Math.PI * 0.88 : Math.PI * 0.46}
         minAzimuthAngle={isClosedCover ? -Infinity : -Math.PI * 0.4}
@@ -858,8 +871,8 @@ export function Book3D(props: Book3DProps) {
 
   return (
     <div
-      className={`h-full w-full select-none ${cursorClass}`}
-      style={{ background: backdropGradient }}
+      className={`h-full w-full touch-none select-none ${cursorClass}`}
+      style={{ background: backdropGradient, touchAction: 'none' }}
     >
       <Canvas
         shadows

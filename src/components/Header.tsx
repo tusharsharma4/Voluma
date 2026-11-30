@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { LogOut, Moon, Search, Sun, X } from 'lucide-react';
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { LogOut, Menu, Moon, Search, Sun, Upload, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import type { LibrarySection } from '../types/book';
 import type { SiteTheme } from '../utils/readingStorage';
@@ -12,7 +12,7 @@ interface HeaderProps {
   onJumpToGenres: () => void;
   onOpenUpload: () => void;
   siteTheme: SiteTheme;
-  onToggleSiteTheme: () => void;
+  onToggleSiteTheme: (event: ReactMouseEvent<HTMLButtonElement>) => void;
 }
 
 function GoogleMark() {
@@ -51,6 +51,7 @@ export function Header({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const { user, loading: authLoading, signInWithGoogle, signOutUser } = useAuth();
 
@@ -66,6 +67,7 @@ export function Header({
         searchInputRef.current?.focus();
       } else if (event.key === 'Escape') {
         setMenuOpen(false);
+        setMobileMenuOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -92,13 +94,16 @@ export function Header({
     user?.photoURL && /^https:\/\//i.test(user.photoURL) ? user.photoURL : null;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[#EAE7E1] bg-[#FAF9F6]/95 backdrop-blur-sm transition-colors duration-200 dark:border-[#2A2825] dark:bg-[#121110]/95">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8 lg:flex-nowrap lg:gap-8">
+    <header className="sticky top-0 z-30 border-b border-[#EAE7E1] bg-[#FAF9F6]/95 backdrop-blur-sm dark:border-[#2A2825] dark:bg-[#121110]/95">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-8 sm:py-4 lg:flex-nowrap lg:gap-8">
         {/* Left: Brand Mark & Wordmark */}
         <button
           type="button"
-          onClick={() => onSelectSection('library')}
-          className="inline-flex items-center gap-2.5 text-left focus:outline-none"
+          onClick={() => {
+            onSelectSection('library');
+            setMobileMenuOpen(false);
+          }}
+          className="inline-flex shrink-0 items-center gap-2.5 text-left focus:outline-none"
         >
           <svg
             viewBox="0 0 64 64"
@@ -122,15 +127,15 @@ export function Header({
             <path d="M32 22V47" stroke="#B8AE9E" strokeWidth="1.6" strokeLinecap="round" />
             <path d="M38 14H44V29L41 26.2L38 29V14Z" fill="#C85A32" />
           </svg>
-          <span className="font-display text-3xl leading-none font-normal tracking-tight text-[#141414] dark:text-[#F3F0EA]">
+          <span className="font-display text-2xl leading-none font-normal tracking-tight text-[#141414] sm:text-3xl dark:text-[#F3F0EA]">
             Voluma<span className="text-[#C85A32] dark:text-[#D9774A]">.</span>
           </span>
         </button>
 
-        {/* Center: Minimalist Pill Search Bar */}
+        {/* Full-width Search Bar (second row on mobile/tablet, centered on desktop) */}
         <div className="order-3 w-full lg:order-2 lg:max-w-md lg:flex-1">
           <div className="relative flex items-center">
-            <Search className="pointer-events-none absolute left-4 h-4 w-4 text-[#73716C] dark:text-[#9A958C]" />
+            <Search className="pointer-events-none absolute left-3.5 h-4 w-4 text-[#73716C] sm:left-4 dark:text-[#9A958C]" />
             <input
               ref={searchInputRef}
               type="search"
@@ -138,14 +143,14 @@ export function Header({
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search titles, authors, or genres…"
               aria-label="Search books by title, author, or genre"
-              className="w-full rounded-full bg-[#F3F1EC] py-2.5 pr-10 pl-10 text-sm text-[#141414] placeholder-[#73716C] transition-colors focus:bg-[#ECE9E1] focus:outline-none dark:bg-[#1C1B19] dark:text-[#F3F0EA] dark:placeholder-[#9A958C] dark:focus:bg-[#252320]"
+              className="w-full rounded-full bg-[#F3F1EC] py-2 pr-9 pl-9 text-sm text-[#141414] placeholder-[#73716C] focus:bg-[#ECE9E1] focus:outline-none sm:py-2.5 sm:pr-10 sm:pl-10 dark:bg-[#1C1B19] dark:text-[#F3F0EA] dark:placeholder-[#9A958C] dark:focus:bg-[#252320]"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => onSearchChange('')}
                 aria-label="Clear search"
-                className="absolute right-3 rounded-full p-1 text-[#73716C] transition-colors hover:text-[#141414] dark:text-[#9A958C] dark:hover:text-[#F3F0EA]"
+                className="absolute right-3 rounded-full p-1 text-[#73716C] hover:text-[#141414] dark:text-[#9A958C] dark:hover:text-[#F3F0EA]"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -153,12 +158,12 @@ export function Header({
           </div>
         </div>
 
-        {/* Right: Nav Links + Theme Toggle + Upload + Google Auth */}
-        <nav aria-label="Primary navigation" className="order-2 flex items-center gap-4 sm:gap-5 lg:order-3">
+        {/* Right: Nav Links + Theme Toggle + Upload + Google Auth + Mobile Menu Toggle */}
+        <nav aria-label="Primary navigation" className="order-2 flex items-center gap-2 sm:gap-4 lg:order-3 lg:gap-5">
           <button
             type="button"
             onClick={() => onSelectSection('library')}
-            className={`text-[13px] tracking-tight transition-colors ${
+            className={`hidden text-[13px] tracking-tight md:inline ${
               activeSection === 'library'
                 ? 'font-semibold text-[#141414] dark:text-[#F3F0EA]'
                 : 'font-medium text-[#73716C] hover:text-[#141414] dark:text-[#9A958C] dark:hover:text-[#F3F0EA]'
@@ -170,7 +175,7 @@ export function Header({
           <button
             type="button"
             onClick={onJumpToGenres}
-            className="hidden text-[13px] font-medium tracking-tight text-[#73716C] transition-colors hover:text-[#141414] sm:inline dark:text-[#9A958C] dark:hover:text-[#F3F0EA]"
+            className="hidden text-[13px] font-medium tracking-tight text-[#73716C] hover:text-[#141414] md:inline dark:text-[#9A958C] dark:hover:text-[#F3F0EA]"
           >
             Genres
           </button>
@@ -178,7 +183,7 @@ export function Header({
           <button
             type="button"
             onClick={() => onSelectSection('saved')}
-            className={`text-[13px] tracking-tight transition-colors ${
+            className={`hidden text-[13px] tracking-tight md:inline ${
               activeSection === 'saved'
                 ? 'font-semibold text-[#141414] dark:text-[#F3F0EA]'
                 : 'font-medium text-[#73716C] hover:text-[#141414] dark:text-[#9A958C] dark:hover:text-[#F3F0EA]'
@@ -187,13 +192,13 @@ export function Header({
             Saved
           </button>
 
-          {/* Subtle Theme Toggle */}
+          {/* Theme Toggle with Circular View Transition */}
           <button
             type="button"
             onClick={onToggleSiteTheme}
             aria-label={siteTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
             title={siteTheme === 'dark' ? 'Light mode' : 'Dark mode'}
-            className="rounded-full p-1.5 text-[#73716C] transition-colors hover:bg-[#F3F1EC] hover:text-[#141414] dark:text-[#9A958C] dark:hover:bg-[#1C1B19] dark:hover:text-[#F3F0EA]"
+            className="rounded-full p-2 text-[#73716C] hover:bg-[#F3F1EC] hover:text-[#141414] sm:p-1.5 dark:text-[#9A958C] dark:hover:bg-[#1C1B19] dark:hover:text-[#F3F0EA]"
           >
             {siteTheme === 'dark' ? (
               <Sun className="h-4 w-4" />
@@ -205,7 +210,7 @@ export function Header({
           <button
             type="button"
             onClick={onOpenUpload}
-            className="hidden rounded-full border border-[#141414] bg-transparent px-3.5 py-1.5 text-xs font-medium tracking-tight text-[#141414] transition-colors hover:bg-[#141414] hover:text-white sm:inline-flex dark:border-[#F3F0EA]/80 dark:text-[#F3F0EA] dark:hover:bg-[#F3F0EA] dark:hover:text-[#121110]"
+            className="hidden rounded-full border border-[#141414] bg-transparent px-3.5 py-1.5 text-xs font-medium tracking-tight text-[#141414] hover:bg-[#141414] hover:text-white sm:inline-flex dark:border-[#F3F0EA]/80 dark:text-[#F3F0EA] dark:hover:bg-[#F3F0EA] dark:hover:text-[#121110]"
           >
             Upload PDF / TXT
           </button>
@@ -219,7 +224,7 @@ export function Header({
                   onClick={() => setMenuOpen((prev) => !prev)}
                   aria-expanded={menuOpen}
                   aria-label="Account menu"
-                  className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full border border-[#EAE7E1] bg-[#F3F1EC] text-xs font-semibold text-[#141414] transition hover:border-[#141414] dark:border-[#2A2825] dark:bg-[#1C1B19] dark:text-[#F3F0EA] dark:hover:border-[#F3F0EA]"
+                  className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full border border-[#EAE7E1] bg-[#F3F1EC] text-xs font-semibold text-[#141414] hover:border-[#141414] dark:border-[#2A2825] dark:bg-[#1C1B19] dark:text-[#F3F0EA] dark:hover:border-[#F3F0EA]"
                 >
                   {safePhotoUrl ? (
                     <img
@@ -234,7 +239,7 @@ export function Header({
                 </button>
 
                 {menuOpen && (
-                  <div className="absolute right-0 mt-2 w-56 border border-[#EAE7E1] bg-[#FFFFFF] py-2 shadow-xl dark:border-[#2A2825] dark:bg-[#1C1B19]">
+                  <div className="absolute right-0 z-40 mt-2 w-56 border border-[#EAE7E1] bg-[#FFFFFF] py-2 shadow-xl dark:border-[#2A2825] dark:bg-[#1C1B19]">
                     <div className="border-b border-[#EAE7E1] px-4 py-2.5 dark:border-[#2A2825]">
                       <p className="truncate text-xs font-semibold text-[#141414] dark:text-[#F3F0EA]">
                         {user.displayName ?? 'Reader'}
@@ -252,15 +257,18 @@ export function Header({
                         onSelectSection('saved');
                         setMenuOpen(false);
                       }}
-                      className="flex w-full items-center justify-between px-4 py-2 text-left text-xs text-[#141414] transition-colors hover:bg-[#F3F1EC] dark:text-[#F3F0EA] dark:hover:bg-[#252320]"
+                      className="flex w-full items-center justify-between px-4 py-2 text-left text-xs text-[#141414] hover:bg-[#F3F1EC] dark:text-[#F3F0EA] dark:hover:bg-[#252320]"
                     >
                       <span>Saved Library</span>
                     </button>
 
                     <button
                       type="button"
-                      onClick={onOpenUpload}
-                      className="flex w-full items-center justify-between px-4 py-2 text-left text-xs text-[#141414] transition-colors hover:bg-[#F3F1EC] sm:hidden dark:text-[#F3F0EA] dark:hover:bg-[#252320]"
+                      onClick={() => {
+                        onOpenUpload();
+                        setMenuOpen(false);
+                      }}
+                      className="flex w-full items-center justify-between px-4 py-2 text-left text-xs text-[#141414] hover:bg-[#F3F1EC] sm:hidden dark:text-[#F3F0EA] dark:hover:bg-[#252320]"
                     >
                       <span>Upload PDF / TXT</span>
                     </button>
@@ -271,7 +279,7 @@ export function Header({
                         setMenuOpen(false);
                         void signOutUser();
                       }}
-                      className="flex w-full items-center gap-2 border-t border-[#EAE7E1] px-4 py-2 text-left text-xs text-[#73716C] transition-colors hover:bg-[#F3F1EC] hover:text-[#141414] dark:border-[#2A2825] dark:text-[#9A958C] dark:hover:bg-[#252320] dark:hover:text-[#F3F0EA]"
+                      className="flex w-full items-center gap-2 border-t border-[#EAE7E1] px-4 py-2 text-left text-xs text-[#73716C] hover:bg-[#F3F1EC] hover:text-[#141414] dark:border-[#2A2825] dark:text-[#9A958C] dark:hover:bg-[#252320] dark:hover:text-[#F3F0EA]"
                     >
                       <LogOut className="h-3.5 w-3.5" />
                       <span>Sign out</span>
@@ -283,13 +291,82 @@ export function Header({
               <button
                 type="button"
                 onClick={() => void signInWithGoogle()}
-                className="inline-flex items-center gap-2 rounded-full border border-[#EAE7E1] bg-white px-3.5 py-1.5 text-xs font-medium text-[#141414] transition-colors hover:border-[#141414] dark:border-[#2A2825] dark:bg-[#1C1B19] dark:text-[#F3F0EA] dark:hover:border-[#9A958C]"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#EAE7E1] bg-white px-3 py-1.5 text-xs font-medium text-[#141414] hover:border-[#141414] sm:gap-2 sm:px-3.5 dark:border-[#2A2825] dark:bg-[#1C1B19] dark:text-[#F3F0EA] dark:hover:border-[#9A958C]"
               >
                 <GoogleMark />
                 <span>Sign in</span>
               </button>
             ))}
+
+          {/* Mobile Menu Toggle (< md) */}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            aria-expanded={mobileMenuOpen}
+            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            className="rounded-full p-2 text-[#73716C] hover:bg-[#F3F1EC] hover:text-[#141414] md:hidden dark:text-[#9A958C] dark:hover:bg-[#1C1B19] dark:hover:text-[#F3F0EA]"
+          >
+            {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+          </button>
         </nav>
+
+        {/* Mobile Expandable Drawer (< md) */}
+        {mobileMenuOpen && (
+          <div className="order-4 flex w-full flex-wrap items-center justify-between gap-2 border-t border-[#EAE7E1] pt-3 md:hidden dark:border-[#2A2825]">
+            <div className="flex items-center gap-4">
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectSection('library');
+                  setMobileMenuOpen(false);
+                }}
+                className={`text-xs tracking-tight ${
+                  activeSection === 'library'
+                    ? 'font-semibold text-[#141414] dark:text-[#F3F0EA]'
+                    : 'font-medium text-[#73716C] dark:text-[#9A958C]'
+                }`}
+              >
+                Library
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onJumpToGenres();
+                  setMobileMenuOpen(false);
+                }}
+                className="text-xs font-medium tracking-tight text-[#73716C] dark:text-[#9A958C]"
+              >
+                Genres
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectSection('saved');
+                  setMobileMenuOpen(false);
+                }}
+                className={`text-xs tracking-tight ${
+                  activeSection === 'saved'
+                    ? 'font-semibold text-[#141414] dark:text-[#F3F0EA]'
+                    : 'font-medium text-[#73716C] dark:text-[#9A958C]'
+                }`}
+              >
+                Saved
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                onOpenUpload();
+                setMobileMenuOpen(false);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#141414] px-3 py-1.5 text-xs font-medium text-[#141414] sm:hidden dark:border-[#F3F0EA]/80 dark:text-[#F3F0EA]"
+            >
+              <Upload className="h-3 w-3" />
+              <span>Upload PDF / TXT</span>
+            </button>
+          </div>
+        )}
       </div>
     </header>
   );

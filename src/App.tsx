@@ -1,4 +1,5 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { X } from 'lucide-react';
 import { BookCard } from './components/BookCard';
 import { BookDetailsView } from './components/BookDetailsView';
@@ -8,6 +9,7 @@ import { FilterBar, type GenreFilter } from './components/FilterBar';
 import { Header } from './components/Header';
 import { useAuth } from './context/AuthContext';
 import { TOP_100_BOOKS } from './data/top100Books';
+import { useSmoothScroll } from './hooks/useSmoothScroll';
 import { deleteCachedBook } from './services/bookLoader';
 
 const BookReaderModal = lazy(() =>
@@ -71,6 +73,11 @@ export default function App() {
   const [readerInitialSpread, setReaderInitialSpread] = useState(0);
   const [readerPrefetched, setReaderPrefetched] = useState<LoadedBook | null>(null);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
+  const [isQuickReadOpen, setIsQuickReadOpen] = useState(false);
+
+  useSmoothScroll({
+    isModalOpen: Boolean(readerBook || isUploadOpen || isQuickReadOpen),
+  });
 
   const [lastRead, setLastRead] = useState<LastReadProgress | null>(() => readLastProgress());
   const [progressMap, setProgressMap] = useState<Record<string, LastReadProgress>>(() =>
@@ -310,6 +317,58 @@ export default function App() {
     }, 30);
   };
 
+  const handleToggleSiteTheme = useCallback(
+    (event?: MouseEvent<HTMLButtonElement>) => {
+      const nextTheme: SiteTheme = siteTheme === 'dark' ? 'light' : 'dark';
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      const doc = document as Document & {
+        startViewTransition?: (callback: () => void) => { ready: Promise<void> };
+      };
+
+      if (!doc.startViewTransition || prefersReducedMotion) {
+        setSiteTheme(nextTheme);
+        return;
+      }
+
+      const rect = event?.currentTarget?.getBoundingClientRect();
+      const x =
+        rect && rect.width > 0 ? rect.left + rect.width / 2 : window.innerWidth / 2;
+      const y =
+        rect && rect.height > 0 ? rect.top + rect.height / 2 : 0;
+      const endRadius = Math.hypot(
+        Math.max(x, window.innerWidth - x),
+        Math.max(y, window.innerHeight - y)
+      );
+
+      const transition = doc.startViewTransition(() => {
+        flushSync(() => {
+          setSiteTheme(nextTheme);
+        });
+        document.documentElement.classList.toggle('dark', nextTheme === 'dark');
+      });
+
+      void transition.ready.then(() => {
+        document.documentElement.animate(
+          {
+            clipPath: [
+              `circle(0px at ${x}px ${y}px)`,
+              `circle(${endRadius}px at ${x}px ${y}px)`,
+            ],
+          },
+          {
+            duration: 550,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            pseudoElement: '::view-transition-new(root)',
+          }
+        );
+      });
+    },
+    [siteTheme]
+  );
+
   const showHero =
     !detailsBook &&
     activeSection === 'library' &&
@@ -317,7 +376,7 @@ export default function App() {
     selectedGenre === 'All';
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#FAF9F6] text-[#141414] transition-colors duration-200 dark:bg-[#121110] dark:text-[#F3F0EA]">
+    <div className="flex min-h-screen flex-col overflow-x-clip bg-[#FAF9F6] text-[#141414] dark:bg-[#121110] dark:text-[#F3F0EA]">
       <Header
         searchQuery={searchQuery}
         onSearchChange={(val) => {
@@ -337,9 +396,7 @@ export default function App() {
         onJumpToGenres={handleJumpToGenres}
         onOpenUpload={() => setIsUploadOpen(true)}
         siteTheme={siteTheme}
-        onToggleSiteTheme={() =>
-          setSiteTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
-        }
+        onToggleSiteTheme={handleToggleSiteTheme}
       />
 
       {authNotice && (
@@ -370,7 +427,11 @@ export default function App() {
             onToggleSave={handleToggleSave}
             onDeleteLocal={handleDeleteUploadedBook}
             onOpen3D={handleLaunch3D}
-            onBack={() => setDetailsBook(null)}
+            onQuickReadOpenChange={setIsQuickReadOpen}
+            onBack={() => {
+              setIsQuickReadOpen(false);
+              setDetailsBook(null);
+            }}
           />
         ) : (
           <>
@@ -417,7 +478,7 @@ export default function App() {
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-x-8 gap-y-10 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-10 lg:grid-cols-4 xl:grid-cols-5 xl:gap-x-8 xl:gap-y-12">
                     {filteredUploadedBooks.map((item) => {
                       const prog = progressMap[String(item.id)];
                       const progressLabel =
@@ -475,7 +536,7 @@ export default function App() {
         )}
       </main>
 
-      <footer className="border-t border-[#EAE7E1] bg-[#FAF9F6] py-8 transition-colors duration-200 dark:border-[#2A2825] dark:bg-[#121110]">
+      <footer className="border-t border-[#EAE7E1] bg-[#FAF9F6] py-8 dark:border-[#2A2825] dark:bg-[#121110]">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-5 text-xs text-[#73716C] sm:flex-row sm:px-8 dark:text-[#9A958C]">
           <span>
             <span className="font-display text-base text-[#141414] dark:text-[#F3F0EA]">
