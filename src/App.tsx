@@ -1,5 +1,16 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
+import {
+  Link,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useMatch,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router-dom';
 import { X } from 'lucide-react';
 import { BookCard } from './components/BookCard';
 import { BookDetailsView } from './components/BookDetailsView';
@@ -10,26 +21,22 @@ import { Header } from './components/Header';
 import { useAuth } from './context/AuthContext';
 import { TOP_100_BOOKS } from './data/top100Books';
 import { useSmoothScroll } from './hooks/useSmoothScroll';
-import { deleteCachedBook } from './services/bookLoader';
-
-const BookReaderModal = lazy(() =>
-  import('./components/BookReaderModal').then((m) => ({ default: m.BookReaderModal }))
-);
-const UploadBookModal = lazy(() =>
-  import('./components/UploadBookModal').then((m) => ({ default: m.UploadBookModal }))
-);
+import { AboutPage, PrivacyPage, TermsPage } from './pages/InfoPages';
+import { deleteCachedBook, setCachedBook } from './services/bookLoader';
 import {
   mergeLocalAndCloudProfile,
   saveCloudReadingProgress,
   saveCloudSavedBooks,
   toLastReadProgress,
 } from './services/userSync';
-import type {
-  BookEntry,
-  LastReadProgress,
-  LibrarySection,
-  LoadedBook,
-  SortOption,
+import {
+  BOOK_GENRES,
+  type BookEntry,
+  type BookGenre,
+  type LastReadProgress,
+  type LibrarySection,
+  type LoadedBook,
+  type SortOption,
 } from './types/book';
 import {
   clearBookProgress,
@@ -49,6 +56,13 @@ import {
   type UploadedBookSummary,
 } from './utils/uploadedBooksStorage';
 
+const BookReaderModal = lazy(() =>
+  import('./components/BookReaderModal').then((m) => ({ default: m.BookReaderModal }))
+);
+const UploadBookModal = lazy(() =>
+  import('./components/UploadBookModal').then((m) => ({ default: m.UploadBookModal }))
+);
+
 function normalizeSearchText(input: string): string {
   return input
     .normalize('NFD')
@@ -59,24 +73,217 @@ function normalizeSearchText(input: string): string {
     .trim();
 }
 
+function pageToSpread(pageNumber: number): number {
+  if (!Number.isFinite(pageNumber) || pageNumber <= 1) return 0;
+  return Math.floor(pageNumber / 2);
+}
+
+function parseGenreParam(raw: string | null): GenreFilter {
+  if (!raw || raw === 'All') return 'All';
+  return BOOK_GENRES.includes(raw as BookGenre) ? (raw as BookGenre) : 'All';
+}
+
+function parseSortParam(raw: string | null): SortOption {
+  if (raw === 'title' || raw === 'year') return raw;
+  return 'popular';
+}
+
+interface BookRouteProps {
+  findBookById: (id: number) => BookEntry | null;
+  uploadedBooksReady: boolean;
+  savedSet: Set<number>;
+  progressMap: Record<string, LastReadProgress>;
+  lastRead: LastReadProgress | null;
+  prefetchedRef: React.MutableRefObject<LoadedBook | null>;
+  onToggleSave: (bookId: number) => void;
+  onDeleteLocal: (bookId: number) => void;
+  onOpen3D: (book: BookEntry, prefetched?: LoadedBook | null) => void;
+  onQuickReadOpenChange: (open: boolean) => void;
+  onProgressChange: (progress: LastReadProgress) => void;
+}
+
+function BookDetailsRoute({
+  findBookById,
+  uploadedBooksReady,
+  savedSet,
+  progressMap,
+  lastRead,
+  onToggleSave,
+  onDeleteLocal,
+  onOpen3D,
+  onQuickReadOpenChange,
+}: Omit<BookRouteProps, 'prefetchedRef' | 'onProgressChange'>) {
+  const navigate = useNavigate();
+  const { bookId } = useParams<{ bookId: string }>();
+  const numericId = Number(bookId);
+
+  if (!bookId || !Number.isInteger(numericId)) {
+    return <Navigate to="/" replace />;
+  }
+
+  const book = findBookById(numericId);
+  if (!book) {
+    if (numericId < 0 && !uploadedBooksReady) {
+      return (
+        <div className="mx-auto max-w-6xl px-5 py-16 text-sm text-[#73716C] dark:text-[#9A958C]">
+          Loading local edition…
+        </div>
+      );
+    }
+    return <Navigate to="/" replace />;
+  }
+
+  return (
+    <BookDetailsView
+      book={book}
+      isSaved={savedSet.has(book.id)}
+      savedProgress={
+        progressMap[String(book.id)] ?? (lastRead?.bookId === book.id ? lastRead : null)
+      }
+      onToggleSave={onToggleSave}
+      onDeleteLocal={onDeleteLocal}
+      onOpen3D={onOpen3D}
+      onQuickReadOpenChange={onQuickReadOpenChange}
+      onBack={() => {
+        onQuickReadOpenChange(false);
+        navigate('/');
+      }}
+    />
+  );
+}
+
+function BookReaderRoute({
+  findBookById,
+  uploadedBooksReady,
+  savedSet,
+  progressMap,
+  lastRead,
+  prefetchedRef,
+  onToggleSave,
+  onProgressChange,
+}: Pick<
+  BookRouteProps,
+  | 'findBookById'
+  | 'uploadedBooksReady'
+  | 'savedSet'
+  | 'progressMap'
+  | 'lastRead'
+  | 'prefetchedRef'
+  | 'onToggleSave'
+  | 'onProgressChange'
+>) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const { bookId } = useParams<{ bookId: string }>();
+  const numericId = Number(bookId);
+
+  const handleUrlStateChange = useCallback(
+    (page: number, isFullView: boolean) => {
+      if (!bookId) return;
+      const nextParams = new URLSearchParams();
+      nextParams.set('page', String(page));
+      if (isFullView) {
+        nextParams.set('full', '1');
+      }
+      const nextSearch = `?${nextParams.toString()}`;
+      if (location.search !== nextSearch) {
+        navigate(`${location.pathname}${nextSearch}`, {
+          replace: true,
+          state: location.state,
+        });
+      }
+    },
+    [bookId, location.pathname, location.search, location.state, navigate]
+  );
+
+  if (!bookId || !Number.isInteger(numericId)) {
+    return <Navigate to="/" replace />;
+  }
+
+  const book = findBookById(numericId);
+  if (!book) {
+    if (numericId < 0 && !uploadedBooksReady) {
+      return (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#DDD6CA] text-sm text-[#141414]">
+          Opening 3D reader…
+        </div>
+      );
+    }
+    return <Navigate to="/" replace />;
+  }
+
+  const rawPage = searchParams.get('page');
+  const parsedPage = rawPage !== null ? Number(rawPage) : NaN;
+  const savedForBook =
+    progressMap[String(book.id)] ?? (lastRead?.bookId === book.id ? lastRead : null);
+  const initialSpread =
+    Number.isFinite(parsedPage) && parsedPage >= 1
+      ? pageToSpread(Math.floor(parsedPage))
+      : savedForBook
+        ? savedForBook.currentSpread
+        : 0;
+
+  const initialFullView = searchParams.get('full') === '1';
+  const initialLoaded =
+    prefetchedRef.current?.bookId === book.id ? prefetchedRef.current : null;
+
+  const routeState = location.state as { fromUpload?: boolean } | null;
+
+  return (
+    <Suspense
+      fallback={
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#DDD6CA] text-sm text-[#141414]">
+          Opening 3D reader…
+        </div>
+      }
+    >
+      <BookReaderModal
+        book={book}
+        initialLoadedBook={initialLoaded}
+        initialSpread={initialSpread}
+        initialFullView={initialFullView}
+        isSaved={savedSet.has(book.id)}
+        onToggleSave={onToggleSave}
+        onProgressChange={onProgressChange}
+        onUrlStateChange={handleUrlStateChange}
+        onClose={() => {
+          prefetchedRef.current = null;
+          if (routeState?.fromUpload || book.id < 0) {
+            navigate('/');
+          } else {
+            navigate(`/book/${book.id}`);
+          }
+        }}
+      />
+    </Suspense>
+  );
+}
+
 export default function App() {
   const { user, authNotice, clearAuthNotice } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const isReadRoute = Boolean(useMatch('/read/:bookId'));
+  const isDetailsRoute = Boolean(useMatch('/book/:bookId'));
 
   const [siteTheme, setSiteTheme] = useState<SiteTheme>(() => readSiteTheme());
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedGenre, setSelectedGenre] = useState<GenreFilter>('All');
-  const [sortBy, setSortBy] = useState<SortOption>('popular');
-  const [activeSection, setActiveSection] = useState<LibrarySection>('library');
-
-  const [detailsBook, setDetailsBook] = useState<BookEntry | null>(null);
-  const [readerBook, setReaderBook] = useState<BookEntry | null>(null);
-  const [readerInitialSpread, setReaderInitialSpread] = useState(0);
-  const [readerPrefetched, setReaderPrefetched] = useState<LoadedBook | null>(null);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isQuickReadOpen, setIsQuickReadOpen] = useState(false);
 
+  const searchQuery = !isReadRoute && !isDetailsRoute ? searchParams.get('q') ?? '' : '';
+  const selectedGenre: GenreFilter =
+    !isReadRoute && !isDetailsRoute ? parseGenreParam(searchParams.get('genre')) : 'All';
+  const sortBy: SortOption =
+    !isReadRoute && !isDetailsRoute ? parseSortParam(searchParams.get('sort')) : 'popular';
+  const activeSection: LibrarySection =
+    !isReadRoute && !isDetailsRoute && searchParams.get('tab') === 'saved'
+      ? 'saved'
+      : 'library';
+
   useSmoothScroll({
-    isModalOpen: Boolean(readerBook || isUploadOpen || isQuickReadOpen),
+    isModalOpen: Boolean(isReadRoute || isUploadOpen || isQuickReadOpen),
   });
 
   const [lastRead, setLastRead] = useState<LastReadProgress | null>(() => readLastProgress());
@@ -85,13 +292,51 @@ export default function App() {
   );
   const [savedIds, setSavedIds] = useState<number[]>(() => readSavedBookIds());
   const [uploadedBooks, setUploadedBooks] = useState<UploadedBookSummary[]>([]);
+  const [uploadedBooksReady, setUploadedBooksReady] = useState(false);
 
+  const prefetchedRef = useRef<LoadedBook | null>(null);
   const savedIdsRef = useRef(savedIds);
   savedIdsRef.current = savedIds;
   const progressMapRef = useRef(progressMap);
   progressMapRef.current = progressMap;
   const syncedUidRef = useRef<string | null>(null);
   const progressDebounceRef = useRef<number | null>(null);
+
+  const updateLibraryParams = useCallback(
+    (updates: {
+      q?: string;
+      genre?: GenreFilter;
+      sort?: SortOption;
+      tab?: LibrarySection;
+    }) => {
+      const next = new URLSearchParams(location.pathname === '/' ? searchParams : undefined);
+
+      if (updates.q !== undefined) {
+        if (updates.q.trim()) next.set('q', updates.q);
+        else next.delete('q');
+      }
+      if (updates.genre !== undefined) {
+        if (updates.genre !== 'All') next.set('genre', updates.genre);
+        else next.delete('genre');
+      }
+      if (updates.sort !== undefined) {
+        if (updates.sort !== 'popular') next.set('sort', updates.sort);
+        else next.delete('sort');
+      }
+      if (updates.tab !== undefined) {
+        if (updates.tab === 'saved') next.set('tab', 'saved');
+        else next.delete('tab');
+      }
+
+      const qs = next.toString();
+      if (location.pathname !== '/') {
+        navigate(qs ? `/?${qs}` : '/');
+      } else {
+        setSearchParams(next, { replace: true });
+      }
+    },
+    [location.pathname, navigate, searchParams, setSearchParams]
+  );
 
   // Sync HTML .dark class with siteTheme state
   useEffect(() => {
@@ -105,6 +350,7 @@ export default function App() {
     listUploadedBooks().then((items) => {
       if (!cancelled) {
         setUploadedBooks(items);
+        setUploadedBooksReady(true);
       }
     });
     return () => {
@@ -167,6 +413,15 @@ export default function App() {
 
   const savedSet = useMemo(() => new Set(savedIds), [savedIds]);
 
+  const findBookById = useCallback(
+    (id: number): BookEntry | null => {
+      const uploadedMatch = uploadedBooks.find((item) => item.id === id)?.book;
+      if (uploadedMatch) return uploadedMatch;
+      return TOP_100_BOOKS.find((b) => b.id === id) ?? null;
+    },
+    [uploadedBooks]
+  );
+
   const featuredBook = useMemo(() => {
     if (lastRead) {
       const uploadedMatch = uploadedBooks.find((item) => item.id === lastRead.bookId)?.book;
@@ -225,51 +480,63 @@ export default function App() {
     return sorted;
   }, [searchQuery, selectedGenre, sortBy, activeSection, savedSet]);
 
-  const handleOpenBookDetails = (book: BookEntry) => {
-    setDetailsBook(book);
-  };
+  const handleOpenBookDetails = useCallback(
+    (book: BookEntry) => {
+      navigate(`/book/${book.id}`);
+    },
+    [navigate]
+  );
 
-  const handleLaunch3D = (book: BookEntry, prefetched?: LoadedBook | null) => {
-    setReaderPrefetched(prefetched ?? null);
-    const savedForBook = progressMap[String(book.id)] ?? (lastRead?.bookId === book.id ? lastRead : null);
-    setReaderInitialSpread(savedForBook ? savedForBook.currentSpread : 0);
-    setReaderBook(book);
-  };
+  const handleLaunch3D = useCallback(
+    (book: BookEntry, prefetched?: LoadedBook | null) => {
+      if (prefetched) {
+        setCachedBook(book.id, prefetched);
+        prefetchedRef.current = prefetched;
+      } else {
+        prefetchedRef.current = null;
+      }
+      const savedForBook =
+        progressMap[String(book.id)] ?? (lastRead?.bookId === book.id ? lastRead : null);
+      const startPage =
+        savedForBook && savedForBook.currentPage > 1 ? savedForBook.currentPage : 1;
+      navigate(`/read/${book.id}?page=${startPage}`);
+    },
+    [lastRead, navigate, progressMap]
+  );
 
-  const handleOpenUploadedBook = (
-    book: BookEntry,
-    loaded: LoadedBook,
-    summary: UploadedBookSummary
-  ) => {
-    setUploadedBooks((prev) => [summary, ...prev.filter((item) => item.id !== summary.id)]);
-    setReaderPrefetched(loaded);
-    setReaderInitialSpread(0);
-    setReaderBook(book);
-  };
+  const handleOpenUploadedBook = useCallback(
+    (book: BookEntry, loaded: LoadedBook, summary: UploadedBookSummary) => {
+      setUploadedBooks((prev) => [summary, ...prev.filter((item) => item.id !== summary.id)]);
+      setCachedBook(book.id, loaded);
+      prefetchedRef.current = loaded;
+      navigate(`/read/${book.id}?page=1`, { state: { fromUpload: true } });
+    },
+    [navigate]
+  );
 
-  const handleDeleteUploadedBook = useCallback(async (bookId: number) => {
-    await deleteUploadedBook(bookId);
-    deleteCachedBook(bookId);
-    clearBookProgress(bookId);
-    setUploadedBooks((prev) => prev.filter((item) => item.id !== bookId));
-    setProgressMap((prev) => {
-      if (!(String(bookId) in prev)) return prev;
-      const next = { ...prev };
-      delete next[String(bookId)];
-      return next;
-    });
-    setLastRead((prev) => (prev?.bookId === bookId ? readLastProgress() : prev));
-    setDetailsBook((prev) => (prev?.id === bookId ? null : prev));
-    setReaderBook((prev) => (prev?.id === bookId ? null : prev));
-  }, []);
+  const handleDeleteUploadedBook = useCallback(
+    async (bookId: number) => {
+      await deleteUploadedBook(bookId);
+      deleteCachedBook(bookId);
+      clearBookProgress(bookId);
+      setUploadedBooks((prev) => prev.filter((item) => item.id !== bookId));
+      setProgressMap((prev) => {
+        if (!(String(bookId) in prev)) return prev;
+        const next = { ...prev };
+        delete next[String(bookId)];
+        return next;
+      });
+      setLastRead((prev) => (prev?.bookId === bookId ? readLastProgress() : prev));
+      if (location.pathname === `/book/${bookId}` || location.pathname === `/read/${bookId}`) {
+        navigate('/');
+      }
+    },
+    [location.pathname, navigate]
+  );
 
-  const handleResetFilters = () => {
-    setSearchQuery('');
-    setSelectedGenre('All');
-    setSortBy('popular');
-    setActiveSection('library');
-    setDetailsBook(null);
-  };
+  const handleResetFilters = useCallback(() => {
+    navigate('/');
+  }, [navigate]);
 
   const handleToggleSave = useCallback(
     (bookId: number) => {
@@ -308,14 +575,13 @@ export default function App() {
     [user]
   );
 
-  const handleJumpToGenres = () => {
-    setDetailsBook(null);
-    setActiveSection('library');
+  const handleJumpToGenres = useCallback(() => {
+    updateLibraryParams({ tab: 'library' });
     window.setTimeout(() => {
       const el = document.getElementById('genre-bar');
       el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 30);
-  };
+    }, 50);
+  }, [updateLibraryParams]);
 
   const handleToggleSiteTheme = useCallback(
     (event?: MouseEvent<HTMLButtonElement>) => {
@@ -370,27 +636,123 @@ export default function App() {
   );
 
   const showHero =
-    !detailsBook &&
     activeSection === 'library' &&
     searchQuery.trim() === '' &&
     selectedGenre === 'All';
+
+  const libraryHomeElement = (
+    <>
+      {showHero && (
+        <EditorialHero
+          featuredBook={featuredBook}
+          lastRead={lastRead}
+          onOpenBook={handleOpenBookDetails}
+        />
+      )}
+
+      {activeSection === 'saved' && (
+        <div className="mx-auto max-w-7xl border-b border-[#EAE7E1] px-5 pt-10 pb-6 sm:px-8 dark:border-[#2A2825]">
+          <p className="text-[11px] font-medium tracking-[0.16em] uppercase text-[#73716C] dark:text-[#9A958C]">
+            Personal Shelf
+          </p>
+          <h1 className="mt-2 font-display text-4xl font-normal text-[#141414] sm:text-5xl dark:text-[#F3F0EA]">
+            Saved volumes
+          </h1>
+        </div>
+      )}
+
+      {filteredUploadedBooks.length > 0 &&
+        (activeSection === 'saved' || selectedGenre === 'All') && (
+          <section
+            aria-label="Your uploaded editions"
+            className="mx-auto max-w-7xl border-b border-[#EAE7E1] px-4 py-8 sm:px-8 sm:py-9 dark:border-[#2A2825]"
+          >
+            <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-medium tracking-[0.18em] uppercase text-[#C85A32] dark:text-[#D9774A]">
+                  Saved in Browser
+                </p>
+                <h2 className="mt-1 font-display text-2xl font-normal text-[#141414] sm:text-3xl dark:text-[#F3F0EA]">
+                  Your Uploaded Editions
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsUploadOpen(true)}
+                className="rounded-full border border-[#EAE7E1] px-3.5 py-1.5 text-xs font-medium text-[#141414] hover:border-[#141414] dark:border-[#2A2825] dark:text-[#F3F0EA] dark:hover:border-[#9A958C]"
+              >
+                + Upload PDF / TXT
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-10 lg:grid-cols-4 xl:grid-cols-5 xl:gap-x-8 xl:gap-y-12">
+              {filteredUploadedBooks.map((item) => {
+                const prog = progressMap[String(item.id)];
+                const progressLabel =
+                  prog && prog.currentPage > 1
+                    ? `Page ${prog.currentPage} of ${prog.totalPages}`
+                    : undefined;
+                return (
+                  <BookCard
+                    key={item.id}
+                    book={item.book}
+                    badge={item.kind.toUpperCase()}
+                    progressLabel={progressLabel}
+                    onSelect={handleOpenBookDetails}
+                    onRemove={(id) => {
+                      void handleDeleteUploadedBook(id);
+                    }}
+                  />
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+      {!(
+        activeSection === 'saved' &&
+        filteredBooks.length === 0 &&
+        filteredUploadedBooks.length > 0
+      ) && (
+        <>
+          <FilterBar
+            selectedGenre={selectedGenre}
+            onSelectGenre={(genre) => updateLibraryParams({ genre })}
+            sortBy={sortBy}
+            onSortChange={(sort) => updateLibraryParams({ sort })}
+          />
+
+          <CatalogGrid
+            books={filteredBooks}
+            emptyHeading={
+              activeSection === 'saved'
+                ? 'Your reading list is empty'
+                : 'No matching editions found'
+            }
+            emptyBody={
+              activeSection === 'saved'
+                ? 'Open any book details page and select Save to Library, or upload a PDF/TXT to keep it here.'
+                : 'Try adjusting your search or return to the full library.'
+            }
+            onSelectBook={handleOpenBookDetails}
+            onResetFilters={handleResetFilters}
+          />
+        </>
+      )}
+    </>
+  );
 
   return (
     <div className="flex min-h-screen flex-col overflow-x-clip bg-[#FAF9F6] text-[#141414] dark:bg-[#121110] dark:text-[#F3F0EA]">
       <Header
         searchQuery={searchQuery}
-        onSearchChange={(val) => {
-          setSearchQuery(val);
-          if (detailsBook && val.trim().length > 0) {
-            setDetailsBook(null);
-          }
-        }}
+        onSearchChange={(val) => updateLibraryParams({ q: val })}
         activeSection={activeSection}
         onSelectSection={(section) => {
-          setDetailsBook(null);
-          setActiveSection(section);
           if (section === 'library') {
-            setSelectedGenre('All');
+            updateLibraryParams({ tab: 'library', genre: 'All' });
+          } else {
+            updateLibraryParams({ tab: 'saved' });
           }
         }}
         onJumpToGenres={handleJumpToGenres}
@@ -416,160 +778,76 @@ export default function App() {
       )}
 
       <main className="flex-1">
-        {detailsBook ? (
-          <BookDetailsView
-            book={detailsBook}
-            isSaved={savedSet.has(detailsBook.id)}
-            savedProgress={
-              progressMap[String(detailsBook.id)] ??
-              (lastRead?.bookId === detailsBook.id ? lastRead : null)
-            }
-            onToggleSave={handleToggleSave}
-            onDeleteLocal={handleDeleteUploadedBook}
-            onOpen3D={handleLaunch3D}
-            onQuickReadOpenChange={setIsQuickReadOpen}
-            onBack={() => {
-              setIsQuickReadOpen(false);
-              setDetailsBook(null);
-            }}
-          />
-        ) : (
-          <>
-            {showHero && (
-              <EditorialHero
-                featuredBook={featuredBook}
+        <Routes>
+          <Route path="/" element={libraryHomeElement} />
+          <Route
+            path="/book/:bookId"
+            element={
+              <BookDetailsRoute
+                findBookById={findBookById}
+                uploadedBooksReady={uploadedBooksReady}
+                savedSet={savedSet}
+                progressMap={progressMap}
                 lastRead={lastRead}
-                onOpenBook={handleOpenBookDetails}
+                onToggleSave={handleToggleSave}
+                onDeleteLocal={handleDeleteUploadedBook}
+                onOpen3D={handleLaunch3D}
+                onQuickReadOpenChange={setIsQuickReadOpen}
               />
-            )}
-
-            {activeSection === 'saved' && (
-              <div className="mx-auto max-w-7xl border-b border-[#EAE7E1] px-5 pt-10 pb-6 sm:px-8 dark:border-[#2A2825]">
-                <p className="text-[11px] font-medium tracking-[0.16em] uppercase text-[#73716C] dark:text-[#9A958C]">
-                  Personal Shelf
-                </p>
-                <h1 className="mt-2 font-display text-4xl font-normal text-[#141414] sm:text-5xl dark:text-[#F3F0EA]">
-                  Saved volumes
-                </h1>
-              </div>
-            )}
-
-            {filteredUploadedBooks.length > 0 &&
-              (activeSection === 'saved' || selectedGenre === 'All') && (
-                <section
-                  aria-label="Your uploaded editions"
-                  className="mx-auto max-w-7xl border-b border-[#EAE7E1] px-5 py-9 sm:px-8 dark:border-[#2A2825]"
-                >
-                  <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-                    <div>
-                      <p className="text-[10px] font-medium tracking-[0.18em] uppercase text-[#C85A32] dark:text-[#D9774A]">
-                        Saved in Browser
-                      </p>
-                      <h2 className="mt-1 font-display text-2xl font-normal text-[#141414] sm:text-3xl dark:text-[#F3F0EA]">
-                        Your Uploaded Editions
-                      </h2>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setIsUploadOpen(true)}
-                      className="rounded-full border border-[#EAE7E1] px-3.5 py-1.5 text-xs font-medium text-[#141414] transition-colors hover:border-[#141414] dark:border-[#2A2825] dark:text-[#F3F0EA] dark:hover:border-[#9A958C]"
-                    >
-                      + Upload PDF / TXT
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-10 lg:grid-cols-4 xl:grid-cols-5 xl:gap-x-8 xl:gap-y-12">
-                    {filteredUploadedBooks.map((item) => {
-                      const prog = progressMap[String(item.id)];
-                      const progressLabel =
-                        prog && prog.currentPage > 1
-                          ? `Page ${prog.currentPage} of ${prog.totalPages}`
-                          : undefined;
-                      return (
-                        <BookCard
-                          key={item.id}
-                          book={item.book}
-                          badge={item.kind.toUpperCase()}
-                          progressLabel={progressLabel}
-                          onSelect={handleOpenBookDetails}
-                          onRemove={(id) => {
-                            void handleDeleteUploadedBook(id);
-                          }}
-                        />
-                      );
-                    })}
-                  </div>
-                </section>
-              )}
-
-            {!(
-              activeSection === 'saved' &&
-              filteredBooks.length === 0 &&
-              filteredUploadedBooks.length > 0
-            ) && (
-              <>
-                <FilterBar
-                  selectedGenre={selectedGenre}
-                  onSelectGenre={setSelectedGenre}
-                  sortBy={sortBy}
-                  onSortChange={setSortBy}
-                />
-
-                <CatalogGrid
-                  books={filteredBooks}
-                  emptyHeading={
-                    activeSection === 'saved'
-                      ? 'Your reading list is empty'
-                      : 'No matching editions found'
-                  }
-                  emptyBody={
-                    activeSection === 'saved'
-                      ? 'Open any book details page and select Save to Library, or upload a PDF/TXT to keep it here.'
-                      : 'Try adjusting your search or return to the full library.'
-                  }
-                  onSelectBook={handleOpenBookDetails}
-                  onResetFilters={handleResetFilters}
-                />
-              </>
-            )}
-          </>
-        )}
+            }
+          />
+          <Route
+            path="/read/:bookId"
+            element={
+              <BookReaderRoute
+                findBookById={findBookById}
+                uploadedBooksReady={uploadedBooksReady}
+                savedSet={savedSet}
+                progressMap={progressMap}
+                lastRead={lastRead}
+                prefetchedRef={prefetchedRef}
+                onToggleSave={handleToggleSave}
+                onProgressChange={handleProgressChange}
+              />
+            }
+          />
+          <Route path="/about" element={<AboutPage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/terms" element={<TermsPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
       </main>
 
       <footer className="border-t border-[#EAE7E1] bg-[#FAF9F6] py-8 dark:border-[#2A2825] dark:bg-[#121110]">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-5 text-xs text-[#73716C] sm:flex-row sm:px-8 dark:text-[#9A958C]">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-5 text-xs text-[#73716C] sm:flex-row sm:px-8 dark:text-[#9A958C]">
           <span>
             <span className="font-display text-base text-[#141414] dark:text-[#F3F0EA]">
               Voluma<span className="text-[#C85A32] dark:text-[#D9774A]">.</span>
             </span>{' '}
             &mdash; Public Domain 3D Literary Archive
           </span>
-          <span>Texts streamed via Gutendex &amp; Project Gutenberg</span>
+          <nav aria-label="Footer navigation" className="flex flex-wrap items-center gap-5">
+            <Link
+              to="/about"
+              className="hover:text-[#141414] dark:hover:text-[#F3F0EA]"
+            >
+              About Us
+            </Link>
+            <Link
+              to="/privacy"
+              className="hover:text-[#141414] dark:hover:text-[#F3F0EA]"
+            >
+              Privacy Policy
+            </Link>
+            <Link
+              to="/terms"
+              className="hover:text-[#141414] dark:hover:text-[#F3F0EA]"
+            >
+              Terms &amp; Conditions
+            </Link>
+          </nav>
         </div>
       </footer>
-
-      {readerBook && (
-        <Suspense
-          fallback={
-            <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#DDD6CA] text-sm text-[#141414]">
-              Opening 3D reader…
-            </div>
-          }
-        >
-          <BookReaderModal
-            book={readerBook}
-            initialLoadedBook={readerPrefetched}
-            initialSpread={readerInitialSpread}
-            isSaved={savedSet.has(readerBook.id)}
-            onToggleSave={handleToggleSave}
-            onProgressChange={handleProgressChange}
-            onClose={() => {
-              setReaderBook(null);
-              setReaderPrefetched(null);
-            }}
-          />
-        </Suspense>
-      )}
 
       {isUploadOpen && (
         <Suspense fallback={null}>

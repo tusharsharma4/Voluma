@@ -37,6 +37,7 @@ interface Book3DProps {
   isViewLocked: boolean;
   interactionMode: 'orbit' | 'pan';
   resetCameraNonce: number;
+  jumpNonce?: number;
   onFlipNext: () => void;
   onFlipPrev: () => void;
   onOpenFromCover: () => void;
@@ -338,6 +339,7 @@ function BookScene({
   isViewLocked,
   interactionMode,
   resetCameraNonce,
+  jumpNonce = 0,
   onFlipNext,
   onFlipPrev,
   onOpenFromCover,
@@ -648,6 +650,8 @@ function BookScene({
     return { leftH, rightH };
   };
 
+  const prevJumpNonceRef = useRef(jumpNonce);
+
   // Pre-warm neighboring spreads so CanvasTextures are already cached before any flip begins
   useEffect(() => {
     texturePool.prewarmSpread(pages, currentSpread, theme);
@@ -661,6 +665,27 @@ function BookScene({
   }, [texturePool, pages, currentSpread, totalSpreads, theme]);
 
   useLayoutEffect(() => {
+    const isExplicitJump = jumpNonce !== prevJumpNonceRef.current;
+    prevJumpNonceRef.current = jumpNonce;
+
+    if (isExplicitJump) {
+      flipRef.current.active = false;
+      settledSpreadRef.current = currentSpread;
+      if (turningGroupRef.current) {
+        turningGroupRef.current.visible = false;
+      }
+      texturePool.pruneOutsideSpreadWindow(currentSpread, theme);
+      texturePool.prewarmSpread(pages, currentSpread, theme);
+      setRenderFlipState({
+        active: false,
+        settledSpread: currentSpread,
+        fromSpread: currentSpread,
+        toSpread: currentSpread,
+        direction: 'forward',
+      });
+      return;
+    }
+
     if (flipRef.current.active) {
       // An animation is already running; let it complete cleanly before advancing to desiredSpreadRef
       return;
@@ -724,7 +749,7 @@ function BookScene({
         direction: 'forward',
       });
     }
-  }, [currentSpread, isClosedCover, pages, theme, texturePool, flipGeoPair, totalSpreads]);
+  }, [currentSpread, jumpNonce, isClosedCover, pages, theme, texturePool, flipGeoPair, totalSpreads]);
 
   // Compute exact 3-layer spread indices
   const activeSpread = renderFlipState.settledSpread;
@@ -800,6 +825,9 @@ function BookScene({
       targetCoverAngle,
       1 - Math.exp(-delta * 8.5)
     );
+    if (Math.abs(targetCoverAngle - coverAngleRef.current) < 0.002) {
+      coverAngleRef.current = targetCoverAngle;
+    }
     if (frontBoardGroupRef.current) {
       frontBoardGroupRef.current.rotation.z = -coverAngleRef.current;
       const liftY = (coverAngleRef.current / Math.PI) * (rightStackH + 0.01);
@@ -1097,12 +1125,46 @@ function BookScene({
     return [edgeMat, edgeMat, innerMat, edgeMat, edgeMat, edgeMat];
   }, [boardEdgeColor, palette.paperEdge, linenBumpMap, paperMaps.bumpMap]);
 
+  const stackBlockMaterials = useMemo(() => {
+    const sideMat = new THREE.MeshStandardMaterial({
+      map: edgeTexture,
+      roughness: 0.96,
+      metalness: 0.0,
+    });
+    const hiddenTopMat = new THREE.MeshBasicMaterial({ visible: false });
+    return [sideMat, sideMat, hiddenTopMat, sideMat, sideMat, sideMat];
+  }, [edgeTexture]);
+
+  const stackLedgeMaterials = useMemo(() => {
+    const edgeMat = new THREE.MeshStandardMaterial({
+      color: palette.paperEdge,
+      roughness: 0.97,
+      metalness: 0.0,
+    });
+    const hiddenTopMat = new THREE.MeshBasicMaterial({ visible: false });
+    return [edgeMat, edgeMat, hiddenTopMat, edgeMat, edgeMat, edgeMat];
+  }, [palette.paperEdge]);
+
   useEffect(() => {
     return () => {
       frontBoardMaterials.forEach((m) => m.dispose());
       backBoardMaterials.forEach((m) => m.dispose());
     };
   }, [frontBoardMaterials, backBoardMaterials]);
+
+  useEffect(() => {
+    return () => {
+      stackBlockMaterials[0]?.dispose();
+      stackBlockMaterials[2]?.dispose();
+    };
+  }, [stackBlockMaterials]);
+
+  useEffect(() => {
+    return () => {
+      stackLedgeMaterials[0]?.dispose();
+      stackLedgeMaterials[2]?.dispose();
+    };
+  }, [stackLedgeMaterials]);
 
   const lightConfig =
     theme === 'night'
@@ -1185,19 +1247,65 @@ function BookScene({
 
           {!isClosedCover && (
             <group ref={leftStackMeshRef} visible>
-              <mesh position={[-(PAGE_W / 2), leftStackH / 2, 0]} castShadow receiveShadow>
-                <boxGeometry args={[PAGE_W, leftStackH, PAGE_H]} />
-                <meshStandardMaterial map={edgeTexture} roughness={0.96} metalness={0.0} />
+              <mesh
+                position={[-(PAGE_W / 2), Math.max(0.002, leftStackH - 0.004) / 2, 0]}
+                castShadow
+                receiveShadow
+                material={stackBlockMaterials}
+              >
+                <boxGeometry args={[PAGE_W, Math.max(0.004, leftStackH - 0.004), PAGE_H]} />
               </mesh>
-              <mesh position={[-(PAGE_W / 2) - 0.004, Math.max(0.004, leftStackH - 0.002), 0]}>
+              <mesh
+                position={[-(PAGE_W / 2) - 0.004, Math.max(0.002, leftStackH - 0.006), 0]}
+                material={stackLedgeMaterials}
+              >
                 <boxGeometry args={[PAGE_W + 0.008, 0.003, PAGE_H + 0.004]} />
-                <meshStandardMaterial color={palette.paper} roughness={0.97} metalness={0.0} />
               </mesh>
-              <mesh position={[-(PAGE_W / 2) - 0.008, Math.max(0.002, leftStackH - 0.007), 0]}>
+              <mesh
+                position={[-(PAGE_W / 2) - 0.008, Math.max(0.001, leftStackH - 0.011), 0]}
+                material={stackLedgeMaterials}
+              >
                 <boxGeometry args={[PAGE_W + 0.016, 0.003, PAGE_H + 0.008]} />
-                <meshStandardMaterial color={palette.paperEdge} roughness={0.97} metalness={0.0} />
               </mesh>
             </group>
+          )}
+
+          {/* Left curved head/tail arch filler + Static Left Open Page inside hinged front board frame */}
+          {!isClosedCover && (
+            <mesh
+              ref={leftArchFillMeshRef}
+              geometry={leftArchFillGeo}
+              position={[0, leftStackH, 0]}
+              receiveShadow
+            >
+              <meshStandardMaterial
+                map={edgeTexture}
+                roughness={0.96}
+                metalness={0.0}
+                side={THREE.DoubleSide}
+              />
+            </mesh>
+          )}
+
+          {!isClosedCover && (
+            <mesh
+              ref={leftPageMeshRef}
+              geometry={leftRestingGeo}
+              position={[0, leftStackH, 0]}
+              receiveShadow
+              onPointerDown={handlePointerDown}
+              onClick={handleLeftPageClick}
+            >
+              <meshStandardMaterial
+                ref={staticLeftMatRef}
+                map={staticLeftTex}
+                bumpMap={paperMaps.bumpMap}
+                bumpScale={0.002}
+                roughnessMap={paperMaps.roughnessMap}
+                roughness={0.98}
+                metalness={0.0}
+              />
+            </mesh>
           )}
         </group>
 
@@ -1283,19 +1391,27 @@ function BookScene({
         )}
 
         {/* Right stacked paper block + crisp stepped sheet ledges + arch filler */}
-        <mesh position={[PAGE_W / 2, rightStackH / 2, 0]} castShadow receiveShadow>
-          <boxGeometry args={[PAGE_W, rightStackH, PAGE_H]} />
-          <meshStandardMaterial map={edgeTexture} roughness={0.96} metalness={0.0} />
+        <mesh
+          position={[PAGE_W / 2, Math.max(0.002, rightStackH - 0.004) / 2, 0]}
+          castShadow
+          receiveShadow
+          material={stackBlockMaterials}
+        >
+          <boxGeometry args={[PAGE_W, Math.max(0.004, rightStackH - 0.004), PAGE_H]} />
         </mesh>
         {!isClosedCover && (
           <>
-            <mesh position={[PAGE_W / 2 + 0.004, Math.max(0.004, rightStackH - 0.002), 0]}>
+            <mesh
+              position={[PAGE_W / 2 + 0.004, Math.max(0.002, rightStackH - 0.006), 0]}
+              material={stackLedgeMaterials}
+            >
               <boxGeometry args={[PAGE_W + 0.008, 0.003, PAGE_H + 0.004]} />
-              <meshStandardMaterial color={palette.paper} roughness={0.97} metalness={0.0} />
             </mesh>
-            <mesh position={[PAGE_W / 2 + 0.008, Math.max(0.002, rightStackH - 0.007), 0]}>
+            <mesh
+              position={[PAGE_W / 2 + 0.008, Math.max(0.001, rightStackH - 0.011), 0]}
+              material={stackLedgeMaterials}
+            >
               <boxGeometry args={[PAGE_W + 0.016, 0.003, PAGE_H + 0.008]} />
-              <meshStandardMaterial color={palette.paperEdge} roughness={0.97} metalness={0.0} />
             </mesh>
           </>
         )}
@@ -1306,45 +1422,6 @@ function BookScene({
               roughness={0.96}
               metalness={0.0}
               side={THREE.DoubleSide}
-            />
-          </mesh>
-        )}
-
-        {/* Left curved head/tail arch filler */}
-        {!isClosedCover && (
-          <mesh
-            ref={leftArchFillMeshRef}
-            geometry={leftArchFillGeo}
-            position={[0, leftStackH, 0]}
-            receiveShadow
-          >
-            <meshStandardMaterial
-              map={edgeTexture}
-              roughness={0.96}
-              metalness={0.0}
-              side={THREE.DoubleSide}
-            />
-          </mesh>
-        )}
-
-        {/* Layer 1: Static Left Open Page */}
-        {!isClosedCover && (
-          <mesh
-            ref={leftPageMeshRef}
-            geometry={leftRestingGeo}
-            position={[0, leftStackH, 0]}
-            receiveShadow
-            onPointerDown={handlePointerDown}
-            onClick={handleLeftPageClick}
-          >
-            <meshStandardMaterial
-              ref={staticLeftMatRef}
-              map={staticLeftTex}
-              bumpMap={paperMaps.bumpMap}
-              bumpScale={0.002}
-              roughnessMap={paperMaps.roughnessMap}
-              roughness={0.98}
-              metalness={0.0}
             />
           </mesh>
         )}

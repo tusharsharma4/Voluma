@@ -26,9 +26,11 @@ interface BookReaderModalProps {
   book: BookEntry;
   initialLoadedBook?: LoadedBook | null;
   initialSpread?: number;
+  initialFullView?: boolean;
   isSaved?: boolean;
   onToggleSave?: (bookId: number) => void;
   onProgressChange?: (progress: LastReadProgress) => void;
+  onUrlStateChange?: (page: number, isFullView: boolean) => void;
   onClose: () => void;
 }
 
@@ -42,9 +44,11 @@ export function BookReaderModal({
   book,
   initialLoadedBook,
   initialSpread = 0,
+  initialFullView = false,
   isSaved = false,
   onToggleSave,
   onProgressChange,
+  onUrlStateChange,
   onClose,
 }: BookReaderModalProps) {
   const [loadedBook, setLoadedBook] = useState<LoadedBook | null>(
@@ -56,29 +60,48 @@ export function BookReaderModal({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
   const [currentSpread, setCurrentSpread] = useState(initialSpread);
+  const [sliderPreviewSpread, setSliderPreviewSpread] = useState<number | null>(null);
+  const [jumpNonce, setJumpNonce] = useState(0);
   const [theme, setTheme] = useState<ReadingTheme>('paper');
   const [isClosedCover, setIsClosedCover] = useState(false);
-  const [isFullView, setIsFullView] = useState(false);
+  const [isFullView, setIsFullView] = useState(initialFullView);
   const [isViewLocked, setIsViewLocked] = useState(false);
   const [interactionMode, setInteractionMode] = useState<'orbit' | 'pan'>('orbit');
   const [isMuted, setIsMuted] = useState(() => pageRustleAudio.isMuted());
   const [resetCameraNonce, setResetCameraNonce] = useState(0);
   const initialSpreadAppliedRef = useRef(false);
+  const initialSpreadRef = useRef(initialSpread);
+  initialSpreadRef.current = initialSpread;
+  const initialLoadedBookRef = useRef(initialLoadedBook);
+  initialLoadedBookRef.current = initialLoadedBook;
+  const sliderDebounceRef = useRef<number | null>(null);
+  const sliderPreviewRef = useRef<number | null>(null);
 
   useEffect(() => {
-    setIsFullView(false);
+    setIsFullView(initialFullView);
     setIsViewLocked(false);
     setInteractionMode('orbit');
-  }, [book.id]);
+    setSliderPreviewSpread(null);
+    sliderPreviewRef.current = null;
+  }, [book.id, initialFullView]);
+
+  useEffect(() => {
+    return () => {
+      if (sliderDebounceRef.current !== null) {
+        window.clearTimeout(sliderDebounceRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     initialSpreadAppliedRef.current = false;
     setLoadError(null);
 
-    if (initialLoadedBook) {
-      setLoadedBook(initialLoadedBook);
+    const prefetched = initialLoadedBookRef.current;
+    if (prefetched && prefetched.bookId === book.id) {
+      setLoadedBook(prefetched);
       setIsLoading(false);
-      setCurrentSpread(initialSpread);
+      setCurrentSpread(initialSpreadRef.current);
       setIsClosedCover(false);
       initialSpreadAppliedRef.current = true;
       return;
@@ -88,7 +111,7 @@ export function BookReaderModal({
     if (cached) {
       setLoadedBook(cached);
       setIsLoading(false);
-      setCurrentSpread(initialSpread);
+      setCurrentSpread(initialSpreadRef.current);
       setIsClosedCover(false);
       initialSpreadAppliedRef.current = true;
       return;
@@ -97,7 +120,7 @@ export function BookReaderModal({
     const controller = new AbortController();
     setLoadedBook(null);
     setIsLoading(true);
-    setCurrentSpread(0);
+    setCurrentSpread(initialSpreadRef.current);
     setIsClosedCover(false);
 
     loadBookPages(book, controller.signal)
@@ -120,7 +143,7 @@ export function BookReaderModal({
       });
 
     return () => controller.abort();
-  }, [book, initialLoadedBook, initialSpread, retryNonce]);
+  }, [book, retryNonce]);
 
   // Release PDF.js internal caches when closing reader
   useEffect(() => {
@@ -140,29 +163,56 @@ export function BookReaderModal({
   useEffect(() => {
     if (!isLoading && loadedBook && !initialSpreadAppliedRef.current) {
       initialSpreadAppliedRef.current = true;
-      if (initialSpread > 0) {
-        setCurrentSpread(Math.min(initialSpread, totalSpreads - 1));
+      if (initialSpreadRef.current > 0) {
+        setCurrentSpread(Math.min(initialSpreadRef.current, totalSpreads - 1));
       }
     }
-  }, [isLoading, loadedBook, initialSpread, totalSpreads]);
+  }, [isLoading, loadedBook, totalSpreads]);
 
   useEffect(() => {
     setCurrentSpread((prev) => Math.min(prev, totalSpreads - 1));
   }, [totalSpreads]);
 
   useEffect(() => {
-    if (!onProgressChange || !loadedBook) return;
+    if (!loadedBook || !initialSpreadAppliedRef.current) return;
     const currentPage =
       currentSpread === 0 ? 1 : Math.min(loadedBook.pages.length, currentSpread * 2);
-    onProgressChange({
-      bookId: book.id,
-      currentSpread,
-      totalSpreads,
-      currentPage,
-      totalPages: loadedBook.pages.length,
-      updatedAt: Date.now(),
-    });
-  }, [book.id, currentSpread, totalSpreads, loadedBook, onProgressChange]);
+
+    onUrlStateChange?.(currentPage, isFullView);
+
+    if (onProgressChange) {
+      onProgressChange({
+        bookId: book.id,
+        currentSpread,
+        totalSpreads,
+        currentPage,
+        totalPages: loadedBook.pages.length,
+        updatedAt: Date.now(),
+      });
+    }
+  }, [book.id, currentSpread, totalSpreads, isFullView, loadedBook, onProgressChange, onUrlStateChange]);
+
+  const jumpToSpread = useCallback(
+    (targetSpread: number) => {
+      const clamped = Math.max(0, Math.min(totalSpreads - 1, targetSpread));
+      if (sliderDebounceRef.current !== null) {
+        window.clearTimeout(sliderDebounceRef.current);
+        sliderDebounceRef.current = null;
+      }
+      sliderPreviewRef.current = null;
+      setSliderPreviewSpread(null);
+      setIsClosedCover(false);
+      setJumpNonce((n) => n + 1);
+      setCurrentSpread(clamped);
+    },
+    [totalSpreads]
+  );
+
+  const commitSliderPreview = useCallback(() => {
+    if (sliderPreviewRef.current !== null) {
+      jumpToSpread(sliderPreviewRef.current);
+    }
+  }, [jumpToSpread]);
 
   const handleFlipNext = useCallback(() => {
     if (!loadedBook) return;
@@ -214,8 +264,9 @@ export function BookReaderModal({
   };
 
   const totalPages = loadedBook?.pages.length ?? 0;
+  const displayedSpread = sliderPreviewSpread ?? currentSpread;
   const activePageNumber =
-    currentSpread === 0 ? 1 : Math.min(totalPages, currentSpread * 2);
+    displayedSpread === 0 ? 1 : Math.min(totalPages, displayedSpread * 2);
 
   const pageReadout = isClosedCover
     ? 'Outer Cover'
@@ -479,6 +530,7 @@ export function BookReaderModal({
               isViewLocked={isViewLocked}
               interactionMode={interactionMode}
               resetCameraNonce={resetCameraNonce}
+              jumpNonce={jumpNonce}
               onFlipNext={handleFlipNext}
               onFlipPrev={handleFlipPrev}
               onOpenFromCover={() => {
@@ -589,11 +641,23 @@ export function BookReaderModal({
                 type="range"
                 min={0}
                 max={Math.max(0, totalSpreads - 1)}
-                value={currentSpread}
+                value={displayedSpread}
                 onChange={(e) => {
+                  const next = Number(e.target.value);
                   setIsClosedCover(false);
-                  setCurrentSpread(Number(e.target.value));
+                  sliderPreviewRef.current = next;
+                  setSliderPreviewSpread(next);
+                  if (sliderDebounceRef.current !== null) {
+                    window.clearTimeout(sliderDebounceRef.current);
+                  }
+                  sliderDebounceRef.current = window.setTimeout(() => {
+                    jumpToSpread(next);
+                  }, 150);
                 }}
+                onPointerUp={commitSliderPreview}
+                onTouchEnd={commitSliderPreview}
+                onKeyUp={commitSliderPreview}
+                onBlur={commitSliderPreview}
                 aria-label="Scrub through book pages"
                 className={`absolute inset-0 h-7 w-full cursor-pointer appearance-none bg-transparent focus:outline-none sm:h-5 [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 sm:[&::-moz-range-thumb]:h-3.5 sm:[&::-moz-range-thumb]:w-3.5 ${
                   isNight
