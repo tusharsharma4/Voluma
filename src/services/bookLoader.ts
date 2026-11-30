@@ -1,4 +1,5 @@
 import type { BookEntry, BookPage, LoadedBook } from '../types/book';
+import { createEditorialPlateDataUrl } from '../utils/editorialPlates';
 import { validateUploadedBookFile } from '../utils/fileValidation';
 import { createLocalBookId, getUploadedBookData } from '../utils/uploadedBooksStorage';
 
@@ -11,6 +12,15 @@ const inFlightLoads = new Map<number, Promise<LoadedBook>>();
 
 const CHAPTER_HEADING_PATTERN =
   /^(?:(?:CHAPTER|BOOK|PART|ACT|SCENE|LETTER|CANTO|SECTION|VOLUME|PROLOGUE|EPILOGUE|INTRODUCTION|PREFACE)\b[^\n]{0,70}|[IVXLCDM]{1,7}\.?)$/i;
+
+const ALLOWED_IMAGE_HOST_PATTERN =
+  /^(?:[a-z0-9-]+\.)*(?:gutenberg\.org|mirrorservice\.org|ibiblio\.org|pglaf\.org|archive\.org)$/i;
+
+const ILLUSTRATION_MARKER_PATTERN = /\[\s*Illustrations?(?:\s*:[^\]]*)?\s*\]/gi;
+
+type ParsedBlock =
+  | { type: 'text'; text: string; isHeading?: boolean }
+  | { type: 'illustration'; url: string; caption?: string };
 
 export function getCachedBook(bookId: number): LoadedBook | undefined {
   return bookCache.get(bookId);
@@ -99,7 +109,11 @@ export function stripGutenbergBoilerplate(rawText: string): string {
       continue;
     }
 
-    const joined = blockLines.join(' ').replace(/\s+/g, ' ').trim();
+    const joined = blockLines
+      .join(' ')
+      .replace(ILLUSTRATION_MARKER_PATTERN, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
     if (joined) {
       normalizedBlocks.push(joined);
     }
@@ -108,12 +122,226 @@ export function stripGutenbergBoilerplate(rawText: string): string {
   return normalizedBlocks.join('\n\n').trim();
 }
 
-function stripHtmlToText(html: string): string {
+function cleanInlineText(raw: string): string {
+  return raw
+    .replace(ILLUSTRATION_MARKER_PATTERN, ' ')
+    .replace(/\[\s*Pg\s+\d+\s*\]/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function cleanCaption(raw: string | null | undefined): string | undefined {
+  if (!raw) return undefined;
+  const cleaned = raw
+    .replace(/^\s*\[?\s*Illustrations?(?:\s*:\s*)?/i, '')
+    .replace(/\]\s*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (
+    !cleaned ||
+    cleaned.length < 3 ||
+    /^(?:illustration|image|figure|cover|plate|frontispiece|title\s*page|[\w-]+\.(?:jpe?g|png|gif|webp))$/i.test(
+      cleaned
+    )
+  ) {
+    return undefined;
+  }
+  return cleaned.length > 180 ? `${cleaned.slice(0, 177).trim()}…` : cleaned;
+}
+
+function resolveIllustrationUrl(img: HTMLImageElement, baseUrl: string): string | null {
+  const rawSrc = img.getAttribute('src')?.trim();
+  if (!rawSrc || rawSrc.startsWith('data:')) return null;
+
+  const classAttr = `${img.className || ''} ${img.parentElement?.className || ''}`;
+  if (/\bdropcap\b/i.test(classAttr)) return null;
+
+  const wAttr = Number(img.getAttribute('width'));
+  const hAttr = Number(img.getAttribute('height'));
+  if ((Number.isFinite(wAttr) && wAttr > 0 && wAttr < 40) || (Number.isFinite(hAttr) && hAttr > 0 && hAttr < 30)) {
+    return null;
+  }
+
+  try {
+    const resolved = new URL(rawSrc, baseUrl);
+    if (resolved.protocol !== 'https:' && resolved.protocol !== 'http:') return null;
+    if (!ALLOWED_IMAGE_HOST_PATTERN.test(resolved.hostname)) return null;
+
+    const fileName = resolved.pathname.split('/').pop()?.toLowerCase() ?? '';
+    if (!/\.(?:jpe?g|png|gif|webp)$/i.test(fileName)) return null;
+    if (/\b(?:spacer|pixel|blank|dot|bullet|dropcap|pg-logo|logo|gutenberg)\b/i.test(fileName)) {
+      return null;
+    }
+
+    return `/api/gutenberg?url=${encodeURIComponent(resolved.toString())}`;
+  } catch {
+    return null;
+  }
+}
+
+function stripBoilersFromBlocks(blocks: ParsedBlock[]): ParsedBlock[] {
+  let startIndex = 0;
+  let endIndex = blocks.length;
+
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
+    if (b?.type !== 'text') continue;
+    if (
+      /\*{3}\s*START OF (?:THE|THIS) PROJECT GUTENBERG EBOOK/i.test(b.text) ||
+      /^\*END\*THE SMALL PRINT!/i.test(b.text)
+    ) {
+      startIndex = i + 1;
+    }
+    if (
+      i > startIndex &&
+      (/\*{3}\s*END OF (?:THE|THIS) PROJECT GUTENBERG EBOOK/i.test(b.text) ||
+        /^End of (?:the )?Project Gutenberg(?:'s)? E(?:Book|Text)/i.test(b.text))
+    ) {
+      endIndex = i;
+      break;
+    }
+  }
+
+  let sliced = blocks.slice(startIndex, endIndex);
+
+  while (sliced.length > 0 && sliced[0]?.type === 'text') {
+    const head = sliced[0].text;
+    if (
+      /^(?:Produced by|Transcriber'?s Note|Updated editions will replace|This eBook is for the use|E-text prepared by|Note: Project Gutenberg)/i.test(
+        head
+      )
+    ) {
+      sliced = sliced.slice(1);
+    } else {
+      break;
+    }
+  }
+
+  // Drop trailing Gutenberg boilerplate / license paragraphs if present
+  while (sliced.length > 0) {
+    const tail = sliced[sliced.length - 1];
+    if (
+      tail?.type === 'text' &&
+      /^(?:End of Project Gutenberg|Updated editions will replace|Section \d+\.\s+General Terms)/i.test(
+        tail.text
+      )
+    ) {
+      sliced = sliced.slice(0, -1);
+    } else {
+      break;
+    }
+  }
+
+  return sliced;
+}
+
+const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'NAV', 'HEAD', 'NOSCRIPT', 'SVG']);
+const BLOCK_CHILD_SELECTOR =
+  'div, p, h1, h2, h3, h4, h5, h6, figure, blockquote, pre, table, ul, ol, section, article';
+
+export function parseHtmlToBlocks(html: string, baseUrl: string): ParsedBlock[] {
   const parser = new DOMParser();
   const doc = parser.parseFromString(html, 'text/html');
-  doc.querySelectorAll('script, style, nav, head').forEach((el) => el.remove());
-  const raw = doc.body?.textContent ?? '';
-  return stripGutenbergBoilerplate(raw);
+
+  doc
+    .querySelectorAll(
+      'script, style, nav, head, noscript, .pg-boilerplate, #pg-header, #pg-footer, .pagenum'
+    )
+    .forEach((el) => el.remove());
+
+  const blocks: ParsedBlock[] = [];
+  const emittedImages = new WeakSet<HTMLImageElement>();
+
+  const pushImg = (img: HTMLImageElement, captionOverride?: string) => {
+    if (emittedImages.has(img)) return;
+    emittedImages.add(img);
+    const url = resolveIllustrationUrl(img, baseUrl);
+    if (!url) return;
+    const caption = captionOverride ?? cleanCaption(img.getAttribute('alt') || img.getAttribute('title'));
+    blocks.push({ type: 'illustration', url, caption });
+  };
+
+  const extractCleanElementText = (el: Element): string => {
+    const clone = el.cloneNode(true) as Element;
+    clone.querySelectorAll('.caption, .figcaption, figcaption').forEach((c) => c.remove());
+    return cleanInlineText(clone.textContent ?? '');
+  };
+
+  const walk = (el: Element) => {
+    if (SKIP_TAGS.has(el.tagName)) return;
+    const idAndClass = `${el.id || ''} ${typeof el.className === 'string' ? el.className : ''}`;
+    if (/\b(?:pg-boilerplate|pg-header|pg-footer|toc)\b/i.test(idAndClass) && el.tagName !== 'BODY') {
+      // Only skip explicit boilerplate sections; keep TOC only if short or skip pg-* noise
+      if (/\b(?:pg-boilerplate|pg-header|pg-footer)\b/i.test(idAndClass)) return;
+    }
+
+    if (el.tagName === 'IMG') {
+      pushImg(el as HTMLImageElement);
+      return;
+    }
+
+    if (
+      el.tagName === 'FIGURE' ||
+      /\b(?:fig(?:center|left|right|ure)?|illustration|plate)\b/i.test(idAndClass)
+    ) {
+      const imgs = Array.from(el.querySelectorAll('img'));
+      if (imgs.length > 0) {
+        const captionEl = el.querySelector('figcaption, .caption, .figcaption');
+        const rawCaption = captionEl?.textContent ?? extractCleanElementText(el);
+        const caption = cleanCaption(rawCaption);
+        for (const img of imgs) {
+          pushImg(img, caption);
+        }
+        return;
+      }
+    }
+
+    if (/^H[1-6]$/.test(el.tagName)) {
+      const imgs = Array.from(el.querySelectorAll('img'));
+      for (const img of imgs) pushImg(img);
+      const text = cleanInlineText(el.textContent ?? '');
+      if (text) {
+        blocks.push({
+          type: 'text',
+          text,
+          isHeading: el.tagName !== 'H6' && text.length < 95,
+        });
+      }
+      return;
+    }
+
+    if (el.tagName === 'P' || el.tagName === 'BLOCKQUOTE' || el.tagName === 'PRE' || el.tagName === 'LI') {
+      const imgs = Array.from(el.querySelectorAll('img'));
+      for (const img of imgs) pushImg(img);
+      const text = extractCleanElementText(el);
+      if (text) {
+        blocks.push({ type: 'text', text });
+      }
+      return;
+    }
+
+    if (el.tagName === 'DIV' || el.tagName === 'SECTION' || el.tagName === 'ARTICLE') {
+      if (!el.querySelector(BLOCK_CHILD_SELECTOR)) {
+        const imgs = Array.from(el.querySelectorAll('img'));
+        for (const img of imgs) pushImg(img);
+        const text = extractCleanElementText(el);
+        if (text) {
+          blocks.push({ type: 'text', text });
+        }
+        return;
+      }
+    }
+
+    for (const child of Array.from(el.children)) {
+      walk(child);
+    }
+  };
+
+  if (doc.body) {
+    walk(doc.body);
+  }
+
+  return stripBoilersFromBlocks(blocks);
 }
 
 function countWords(text: string): number {
@@ -160,9 +388,126 @@ function splitOversizedParagraph(paragraph: string, maxWords: number): string[] 
   return chunks;
 }
 
-export function paginateText(
-  cleanText: string,
-  book: Pick<BookEntry, 'id' | 'title' | 'author' | 'genre' | 'year' | 'summary'>
+type PaginatableBook = Pick<
+  BookEntry,
+  'id' | 'title' | 'author' | 'genre' | 'year' | 'summary'
+> & {
+  coverUrl?: string;
+};
+
+function injectEditorialPlatesIfMissing(
+  pages: BookPage[],
+  book: PaginatableBook
+): BookPage[] {
+  if (pages.some((p) => Boolean(p.illustrationUrl))) {
+    return pages;
+  }
+
+  const bodyStartIdx = pages.findIndex((p) => p.kind === 'body');
+  if (bodyStartIdx === -1) return pages;
+
+  const colophonIdx = pages.findIndex((p) => p.kind === 'colophon');
+  const bodyEndExclusive = colophonIdx === -1 ? pages.length : colophonIdx;
+  const bodyCount = bodyEndExclusive - bodyStartIdx;
+  if (bodyCount <= 0) return pages;
+
+  const frontispieceUrl =
+    book.coverUrl && book.coverUrl.trim().length > 0
+      ? book.coverUrl.startsWith('http')
+        ? `/api/gutenberg?url=${encodeURIComponent(book.coverUrl)}`
+        : book.coverUrl
+      : createEditorialPlateDataUrl({
+          genre: book.genre,
+          plateIndex: 0,
+          contextHint: `${book.title} ${book.summary}`,
+        });
+
+  const result: BookPage[] = [];
+  for (let i = 0; i < bodyStartIdx; i++) {
+    result.push(pages[i]!);
+  }
+
+  // Page 2 (left side of Spread 1): full-page Frontispiece plate facing Chapter 1
+  result.push({
+    pageNumber: 0,
+    kind: 'body',
+    chapterTitle: 'Frontispiece',
+    text: `Frontispiece — ${book.title}`,
+    illustrationUrl: frontispieceUrl,
+    illustrationCaption: `Frontispiece — ${book.title}`,
+  });
+
+  // Determine chapter plate insertion indices evenly spaced through body pages
+  const desiredInteriorPlates =
+    bodyCount >= 90 ? 4 : bodyCount >= 45 ? 3 : bodyCount >= 18 ? 2 : bodyCount >= 6 ? 1 : 0;
+
+  const insertBeforeBodyOffset = new Map<number, number>();
+  if (desiredInteriorPlates > 0) {
+    for (let k = 1; k <= desiredInteriorPlates; k++) {
+      const idealOffset = Math.round((bodyCount * k) / (desiredInteriorPlates + 1));
+      let chosenOffset = Math.max(2, Math.min(bodyCount - 1, idealOffset));
+
+      // Prefer snapping to the start of a nearby chapter within +-5 pages
+      for (let delta = 0; delta <= 5; delta++) {
+        for (const candidate of [idealOffset - delta, idealOffset + delta]) {
+          if (candidate < 2 || candidate >= bodyCount) continue;
+          const prevPage = pages[bodyStartIdx + candidate - 1];
+          const currPage = pages[bodyStartIdx + candidate];
+          if (
+            currPage?.chapterTitle &&
+            currPage.chapterTitle !== prevPage?.chapterTitle &&
+            !insertBeforeBodyOffset.has(candidate)
+          ) {
+            chosenOffset = candidate;
+            delta = 99;
+            break;
+          }
+        }
+      }
+
+      if (!insertBeforeBodyOffset.has(chosenOffset)) {
+        insertBeforeBodyOffset.set(chosenOffset, k);
+      }
+    }
+  }
+
+  for (let offset = 0; offset < bodyCount; offset++) {
+    const page = pages[bodyStartIdx + offset]!;
+    const plateOrdinal = insertBeforeBodyOffset.get(offset);
+    if (plateOrdinal !== undefined) {
+      const contextHint = `${book.title} ${page.chapterTitle ?? ''} ${page.text.slice(0, 220)}`;
+      const caption = page.chapterTitle && page.chapterTitle !== 'Text'
+        ? page.chapterTitle
+        : `${book.title} — Plate ${plateOrdinal}`;
+      result.push({
+        pageNumber: 0,
+        kind: 'body',
+        chapterTitle: page.chapterTitle ?? 'Illustration',
+        text: caption,
+        illustrationUrl: createEditorialPlateDataUrl({
+          genre: book.genre,
+          plateIndex: plateOrdinal,
+          contextHint,
+        }),
+        illustrationCaption: caption,
+      });
+    }
+    result.push(page);
+  }
+
+  for (let i = bodyEndExclusive; i < pages.length; i++) {
+    result.push(pages[i]!);
+  }
+
+  return result.map((p, idx) => ({
+    ...p,
+    pageNumber: idx + 1,
+  }));
+}
+
+export function paginateBlocks(
+  blocks: readonly ParsedBlock[],
+  book: PaginatableBook
 ): BookPage[] {
   const yearLabel = book.year < 0 ? `${Math.abs(book.year)} BCE` : String(book.year);
   const pages: BookPage[] = [
@@ -174,17 +519,53 @@ export function paginateText(
     },
   ];
 
-  const rawParagraphs = cleanText
-    .split(/\n\s*\n+/)
-    .map((p) => p.trim())
-    .filter((p) => p.length > 0);
+  const hasNonCoverIllustration = blocks.some(
+    (b) =>
+      b.type === 'illustration' &&
+      !/(?:%2F|\/)cover\.(?:jpe?g|png|gif|webp)$/i.test(b.url)
+  );
 
-  const paragraphs: string[] = [];
-  for (const para of rawParagraphs) {
-    if (countWords(para) > MAX_WORDS_PER_PAGE) {
-      paragraphs.push(...splitOversizedParagraph(para, TARGET_WORDS_PER_PAGE));
+  const expandedBlocks: ParsedBlock[] = [];
+  let seenChapterOrBody = false;
+
+  for (const block of blocks) {
+    if (block.type === 'illustration') {
+      // Skip redundant cover image before body text starts only if interior plates exist
+      if (
+        hasNonCoverIllustration &&
+        !seenChapterOrBody &&
+        /(?:%2F|\/)cover\.(?:jpe?g|png|gif|webp)$/i.test(block.url)
+      ) {
+        continue;
+      }
+      expandedBlocks.push(block);
+      continue;
+    }
+
+    const clean = block.text.trim();
+    if (!clean) continue;
+
+    // Skip duplicate book title heading right at top of body HTML
+    if (
+      !seenChapterOrBody &&
+      block.isHeading &&
+      clean.toLowerCase() === book.title.toLowerCase()
+    ) {
+      continue;
+    }
+
+    seenChapterOrBody = true;
+
+    if (countWords(clean) > MAX_WORDS_PER_PAGE) {
+      for (const chunk of splitOversizedParagraph(clean, TARGET_WORDS_PER_PAGE)) {
+        expandedBlocks.push({ type: 'text', text: chunk });
+      }
     } else {
-      paragraphs.push(para);
+      expandedBlocks.push({
+        type: 'text',
+        text: clean,
+        isHeading: block.isHeading,
+      });
     }
   }
 
@@ -206,8 +587,25 @@ export function paginateText(
     pageHeading = undefined;
   };
 
-  for (const para of paragraphs) {
-    const isHeading = para.length < 85 && CHAPTER_HEADING_PATTERN.test(para);
+  for (const block of expandedBlocks) {
+    if (block.type === 'illustration') {
+      if (currentWordCount >= 35) {
+        flushPage();
+      }
+      pages.push({
+        pageNumber: pages.length + 1,
+        kind: 'body',
+        chapterTitle: activeChapter ?? 'Illustration',
+        text: block.caption ?? '',
+        illustrationUrl: block.url,
+        illustrationCaption: block.caption,
+      });
+      continue;
+    }
+
+    const para = block.text;
+    const isHeading =
+      para.length < 85 && (CHAPTER_HEADING_PATTERN.test(para) || Boolean(block.isHeading));
     if (isHeading) {
       if (currentWordCount >= 100) {
         flushPage();
@@ -239,7 +637,7 @@ export function paginateText(
       pageNumber: 2,
       kind: 'body',
       chapterTitle: 'Text',
-      text: cleanText || book.summary,
+      text: book.summary,
     });
   }
 
@@ -250,7 +648,20 @@ export function paginateText(
     text: `Finis\n\n${book.title}\n${book.author}`,
   });
 
-  return pages;
+  return injectEditorialPlatesIfMissing(pages, book);
+}
+
+export function paginateText(
+  cleanText: string,
+  book: PaginatableBook
+): BookPage[] {
+  const blocks: ParsedBlock[] = cleanText
+    .split(/\n\s*\n+/)
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0)
+    .map((text) => ({ type: 'text', text }));
+
+  return paginateBlocks(blocks, book);
 }
 
 async function fetchWithTimeout(
@@ -330,6 +741,7 @@ async function resolveAndCacheBook(book: BookEntry): Promise<LoadedBook> {
     if (response.ok) {
       const raw = await response.text();
       const formatHeader = response.headers.get('X-Voluma-Format');
+      const baseUrlHeader = response.headers.get('X-Voluma-Base-Url');
       const contentType = response.headers.get('Content-Type') ?? '';
       const isHtml = formatHeader === 'html' || contentType.includes('text/html');
 
@@ -337,9 +749,33 @@ async function resolveAndCacheBook(book: BookEntry): Promise<LoadedBook> {
         throw new Error('Unexpected HTML error page from text archive');
       }
 
-      const cleaned = isHtml ? stripHtmlToText(raw) : stripGutenbergBoilerplate(raw);
-      if (cleaned.length >= 300) {
-        const pages = paginateText(cleaned, book);
+      let pages: BookPage[] | null = null;
+      if (isHtml) {
+        const baseUrl =
+          baseUrlHeader || `https://www.gutenberg.org/cache/epub/${book.id}/pg${book.id}-images.html`;
+        const blocks = parseHtmlToBlocks(raw, baseUrl);
+        const textLen = blocks.reduce(
+          (sum, b) => sum + (b.type === 'text' ? b.text.length : 0),
+          0
+        );
+        if (textLen >= 300) {
+          pages = paginateBlocks(blocks, book);
+        } else {
+          const doc = new DOMParser().parseFromString(raw, 'text/html');
+          doc.querySelectorAll('script, style, nav, head').forEach((el) => el.remove());
+          const cleaned = stripGutenbergBoilerplate(doc.body?.textContent ?? '');
+          if (cleaned.length >= 300) {
+            pages = paginateText(cleaned, book);
+          }
+        }
+      } else {
+        const cleaned = stripGutenbergBoilerplate(raw);
+        if (cleaned.length >= 300) {
+          pages = paginateText(cleaned, book);
+        }
+      }
+
+      if (pages) {
         const totalWords = pages.reduce((sum, page) => sum + countWords(page.text), 0);
         const loaded: LoadedBook = {
           bookId: book.id,

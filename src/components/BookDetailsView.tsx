@@ -310,11 +310,27 @@ export function BookDetailsView({
                             {page.chapterTitle}
                           </p>
                         )}
-                        <div className="space-y-4 font-serif text-[16px] leading-[1.75] text-[#141414] dark:text-[#E5E0D7]">
-                          {page.text.split(/\n\s*\n+/).map((para, idx) => (
-                            <p key={idx}>{para}</p>
-                          ))}
-                        </div>
+                        {page.illustrationUrl ? (
+                          <figure className="my-4 flex flex-col items-center">
+                            <img
+                              src={page.illustrationUrl}
+                              alt={page.illustrationCaption || `${book.title} illustration`}
+                              loading="lazy"
+                              className="max-h-[420px] w-auto rounded-lg border border-[#EAE7E1] object-contain dark:border-[#2A2825] dark:bg-[#EAE5DA] dark:p-2"
+                            />
+                            {page.illustrationCaption && (
+                              <figcaption className="mt-3 text-center font-serif text-sm italic text-[#73716C] dark:text-[#9A958C]">
+                                {page.illustrationCaption}
+                              </figcaption>
+                            )}
+                          </figure>
+                        ) : (
+                          <div className="space-y-4 text-justify font-serif text-[16px] leading-[1.75] text-[#141414] dark:text-[#E5E0D7]">
+                            {page.text.split(/\n\s*\n+/).map((para, idx) => (
+                              <p key={idx}>{para}</p>
+                            ))}
+                          </div>
+                        )}
                         <p className="mt-4 text-right text-[11px] tabular-nums text-[#73716C] dark:text-[#9A958C]">
                           Page {page.pageNumber}
                         </p>

@@ -203,7 +203,12 @@ export function BookReaderModal({
       setSliderPreviewSpread(null);
       setIsClosedCover(false);
       setJumpNonce((n) => n + 1);
-      setCurrentSpread(clamped);
+      setCurrentSpread((prev) => {
+        if (prev !== clamped) {
+          pageRustleAudio.playFlip(clamped > prev ? 'forward' : 'backward');
+        }
+        return clamped;
+      });
     },
     [totalSpreads]
   );

@@ -12,11 +12,13 @@ interface ResolvedBookPayload {
   buffer: Buffer;
   contentType: string;
   isHtml: boolean;
+  resolvedUrl: string;
 }
 
 function setCorsHeaders(res: ServerResponse): void {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  res.setHeader('Access-Control-Expose-Headers', 'X-Voluma-Format, X-Voluma-Base-Url');
 }
 
 function isHostAllowed(hostname: string): boolean {
@@ -67,16 +69,18 @@ async function fetchCandidate(
     }
 
     const contentType = upstream.headers.get('content-type') || 'text/plain; charset=utf-8';
-    if (!isHtml) {
-      const sample = buffer.subarray(0, 1024).toString('utf8');
-      if (/^\s*<!doctype\s+html/i.test(sample) || /^\s*<html\b/i.test(sample)) {
-        if (!sample.includes('Gutenberg')) {
-          throw new Error('Unexpected HTML error page');
-        }
+    const sample = buffer.subarray(0, 1024).toString('utf8');
+    if (isHtml) {
+      if (/<title>\s*(?:404|error|not found)\b/i.test(sample)) {
+        throw new Error('Unexpected HTML error page');
+      }
+    } else if (/^\s*<!doctype\s+html/i.test(sample) || /^\s*<html\b/i.test(sample)) {
+      if (!sample.includes('Gutenberg')) {
+        throw new Error('Unexpected HTML error page');
       }
     }
 
-    return { buffer, contentType, isHtml };
+    return { buffer, contentType, isHtml, resolvedUrl: upstream.url };
   } finally {
     clearTimeout(timer);
     parentSignal?.removeEventListener('abort', onParentAbort);
@@ -104,6 +108,19 @@ function selectGutendexFormat(
   formats: Record<string, string> | undefined
 ): { url: string; isHtml: boolean } | null {
   if (!formats) return null;
+
+  // Prefer illustrated HTML editions so embedded plates/figures are preserved
+  const htmlKeys = ['text/html; charset=utf-8', 'text/html'];
+  for (const key of htmlKeys) {
+    const val = formats[key];
+    if (val && !val.endsWith('.zip')) return { url: val, isHtml: true };
+  }
+  for (const [mime, val] of Object.entries(formats)) {
+    if (mime.startsWith('text/html') && val && !val.endsWith('.zip')) {
+      return { url: val, isHtml: true };
+    }
+  }
+
   const preferredKeys = [
     'text/plain; charset=utf-8',
     'text/plain',
@@ -119,21 +136,33 @@ function selectGutendexFormat(
       return { url: val, isHtml: false };
     }
   }
-  const htmlVal =
-    formats['text/html; charset=utf-8'] ??
-    formats['text/html'] ??
-    Object.entries(formats).find(
-      ([mime, val]) => mime.startsWith('text/html') && val && !val.endsWith('.zip')
-    )?.[1];
-  return htmlVal ? { url: htmlVal, isHtml: true } : null;
+  return null;
 }
 
 async function resolveBookById(bookId: number): Promise<ResolvedBookPayload | null> {
   const s = String(bookId);
   const dir = buildMirrorDir(bookId);
   const mirrorBase = `https://www.mirrorservice.org/sites/ftp.ibiblio.org/pub/docs/books/gutenberg/${dir}`;
+  const pglafBase = `https://gutenberg.pglaf.org/${dir}`;
 
-  // Tier 1: Fastest primary text mirrors raced concurrently
+  // Tier 1: Illustrated HTML editions raced concurrently (preserves original plates & figures)
+  try {
+    return await raceCandidates(
+      [
+        { url: `https://www.gutenberg.org/cache/epub/${s}/pg${s}-images.html`, isHtml: true },
+        { url: `${mirrorBase}/${s}-h/${s}-h.htm`, isHtml: true },
+        { url: `${mirrorBase}/${s}-h/${s}-h.html`, isHtml: true },
+        { url: `https://www.gutenberg.org/files/${s}/${s}-h/${s}-h.htm`, isHtml: true },
+        { url: `https://www.gutenberg.org/files/${s}/${s}-h/${s}-h.html`, isHtml: true },
+        { url: `https://www.gutenberg.org/ebooks/${s}.html.images`, isHtml: true },
+      ],
+      8000
+    );
+  } catch {
+    // Fall through to plain-text mirrors
+  }
+
+  // Tier 2: Fastest primary text mirrors raced concurrently
   try {
     return await raceCandidates(
       [
@@ -141,17 +170,17 @@ async function resolveBookById(bookId: number): Promise<ResolvedBookPayload | nu
         { url: `https://www.gutenberg.org/cache/epub/${s}/pg${s}.txt`, isHtml: false },
         { url: `https://www.gutenberg.org/ebooks/${s}.txt.utf-8`, isHtml: false },
       ],
-      6000
+      4500
     );
   } catch {
-    // Fall through to Tier 2
+    // Fall through to Tier 3
   }
 
-  // Tier 2: Alternate filenames & PGLAF mirror
-  const pglafBase = `https://gutenberg.pglaf.org/${dir}`;
+  // Tier 3: Alternate filenames & PGLAF mirror
   try {
     return await raceCandidates(
       [
+        { url: `${pglafBase}/${s}-h/${s}-h.htm`, isHtml: true },
         { url: `${mirrorBase}/${s}.txt`, isHtml: false },
         { url: `${mirrorBase}/${s}-8.txt`, isHtml: false },
         { url: `${pglafBase}/${s}-0.txt`, isHtml: false },
@@ -160,10 +189,10 @@ async function resolveBookById(bookId: number): Promise<ResolvedBookPayload | nu
       2800
     );
   } catch {
-    // Fall through to Tier 3
+    // Fall through to Tier 4
   }
 
-  // Tier 3: Gutendex metadata fallback
+  // Tier 4: Gutendex metadata fallback
   const metaController = new AbortController();
   const metaTimer = setTimeout(() => metaController.abort(), 2000);
   try {
@@ -175,7 +204,7 @@ async function resolveBookById(bookId: number): Promise<ResolvedBookPayload | nu
       const meta = (await metaRes.json()) as { formats?: Record<string, string> };
       const chosen = selectGutendexFormat(meta.formats);
       if (chosen) {
-        return await fetchCandidate(chosen.url, chosen.isHtml, 2500);
+        return await fetchCandidate(chosen.url, chosen.isHtml, 3000);
       }
     }
   } catch {
@@ -233,6 +262,7 @@ export default async function handler(
       res.statusCode = 200;
       res.setHeader('Content-Type', resolved.contentType);
       res.setHeader('X-Voluma-Format', resolved.isHtml ? 'html' : 'text');
+      res.setHeader('X-Voluma-Base-Url', resolved.resolvedUrl);
       res.setHeader('Cache-Control', CDN_CACHE_HEADER);
       if (req.method === 'HEAD') {
         res.end();

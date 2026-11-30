@@ -34,6 +34,8 @@ export interface BookPage {
   chapterTitle?: string;
   kind: BookPageKind;
   pdfPageNumber?: number;
+  illustrationUrl?: string;
+  illustrationCaption?: string;
 }
 
 export type BookTextSource = 'gutendex' | 'local' | 'pdf';

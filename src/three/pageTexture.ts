@@ -1,6 +1,7 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import * as THREE from 'three';
 import type { BookEntry, BookPage, ReadingTheme } from '../types/book';
+import { createEditorialPlateDataUrl } from '../utils/editorialPlates';
 
 export const PAGE_TEX_WIDTH = 1024;
 export const PAGE_TEX_HEIGHT = 1440;
@@ -69,7 +70,8 @@ function configureTexture(canvas: HTMLCanvasElement, anisotropy: number): THREE.
 function wrapLines(
   ctx: CanvasRenderingContext2D,
   text: string,
-  maxWidth: number
+  maxWidth: number,
+  firstLineIndent = 0
 ): string[] {
   const words = text.split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
@@ -79,7 +81,8 @@ function wrapLines(
   for (let i = 1; i < words.length; i++) {
     const word = words[i] ?? '';
     const candidate = `${line} ${word}`;
-    if (ctx.measureText(candidate).width <= maxWidth) {
+    const lineLimit = lines.length === 0 ? Math.max(80, maxWidth - firstLineIndent) : maxWidth;
+    if (ctx.measureText(candidate).width <= lineLimit) {
       line = candidate;
     } else {
       lines.push(line);
@@ -88,6 +91,51 @@ function wrapLines(
   }
   if (line) lines.push(line);
   return lines;
+}
+
+function drawJustifiedLine(
+  ctx: CanvasRenderingContext2D,
+  lineText: string,
+  x: number,
+  y: number,
+  targetWidth: number,
+  shouldJustify: boolean
+): void {
+  if (!shouldJustify) {
+    ctx.fillText(lineText, x, y);
+    return;
+  }
+
+  const words = lineText.trim().split(/\s+/).filter(Boolean);
+  if (words.length <= 1) {
+    ctx.fillText(lineText, x, y);
+    return;
+  }
+
+  const wordWidths = words.map((w) => ctx.measureText(w).width);
+  const sumWordWidths = wordWidths.reduce((acc, w) => acc + w, 0);
+  const totalSpace = targetWidth - sumWordWidths;
+  const gap = totalSpace / (words.length - 1);
+  const normalSpace = ctx.measureText(' ').width;
+
+  // Preserve natural spacing if a single huge token made the line unnaturally sparse
+  if (gap < normalSpace * 0.45 || gap > normalSpace * 3.4) {
+    ctx.fillText(lineText, x, y);
+    return;
+  }
+
+  let cursorX = x;
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i]!;
+    const wWidth = wordWidths[i]!;
+    if (i === words.length - 1) {
+      // Pin final word's right edge flush with right margin
+      ctx.fillText(word, x + targetWidth - wWidth, y);
+    } else {
+      ctx.fillText(word, cursorX, y);
+      cursorX += wWidth + gap;
+    }
+  }
 }
 
 function paintPaperGrain(
@@ -436,18 +484,180 @@ function paintBodyOrColophonPage(
 
   for (let pIdx = 0; pIdx < paragraphs.length; pIdx++) {
     const para = paragraphs[pIdx] ?? '';
-    const indentPrefix = pIdx === 0 ? '' : '    ';
-    const lines = wrapLines(ctx, `${indentPrefix}${para}`, contentWidth);
+    const firstLineIndent = pIdx === 0 ? 0 : 28;
+    const lines = wrapLines(ctx, para, contentWidth, firstLineIndent);
 
     for (let lIdx = 0; lIdx < lines.length; lIdx++) {
       if (cursorY > maxY) break;
       const lineText = lines[lIdx] ?? '';
-      const xOffset = pIdx > 0 && lIdx === 0 ? 22 : 0;
-      ctx.fillText(lineText, marginLeft + xOffset, cursorY);
+      const xOffset = lIdx === 0 ? firstLineIndent : 0;
+      const availableWidth = contentWidth - xOffset;
+      const isLastLineOfParagraph = lIdx === lines.length - 1;
+      drawJustifiedLine(
+        ctx,
+        lineText,
+        marginLeft + xOffset,
+        cursorY,
+        availableWidth,
+        !isLastLineOfParagraph
+      );
       cursorY += lineHeight;
     }
     cursorY += paragraphGap;
     if (cursorY > maxY) break;
+  }
+
+  // Page Folio
+  ctx.fillStyle = palette.mutedInk;
+  ctx.font = '500 20px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`${page.pageNumber}`, centerX, PAGE_TEX_HEIGHT - 58);
+}
+
+function paintIllustrationPage(
+  ctx: CanvasRenderingContext2D,
+  page: BookPage,
+  book: BookEntry,
+  palette: ThemePalette,
+  side: 'left' | 'right',
+  theme: ReadingTheme,
+  status: 'loading' | 'ready' | 'error',
+  img: HTMLImageElement | null
+): void {
+  paintPaperGrain(ctx, PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT, palette, side);
+
+  const marginLeft = side === 'right' ? 114 : 92;
+  const marginRight = side === 'left' ? 114 : 92;
+  const contentWidth = PAGE_TEX_WIDTH - marginLeft - marginRight;
+  const centerX = marginLeft + contentWidth / 2;
+
+  // Running Header
+  ctx.fillStyle = palette.mutedInk;
+  ctx.font = 'italic 20px "Newsreader", "Lora", Georgia, serif';
+  ctx.textAlign = 'center';
+  const runningHeader =
+    side === 'left'
+      ? book.title
+      : page.chapterTitle && page.chapterTitle !== 'Title Page'
+        ? page.chapterTitle
+        : book.author;
+  const truncatedHeader =
+    runningHeader.length > 44 ? `${runningHeader.slice(0, 42)}…` : runningHeader;
+  ctx.fillText(truncatedHeader, centerX, 88);
+
+  ctx.strokeStyle = palette.rule;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(marginLeft, 110);
+  ctx.lineTo(marginLeft + contentWidth, 110);
+  ctx.stroke();
+
+  const captionLines = page.illustrationCaption
+    ? wrapLines(ctx, page.illustrationCaption, contentWidth - 40).slice(0, 3)
+    : [];
+  const captionBlockH = captionLines.length > 0 ? captionLines.length * 34 + 38 : 0;
+
+  const boxTop = 166;
+  const boxBottom = PAGE_TEX_HEIGHT - 134 - captionBlockH;
+  const maxW = contentWidth - 24;
+  const maxH = Math.max(260, boxBottom - boxTop);
+  const boxCenterY = boxTop + maxH / 2;
+
+  let imageBottomY = boxCenterY + 120;
+
+  if (status === 'ready' && img && img.complete && img.naturalWidth > 10) {
+    const imgRatio = img.naturalWidth / img.naturalHeight;
+    let drawW = maxW;
+    let drawH = drawW / imgRatio;
+    if (drawH > maxH) {
+      drawH = maxH;
+      drawW = drawH * imgRatio;
+    }
+
+    // Avoid blowing up small original woodcuts to blocky sizes
+    const maxScaleW = Math.min(maxW, Math.max(460, img.naturalWidth * 2.1));
+    const maxScaleH = Math.min(maxH, Math.max(460, img.naturalHeight * 2.1));
+    if (drawW > maxScaleW) {
+      drawW = maxScaleW;
+      drawH = drawW / imgRatio;
+    }
+    if (drawH > maxScaleH) {
+      drawH = maxScaleH;
+      drawW = drawH * imgRatio;
+    }
+
+    const drawX = centerX - drawW / 2;
+    const drawY = boxCenterY - drawH / 2;
+    imageBottomY = drawY + drawH;
+
+    if (theme === 'night') {
+      const matPad = 14;
+      ctx.save();
+      ctx.fillStyle = '#D8D2C5';
+      ctx.fillRect(drawX - matPad, drawY - matPad, drawW + matPad * 2, drawH + matPad * 2);
+      ctx.drawImage(img, drawX, drawY, drawW, drawH);
+      ctx.strokeStyle = palette.rule;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(drawX - matPad, drawY - matPad, drawW + matPad * 2, drawH + matPad * 2);
+      ctx.restore();
+      imageBottomY = drawY + drawH + matPad;
+    } else {
+      ctx.save();
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.drawImage(img, drawX, drawY, drawW, drawH);
+      ctx.restore();
+
+      ctx.save();
+      ctx.strokeStyle = palette.rule;
+      ctx.globalAlpha = 0.6;
+      ctx.lineWidth = 1.25;
+      ctx.strokeRect(drawX - 8, drawY - 8, drawW + 16, drawH + 16);
+      ctx.restore();
+      imageBottomY = drawY + drawH + 8;
+    }
+  } else if (status === 'loading') {
+    const phW = Math.min(maxW, 560);
+    const phH = Math.min(maxH, 680);
+    const phX = centerX - phW / 2;
+    const phY = boxCenterY - phH / 2;
+    imageBottomY = phY + phH;
+
+    ctx.save();
+    ctx.strokeStyle = palette.rule;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(phX, phY, phW, phH);
+    ctx.strokeRect(phX + 10, phY + 10, phW - 20, phH - 20);
+    ctx.restore();
+
+    drawOrnamentalRule(ctx, centerX, boxCenterY - 24, 90, palette.rule);
+    ctx.fillStyle = palette.mutedInk;
+    ctx.font = 'italic 23px "Newsreader", Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Loading plate illustration…', centerX, boxCenterY + 26);
+  } else {
+    const phW = Math.min(maxW, 520);
+    const phH = Math.min(maxH, 420);
+    const phX = centerX - phW / 2;
+    const phY = boxCenterY - phH / 2;
+    imageBottomY = phY + phH;
+
+    ctx.save();
+    ctx.strokeStyle = palette.rule;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(phX, phY, phW, phH);
+    ctx.restore();
+    drawOrnamentalRule(ctx, centerX, boxCenterY, 110, palette.accentInk);
+  }
+
+  if (captionLines.length > 0) {
+    ctx.fillStyle = palette.mutedInk;
+    ctx.font = 'italic 23px "Lora", Georgia, serif';
+    ctx.textAlign = 'center';
+    let cy = Math.min(imageBottomY + 46, PAGE_TEX_HEIGHT - 110 - (captionLines.length - 1) * 34);
+    for (const line of captionLines) {
+      ctx.fillText(line, centerX, cy);
+      cy += 34;
+    }
   }
 
   // Page Folio
@@ -795,6 +1005,17 @@ export class PageTexturePool {
   private pageTextures = new Map<string, THREE.CanvasTexture>();
   private staticTextures = new Map<string, THREE.CanvasTexture>();
   private pendingPdfRenders = new Set<string>();
+  private illustrationImages = new Map<string, HTMLImageElement | 'loading' | 'error'>();
+  private pendingIllustrationWaiters = new Map<
+    string,
+    Array<{
+      key: string;
+      page: BookPage;
+      side: 'left' | 'right';
+      theme: ReadingTheme;
+      tex: THREE.CanvasTexture;
+    }>
+  >();
   private coverImage: HTMLImageElement | null = null;
   private book: BookEntry;
   private pdfDocument?: PDFDocumentProxy;
@@ -1026,6 +1247,136 @@ export class PageTexturePool {
     const existing = this.pageTextures.get(key);
     if (existing) return existing;
 
+    if (page.illustrationUrl) {
+      const url = page.illustrationUrl;
+      const cachedImg = this.illustrationImages.get(url);
+      const [canvas, ctx] = createCanvas(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
+
+      if (cachedImg && cachedImg !== 'loading' && cachedImg !== 'error') {
+        paintIllustrationPage(
+          ctx,
+          page,
+          this.book,
+          THEME_PALETTES[theme],
+          side,
+          theme,
+          'ready',
+          cachedImg
+        );
+        const tex = configureTexture(canvas, this.maxAnisotropy);
+        this.pageTextures.set(key, tex);
+        return tex;
+      }
+
+      if (cachedImg === 'error') {
+        paintIllustrationPage(
+          ctx,
+          page,
+          this.book,
+          THEME_PALETTES[theme],
+          side,
+          theme,
+          'error',
+          null
+        );
+        const tex = configureTexture(canvas, this.maxAnisotropy);
+        this.pageTextures.set(key, tex);
+        return tex;
+      }
+
+      paintIllustrationPage(
+        ctx,
+        page,
+        this.book,
+        THEME_PALETTES[theme],
+        side,
+        theme,
+        'loading',
+        null
+      );
+      const tex = configureTexture(canvas, this.maxAnisotropy);
+      this.pageTextures.set(key, tex);
+
+      const waiters = this.pendingIllustrationWaiters.get(url) ?? [];
+      waiters.push({ key, page, side, theme, tex });
+      this.pendingIllustrationWaiters.set(url, waiters);
+
+      if (cachedImg !== 'loading') {
+        this.illustrationImages.set(url, 'loading');
+        const img = new Image();
+        const flushWaiters = (status: 'ready' | 'error', loadedImg: HTMLImageElement | null) => {
+          const pending = this.pendingIllustrationWaiters.get(url) ?? [];
+          this.pendingIllustrationWaiters.delete(url);
+          let updated = false;
+          for (const entry of pending) {
+            if (this.pageTextures.get(entry.key) !== entry.tex) continue;
+            const entryCanvas = entry.tex.image as HTMLCanvasElement;
+            const entryCtx = entryCanvas.getContext('2d');
+            if (!entryCtx) continue;
+            paintIllustrationPage(
+              entryCtx,
+              entry.page,
+              this.book,
+              THEME_PALETTES[entry.theme],
+              entry.side,
+              entry.theme,
+              status,
+              loadedImg
+            );
+            entry.tex.needsUpdate = true;
+            updated = true;
+          }
+          if (updated) {
+            this.onTextureUpdated?.();
+          }
+        };
+
+        let usedPlateFallback = false;
+        const loadSvgFallback = () => {
+          if (usedPlateFallback || url.startsWith('data:image/svg+xml')) {
+            this.illustrationImages.set(url, 'error');
+            flushWaiters('error', null);
+            return;
+          }
+          usedPlateFallback = true;
+          const fallbackImg = new Image();
+          fallbackImg.onload = () => {
+            if (fallbackImg.naturalWidth > 10 && fallbackImg.naturalHeight > 10) {
+              this.illustrationImages.set(url, fallbackImg);
+              flushWaiters('ready', fallbackImg);
+            } else {
+              this.illustrationImages.set(url, 'error');
+              flushWaiters('error', null);
+            }
+          };
+          fallbackImg.onerror = () => {
+            this.illustrationImages.set(url, 'error');
+            flushWaiters('error', null);
+          };
+          fallbackImg.src = createEditorialPlateDataUrl({
+            genre: this.book.genre,
+            plateIndex: pageIndex,
+            contextHint: `${this.book.title} ${page.chapterTitle ?? ''}`,
+          });
+        };
+
+        img.onload = () => {
+          if (img.naturalWidth > 10 && img.naturalHeight > 10) {
+            this.illustrationImages.set(url, img);
+            flushWaiters('ready', img);
+          } else {
+            loadSvgFallback();
+          }
+        };
+        img.onerror = () => {
+          loadSvgFallback();
+        };
+        img.src = url;
+      }
+
+      return tex;
+    }
+
     const [canvas, ctx] = createCanvas(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
     paintBodyOrColophonPage(ctx, page, pages.length, this.book, THEME_PALETTES[theme], side);
     const tex = configureTexture(canvas, this.maxAnisotropy);
@@ -1086,6 +1437,8 @@ export class PageTexturePool {
 
   disposeAll(): void {
     this.pendingPdfRenders.clear();
+    this.pendingIllustrationWaiters.clear();
+    this.illustrationImages.clear();
     for (const tex of this.pageTextures.values()) {
       tex.dispose();
     }
