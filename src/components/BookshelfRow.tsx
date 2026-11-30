@@ -1,0 +1,208 @@
+import { useState } from 'react';
+import { ArrowRight } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import type { BookEntry, LastReadProgress } from '../types/book';
+import { EditorialCover } from './EditorialCover';
+
+interface ShelfBookCardProps {
+  book: BookEntry;
+  badge?: string;
+  onSelectBook?: (book: BookEntry) => void;
+}
+
+function ShelfBookItem({ book, badge, onSelectBook }: ShelfBookCardProps) {
+  const [coverFailed, setCoverFailed] = useState(false);
+  const showImage = Boolean(book.coverUrl) && !coverFailed;
+
+  return (
+    <Link
+      to={`/book/${book.id}`}
+      onClick={() => onSelectBook?.(book)}
+      className="group flex flex-col focus:outline-none"
+    >
+      <div className="relative aspect-[1/1.5] w-full overflow-hidden rounded-xs bg-[#f1ede7] shadow-[0_8px_16px_rgba(28,25,23,0.18)] transition-all duration-300 ease-out group-hover:-translate-y-2 group-hover:shadow-[0_16px_28px_rgba(28,25,23,0.26)] dark:bg-[#221f1b] dark:shadow-[0_10px_20px_rgba(0,0,0,0.45)]">
+        {showImage ? (
+          <img
+            src={book.coverUrl}
+            alt={`${book.title} by ${book.author}`}
+            loading="lazy"
+            onLoad={(e) => {
+              const img = e.currentTarget;
+              if (img.naturalWidth <= 10 || img.naturalHeight <= 10) {
+                setCoverFailed(true);
+              }
+            }}
+            onError={() => setCoverFailed(true)}
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          <EditorialCover book={book} compact />
+        )}
+
+        {/* Realistic Left Spine Fold Overlay */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 w-3 bg-gradient-to-r from-black/35 via-white/10 to-transparent"
+        />
+
+        {badge && (
+          <span
+            className={`absolute top-2 right-2 rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase backdrop-blur-xs ${
+              badge === '3D'
+                ? 'bg-[#ffdcbd] text-[#2c1600]'
+                : 'bg-[#fdf9f3]/90 text-[#1c1c18] dark:bg-[#1c1a17]/90 dark:text-[#f4efe6]'
+            }`}
+          >
+            {badge}
+          </span>
+        )}
+      </div>
+
+      <div className="mt-3 min-w-0">
+        <p className="truncate text-[13px] font-semibold text-[#1c1c18] transition-colors group-hover:text-[#7d562d] dark:text-[#f4efe6] dark:group-hover:text-[#f0bd8b]">
+          {book.title}
+        </p>
+        <p className="truncate text-xs text-[#7e7570] dark:text-[#a19589]">{book.author}</p>
+      </div>
+    </Link>
+  );
+}
+
+interface BookshelfRowProps {
+  title: string;
+  subtitle?: string;
+  countBadge?: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  filterChips?: readonly string[];
+  activeChip?: string;
+  onSelectChip?: (chip: string) => void;
+  books: readonly BookEntry[];
+  badgeByBookId?: Readonly<Record<number, string>>;
+  progressMap?: Readonly<Record<string, LastReadProgress>>;
+  onSelectBook?: (book: BookEntry) => void;
+}
+
+export function BookshelfRow({
+  title,
+  subtitle,
+  countBadge,
+  actionLabel,
+  onAction,
+  filterChips,
+  activeChip,
+  onSelectChip,
+  books,
+  badgeByBookId,
+  progressMap,
+  onSelectBook,
+}: BookshelfRowProps) {
+  if (books.length === 0) return null;
+
+  return (
+    <section className="w-full">
+      <div className="mb-7 flex flex-col justify-between gap-3 md:flex-row md:items-baseline">
+        <div>
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="font-editorial text-2xl font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
+              {title}
+            </h2>
+            {countBadge && (
+              <span className="rounded-full bg-[#ffdcbd]/60 px-2.5 py-0.5 text-[11px] font-semibold text-[#2c1600] dark:bg-[#7d562d]/40 dark:text-[#ffdcbd]">
+                {countBadge}
+              </span>
+            )}
+          </div>
+          {subtitle && (
+            <p className="mt-0.5 text-xs text-[#7e7570] dark:text-[#a19589]">{subtitle}</p>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          {filterChips && filterChips.length > 0 && onSelectChip && (
+            <div className="inline-flex items-center rounded-full bg-[#f1ede7] p-1 dark:bg-[#28241f]">
+              {filterChips.map((chip) => {
+                const isActive = activeChip === chip;
+                return (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => onSelectChip(chip)}
+                    className={`rounded-full px-3 py-1 text-[11px] font-semibold transition-all ${
+                      isActive
+                        ? 'bg-white text-[#1c1c18] shadow-[0_1px_3px_rgba(28,25,23,0.06)] dark:bg-[#1c1a17] dark:text-[#f4efe6]'
+                        : 'text-[#4d4540] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:text-[#f4efe6]'
+                    }`}
+                  >
+                    {chip}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {actionLabel && onAction && (
+            <button
+              type="button"
+              onClick={onAction}
+              className="group inline-flex items-center gap-1 text-[13px] font-semibold text-[#7d562d] transition-colors hover:text-[#1c1c18] dark:text-[#f0bd8b] dark:hover:text-[#f4efe6]"
+            >
+              <span>{actionLabel}</span>
+              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Standing Books + Physical Light Oak Ledge */}
+      <div className="relative pt-1">
+        <div className="relative z-10 grid grid-cols-2 gap-5 px-3 sm:grid-cols-3 sm:gap-6 sm:px-6 md:grid-cols-4 lg:grid-cols-6 lg:px-8">
+          {books.map((book) => (
+            <ShelfBookItem
+              key={book.id}
+              book={book}
+              badge={badgeByBookId?.[book.id] ?? (book.id > 0 ? '3D' : undefined)}
+              onSelectBook={onSelectBook}
+            />
+          ))}
+        </div>
+
+        {/* Light Oak Shelf Ledge */}
+        <div className="relative mt-2">
+          <div className="h-1 w-full bg-gradient-to-r from-[#F7EFE3] via-[#F2E5D3] to-[#F7EFE3] dark:from-[#3d3124] dark:via-[#493a2b] dark:to-[#3d3124]" />
+          <div
+            className={`w-full bg-gradient-to-b from-[#E7D6C0] to-[#D5C0A5] dark:from-[#5c452f] dark:to-[#443121] ${
+              progressMap ? 'flex min-h-[22px] items-center px-3 py-1 sm:px-6 lg:px-8' : 'h-4'
+            }`}
+          >
+            {progressMap && (
+              <div className="grid w-full grid-cols-2 gap-5 sm:grid-cols-3 sm:gap-6 md:grid-cols-4 lg:grid-cols-6">
+                {books.map((book) => {
+                  const prog = progressMap[String(book.id)];
+                  const pct =
+                    prog && prog.totalPages > 0
+                      ? Math.min(100, Math.round((prog.currentPage / prog.totalPages) * 100))
+                      : 0;
+                  return (
+                    <div key={book.id} className="flex items-center gap-2">
+                      <div className="h-1 flex-1 overflow-hidden rounded-full bg-black/15 dark:bg-black/35">
+                        <div
+                          className="h-full rounded-full bg-[#7d562d] dark:bg-[#f0bd8b]"
+                          style={{ width: `${Math.max(4, pct)}%` }}
+                        />
+                      </div>
+                      <span className="text-[9px] font-bold tracking-wider text-[#694825] tabular-nums dark:text-[#ffdcbd]">
+                        {pct}%
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+          <div className="h-6 w-full bg-gradient-to-b from-black/15 to-transparent dark:from-black/45" />
+        </div>
+      </div>
+    </section>
+  );
+}

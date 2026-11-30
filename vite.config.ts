@@ -1,10 +1,30 @@
-import { defineConfig, type Plugin, type Connect } from 'vite';
+import { defineConfig, type Plugin, type Connect, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import gutenbergHandler from './api/gutenberg';
 
 function volumaGutenbergProxy(): Plugin {
-  const middleware: Connect.NextHandleFunction = (req, res, next) => {
+  let devServer: ViteDevServer | null = null;
+
+  const devMiddleware: Connect.NextHandleFunction = (req, res, next) => {
+    if (!req.url || !req.url.startsWith('/api/gutenberg')) {
+      next();
+      return;
+    }
+    if (devServer) {
+      void devServer
+        .ssrLoadModule('/api/gutenberg.ts')
+        .then((mod) => {
+          const fn = (mod.default ?? gutenbergHandler) as typeof gutenbergHandler;
+          return fn(req, res);
+        })
+        .catch(() => gutenbergHandler(req, res));
+      return;
+    }
+    void gutenbergHandler(req, res);
+  };
+
+  const previewMiddleware: Connect.NextHandleFunction = (req, res, next) => {
     if (!req.url || !req.url.startsWith('/api/gutenberg')) {
       next();
       return;
@@ -15,10 +35,11 @@ function volumaGutenbergProxy(): Plugin {
   return {
     name: 'voluma-gutenberg-proxy',
     configureServer(server) {
-      server.middlewares.use(middleware);
+      devServer = server;
+      server.middlewares.use(devMiddleware);
     },
     configurePreviewServer(server) {
-      server.middlewares.use(middleware);
+      server.middlewares.use(previewMiddleware);
     },
   };
 }

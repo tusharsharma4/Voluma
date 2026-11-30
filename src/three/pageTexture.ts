@@ -398,7 +398,8 @@ function paintBodyOrColophonPage(
   totalPages: number,
   book: BookEntry,
   palette: ThemePalette,
-  side: 'left' | 'right'
+  side: 'left' | 'right',
+  fontScale = 1
 ): void {
   paintPaperGrain(ctx, PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT, palette, side);
 
@@ -472,19 +473,22 @@ function paintBodyOrColophonPage(
     }
   }
 
-  // Body Typography (line-height ~1.57 for razor-sharp readability)
+  // Body Typography (line-height ~1.56 for razor-sharp readability, scaled by fontScale)
+  const clampedScale = Math.max(0.82, Math.min(1.28, fontScale));
+  const bodyFontSize = Math.round(28 * clampedScale);
   ctx.fillStyle = palette.ink;
-  ctx.font = '400 28px "Lora", Georgia, serif';
+  ctx.font = `400 ${bodyFontSize}px "Lora", Georgia, serif`;
   ctx.textAlign = 'left';
 
-  const lineHeight = 44;
-  const paragraphGap = 18;
+  const lineHeight = Math.round(bodyFontSize * 1.56);
+  const paragraphGap = Math.round(18 * clampedScale);
+  const firstIndentBase = Math.round(28 * clampedScale);
   const maxY = PAGE_TEX_HEIGHT - 122;
   const paragraphs = page.text.split(/\n\s*\n+/).filter((p) => p.trim().length > 0);
 
   for (let pIdx = 0; pIdx < paragraphs.length; pIdx++) {
     const para = paragraphs[pIdx] ?? '';
-    const firstLineIndent = pIdx === 0 ? 0 : 28;
+    const firstLineIndent = pIdx === 0 ? 0 : firstIndentBase;
     const lines = wrapLines(ctx, para, contentWidth, firstLineIndent);
 
     for (let lIdx = 0; lIdx < lines.length; lIdx++) {
@@ -1176,7 +1180,8 @@ export class PageTexturePool {
     pages: readonly BookPage[],
     pageIndex: number,
     side: 'left' | 'right',
-    theme: ReadingTheme
+    theme: ReadingTheme,
+    fontScale = 1
   ): THREE.CanvasTexture {
     if (pageIndex < 0) {
       return this.getEndpaperTexture(theme);
@@ -1243,7 +1248,8 @@ export class PageTexturePool {
       return tex;
     }
 
-    const key = `page:${pageIndex}:${side}:${theme}`;
+    const scaleKey = fontScale.toFixed(2);
+    const key = `page:${pageIndex}:${side}:${theme}:${scaleKey}`;
     const existing = this.pageTextures.get(key);
     if (existing) return existing;
 
@@ -1378,20 +1384,38 @@ export class PageTexturePool {
     }
 
     const [canvas, ctx] = createCanvas(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
-    paintBodyOrColophonPage(ctx, page, pages.length, this.book, THEME_PALETTES[theme], side);
+    paintBodyOrColophonPage(
+      ctx,
+      page,
+      pages.length,
+      this.book,
+      THEME_PALETTES[theme],
+      side,
+      fontScale
+    );
     const tex = configureTexture(canvas, this.maxAnisotropy);
     this.pageTextures.set(key, tex);
     return tex;
   }
 
-  prewarmSpread(pages: readonly BookPage[], spreadIndex: number, theme: ReadingTheme): void {
+  prewarmSpread(
+    pages: readonly BookPage[],
+    spreadIndex: number,
+    theme: ReadingTheme,
+    fontScale = 1
+  ): void {
     const leftIdx = spreadIndex * 2 - 1;
     const rightIdx = spreadIndex * 2;
-    this.getPageTexture(pages, leftIdx, 'left', theme);
-    this.getPageTexture(pages, rightIdx, 'right', theme);
+    this.getPageTexture(pages, leftIdx, 'left', theme, fontScale);
+    this.getPageTexture(pages, rightIdx, 'right', theme, fontScale);
   }
 
-  pruneOutsideSpreadWindow(activeSpread: number, activeTheme: ReadingTheme): void {
+  pruneOutsideSpreadWindow(
+    activeSpread: number,
+    activeTheme: ReadingTheme,
+    activeFontScale = 1
+  ): void {
+    const activeScaleKey = activeFontScale.toFixed(2);
     const minSpread = Math.max(0, activeSpread - 2);
     const maxSpread = activeSpread + 2;
     const allowedIndices = new Set<number>();
@@ -1427,7 +1451,8 @@ export class PageTexturePool {
       if (parts[0] === 'page') {
         const idx = Number(parts[1]);
         const theme = parts[3] as ReadingTheme;
-        if (theme !== activeTheme || !allowedIndices.has(idx)) {
+        const scaleKey = parts[4];
+        if (theme !== activeTheme || scaleKey !== activeScaleKey || !allowedIndices.has(idx)) {
           tex.dispose();
           this.pageTextures.delete(key);
         }

@@ -138,12 +138,14 @@ export function Header({
             <Search className="pointer-events-none absolute left-3.5 h-4 w-4 text-[#73716C] sm:left-4 dark:text-[#9A958C]" />
             <input
               ref={searchInputRef}
-              type="search"
+              type="text"
+              inputMode="search"
+              enterKeyHint="search"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search titles, authors, or genres…"
               aria-label="Search books by title, author, or genre"
-              className="w-full rounded-full bg-[#F3F1EC] py-2 pr-9 pl-9 text-sm text-[#141414] placeholder-[#73716C] focus:bg-[#ECE9E1] focus:outline-none sm:py-2.5 sm:pr-10 sm:pl-10 dark:bg-[#1C1B19] dark:text-[#F3F0EA] dark:placeholder-[#9A958C] dark:focus:bg-[#252320]"
+              className="w-full appearance-none rounded-full bg-[#F3F1EC] py-2 pr-9 pl-9 text-sm text-[#141414] placeholder-[#73716C] focus:bg-[#ECE9E1] focus:outline-none sm:py-2.5 sm:pr-10 sm:pl-10 dark:bg-[#1C1B19] dark:text-[#F3F0EA] dark:placeholder-[#9A958C] dark:focus:bg-[#252320] [&::-webkit-search-cancel-button]:hidden"
             />
             {searchQuery && (
               <button
@@ -163,11 +165,10 @@ export function Header({
           <button
             type="button"
             onClick={() => onSelectSection('library')}
-            className={`hidden text-[13px] tracking-tight md:inline ${
-              activeSection === 'library'
-                ? 'font-semibold text-[#141414] dark:text-[#F3F0EA]'
-                : 'font-medium text-[#73716C] hover:text-[#141414] dark:text-[#9A958C] dark:hover:text-[#F3F0EA]'
-            }`}
+            className={`hidden text-[13px] tracking-tight md:inline ${activeSection === 'library'
+              ? 'font-semibold text-[#141414] dark:text-[#F3F0EA]'
+              : 'font-medium text-[#73716C] hover:text-[#141414] dark:text-[#9A958C] dark:hover:text-[#F3F0EA]'
+              }`}
           >
             Library
           </button>
@@ -183,11 +184,10 @@ export function Header({
           <button
             type="button"
             onClick={() => onSelectSection('saved')}
-            className={`hidden text-[13px] tracking-tight md:inline ${
-              activeSection === 'saved'
-                ? 'font-semibold text-[#141414] dark:text-[#F3F0EA]'
-                : 'font-medium text-[#73716C] hover:text-[#141414] dark:text-[#9A958C] dark:hover:text-[#F3F0EA]'
-            }`}
+            className={`hidden text-[13px] tracking-tight md:inline ${activeSection === 'saved'
+              ? 'font-semibold text-[#141414] dark:text-[#F3F0EA]'
+              : 'font-medium text-[#73716C] hover:text-[#141414] dark:text-[#9A958C] dark:hover:text-[#F3F0EA]'
+              }`}
           >
             Saved
           </button>
@@ -320,11 +320,10 @@ export function Header({
                   onSelectSection('library');
                   setMobileMenuOpen(false);
                 }}
-                className={`text-xs tracking-tight ${
-                  activeSection === 'library'
-                    ? 'font-semibold text-[#141414] dark:text-[#F3F0EA]'
-                    : 'font-medium text-[#73716C] dark:text-[#9A958C]'
-                }`}
+                className={`text-xs tracking-tight ${activeSection === 'library'
+                  ? 'font-semibold text-[#141414] dark:text-[#F3F0EA]'
+                  : 'font-medium text-[#73716C] dark:text-[#9A958C]'
+                  }`}
               >
                 Library
               </button>
@@ -344,11 +343,10 @@ export function Header({
                   onSelectSection('saved');
                   setMobileMenuOpen(false);
                 }}
-                className={`text-xs tracking-tight ${
-                  activeSection === 'saved'
-                    ? 'font-semibold text-[#141414] dark:text-[#F3F0EA]'
-                    : 'font-medium text-[#73716C] dark:text-[#9A958C]'
-                }`}
+                className={`text-xs tracking-tight ${activeSection === 'saved'
+                  ? 'font-semibold text-[#141414] dark:text-[#F3F0EA]'
+                  : 'font-medium text-[#73716C] dark:text-[#9A958C]'
+                  }`}
               >
                 Saved
               </button>

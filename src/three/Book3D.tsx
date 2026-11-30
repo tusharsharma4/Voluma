@@ -34,6 +34,7 @@ interface Book3DProps {
   currentSpread: number;
   totalSpreads: number;
   theme: ReadingTheme;
+  fontScale?: number;
   isClosedCover: boolean;
   isFullView?: boolean;
   isViewLocked: boolean;
@@ -43,6 +44,7 @@ interface Book3DProps {
   onFlipNext: () => void;
   onFlipPrev: () => void;
   onOpenFromCover: () => void;
+  onMagnifyChange?: (magnified: boolean) => void;
 }
 
 interface FlipState {
@@ -338,6 +340,7 @@ function BookScene({
   currentSpread,
   totalSpreads,
   theme,
+  fontScale = 1,
   isClosedCover,
   isFullView = false,
   isViewLocked,
@@ -347,6 +350,7 @@ function BookScene({
   onFlipNext,
   onFlipPrev,
   onOpenFromCover,
+  onMagnifyChange,
   controlsRef,
 }: BookSceneProps) {
   const { camera, size, gl } = useThree();
@@ -362,8 +366,18 @@ function BookScene({
   const flipBackMatRefs = useRef<Array<THREE.MeshStandardMaterial | null>>([]);
 
   const pointerDownPos = useRef<{ x: number; y: number } | null>(null);
+  const clickTimerRef = useRef<number | null>(null);
+  const magnifiedSideRef = useRef<'left' | 'right' | null>(null);
   const isViewLockedRef = useRef(isViewLocked);
   isViewLockedRef.current = isViewLocked;
+
+  useEffect(() => {
+    return () => {
+      if (clickTimerRef.current !== null) {
+        window.clearTimeout(clickTimerRef.current);
+      }
+    };
+  }, []);
 
   const maxAnisotropy = useMemo(() => gl.capabilities.getMaxAnisotropy(), [gl]);
   const [, setTextureTick] = useState(0);
@@ -478,6 +492,8 @@ function BookScene({
 
   // Balanced camera framing (smooth lerp when Full View toggles; immediate on resize/reset)
   useEffect(() => {
+    magnifiedSideRef.current = null;
+    onMagnifyChange?.(false);
     if (isViewLockedRef.current) return;
     const cam = camera as THREE.PerspectiveCamera;
     const baseDist = Math.hypot(5.15, 3.85);
@@ -517,6 +533,7 @@ function BookScene({
     isClosedCover,
     book.id,
     controlsRef,
+    onMagnifyChange,
   ]);
 
   // Cancel camera lerp immediately if user grabs OrbitControls
@@ -725,17 +742,17 @@ function BookScene({
 
   // Pre-warm neighboring spreads and prune old textures only after any active flip settles
   useEffect(() => {
-    texturePool.prewarmSpread(pages, currentSpread, theme);
+    texturePool.prewarmSpread(pages, currentSpread, theme, fontScale);
     if (currentSpread + 1 < totalSpreads) {
-      texturePool.prewarmSpread(pages, currentSpread + 1, theme);
+      texturePool.prewarmSpread(pages, currentSpread + 1, theme, fontScale);
     }
     if (currentSpread - 1 >= 0) {
-      texturePool.prewarmSpread(pages, currentSpread - 1, theme);
+      texturePool.prewarmSpread(pages, currentSpread - 1, theme, fontScale);
     }
     if (!renderFlipState.active) {
-      texturePool.pruneOutsideSpreadWindow(currentSpread, theme);
+      texturePool.pruneOutsideSpreadWindow(currentSpread, theme, fontScale);
     }
-  }, [texturePool, pages, currentSpread, totalSpreads, theme, renderFlipState.active]);
+  }, [texturePool, pages, currentSpread, totalSpreads, theme, fontScale, renderFlipState.active]);
 
   useLayoutEffect(() => {
     const startFlipAnimation = (from: number, to: number, isJump: boolean) => {
@@ -754,8 +771,8 @@ function BookScene({
       const endLeftH = direction === 'forward' ? toLeftH : fromLeftH;
 
       // Only prewarm starting and target spread textures (never intermediate pages)
-      texturePool.prewarmSpread(pages, from, theme);
-      texturePool.prewarmSpread(pages, to, theme);
+      texturePool.prewarmSpread(pages, from, theme, fontScale);
+      texturePool.prewarmSpread(pages, to, theme, fontScale);
 
       const initialProgress = applyRiffleFrame(
         0,
@@ -800,7 +817,7 @@ function BookScene({
         if (turningGroupRef.current) {
           turningGroupRef.current.visible = false;
         }
-        texturePool.prewarmSpread(pages, currentSpread, theme);
+        texturePool.prewarmSpread(pages, currentSpread, theme, fontScale);
         setRenderFlipState({
           active: false,
           settledSpread: currentSpread,
@@ -839,7 +856,7 @@ function BookScene({
         sheetCount: 1,
       });
     }
-  }, [currentSpread, jumpNonce, isClosedCover, pages, theme, texturePool, flipGeoPairs, totalSpreads]);
+  }, [currentSpread, jumpNonce, isClosedCover, pages, theme, fontScale, texturePool, flipGeoPairs, totalSpreads]);
 
   // Compute exact 3-layer spread indices + riffle leaf textures
   const activeSpread = renderFlipState.settledSpread;
@@ -864,8 +881,8 @@ function BookScene({
     }
   }
 
-  const staticLeftTex = texturePool.getPageTexture(pages, staticLeftIdx, 'left', theme);
-  const staticRightTex = texturePool.getPageTexture(pages, staticRightIdx, 'right', theme);
+  const staticLeftTex = texturePool.getPageTexture(pages, staticLeftIdx, 'left', theme, fontScale);
+  const staticRightTex = texturePool.getPageTexture(pages, staticRightIdx, 'right', theme, fontScale);
   const blankLeftTex = texturePool.getBlankSpreadPageTexture(theme, 'left');
   const blankRightTex = texturePool.getBlankSpreadPageTexture(theme, 'right');
 
@@ -874,8 +891,8 @@ function BookScene({
     if (!renderFlipState.active) {
       return [{ front: staticRightTex, back: staticLeftTex }];
     }
-    const startRightTex = texturePool.getPageTexture(pages, flipFrontIdx, 'right', theme);
-    const destLeftTex = texturePool.getPageTexture(pages, flipBackIdx, 'left', theme);
+    const startRightTex = texturePool.getPageTexture(pages, flipFrontIdx, 'right', theme, fontScale);
+    const destLeftTex = texturePool.getPageTexture(pages, flipBackIdx, 'left', theme, fontScale);
     if (count <= 1) {
       return [{ front: startRightTex, back: destLeftTex }];
     }
@@ -902,6 +919,7 @@ function BookScene({
     flipFrontIdx,
     flipBackIdx,
     theme,
+    fontScale,
     blankRightTex,
     blankLeftTex,
   ]);
@@ -1005,7 +1023,8 @@ function BookScene({
             pages,
             completedTo * 2 - 1,
             'left',
-            theme
+            theme,
+            fontScale
           );
           staticLeftMatRef.current.needsUpdate = true;
         } else if (completedDir === 'backward' && staticRightMatRef.current) {
@@ -1013,7 +1032,8 @@ function BookScene({
             pages,
             completedTo * 2,
             'right',
-            theme
+            theme,
+            fontScale
           );
           staticRightMatRef.current.needsUpdate = true;
         }
@@ -1028,19 +1048,43 @@ function BookScene({
           const qFlipFrontIdx = nextDir === 'forward' ? completedTo * 2 : desired * 2;
           const qFlipBackIdx = nextDir === 'forward' ? desired * 2 - 1 : completedTo * 2 - 1;
           if (staticLeftMatRef.current) {
-            staticLeftMatRef.current.map = texturePool.getPageTexture(pages, qStaticLeftIdx, 'left', theme);
+            staticLeftMatRef.current.map = texturePool.getPageTexture(
+              pages,
+              qStaticLeftIdx,
+              'left',
+              theme,
+              fontScale
+            );
             staticLeftMatRef.current.needsUpdate = true;
           }
           if (staticRightMatRef.current) {
-            staticRightMatRef.current.map = texturePool.getPageTexture(pages, qStaticRightIdx, 'right', theme);
+            staticRightMatRef.current.map = texturePool.getPageTexture(
+              pages,
+              qStaticRightIdx,
+              'right',
+              theme,
+              fontScale
+            );
             staticRightMatRef.current.needsUpdate = true;
           }
           if (flipFrontMatRefs.current[0]) {
-            flipFrontMatRefs.current[0].map = texturePool.getPageTexture(pages, qFlipFrontIdx, 'right', theme);
+            flipFrontMatRefs.current[0].map = texturePool.getPageTexture(
+              pages,
+              qFlipFrontIdx,
+              'right',
+              theme,
+              fontScale
+            );
             flipFrontMatRefs.current[0].needsUpdate = true;
           }
           if (flipBackMatRefs.current[0]) {
-            flipBackMatRefs.current[0].map = texturePool.getPageTexture(pages, qFlipBackIdx, 'left', theme);
+            flipBackMatRefs.current[0].map = texturePool.getPageTexture(
+              pages,
+              qFlipBackIdx,
+              'left',
+              theme,
+              fontScale
+            );
             flipBackMatRefs.current[0].needsUpdate = true;
           }
           const nextInitProgress = applyRiffleFrame(
@@ -1112,7 +1156,13 @@ function BookScene({
       onOpenFromCover();
       return;
     }
-    onFlipPrev();
+    if (clickTimerRef.current !== null) {
+      window.clearTimeout(clickTimerRef.current);
+    }
+    clickTimerRef.current = window.setTimeout(() => {
+      clickTimerRef.current = null;
+      onFlipPrev();
+    }, 210);
   };
 
   const handleRightPageClick = (e: ThreeEvent<PointerEvent>) => {
@@ -1122,7 +1172,40 @@ function BookScene({
       onOpenFromCover();
       return;
     }
-    onFlipNext();
+    if (clickTimerRef.current !== null) {
+      window.clearTimeout(clickTimerRef.current);
+    }
+    clickTimerRef.current = window.setTimeout(() => {
+      clickTimerRef.current = null;
+      onFlipNext();
+    }, 210);
+  };
+
+  const handlePageDoubleClick = (side: 'left' | 'right', e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    if (clickTimerRef.current !== null) {
+      window.clearTimeout(clickTimerRef.current);
+      clickTimerRef.current = null;
+    }
+    if (isClosedCover || isViewLockedRef.current) return;
+
+    if (magnifiedSideRef.current === side) {
+      magnifiedSideRef.current = null;
+      onMagnifyChange?.(false);
+      const baseDist = Math.hypot(5.15, 3.85);
+      const distanceScale = targetCameraDist / baseDist;
+      desiredCamPosRef.current.set(0, 5.15 * distanceScale, 3.85 * distanceScale);
+      desiredTargetRef.current.set(0, 0.05, 0);
+      isCameraLerpingRef.current = true;
+      return;
+    }
+
+    magnifiedSideRef.current = side;
+    onMagnifyChange?.(true);
+    const focusX = side === 'left' ? -1.04 : 1.04;
+    desiredCamPosRef.current.set(focusX, 2.55, 1.55);
+    desiredTargetRef.current.set(focusX, 0.08, 0.02);
+    isCameraLerpingRef.current = true;
   };
 
   const handleClosedCoverClick = (e: ThreeEvent<PointerEvent>) => {
@@ -1216,25 +1299,31 @@ function BookScene({
     theme === 'night'
       ? {
           sky: '#9ba3b4',
-          ground: '#1a1612',
-          hemiInt: 0.45,
+          ground: '#12100e',
+          hemiInt: 0.42,
           keyColor: '#ffe7c4',
-          keyInt: 1.05,
+          keyInt: 1.0,
+          spotInt: 2.15,
+          spotColor: '#FFE5B4',
         }
       : theme === 'sepia'
         ? {
-            sky: '#fff4de',
-            ground: '#a68c69',
-            hemiInt: 0.85,
-            keyColor: '#fff2d8',
-            keyInt: 1.35,
+            sky: '#f8e6c6',
+            ground: '#2d2116',
+            hemiInt: 0.72,
+            keyColor: '#ffefd0',
+            keyInt: 1.25,
+            spotInt: 1.85,
+            spotColor: '#FFE4B8',
           }
         : {
-            sky: '#fffdf8',
-            ground: '#bfb4a2',
-            hemiInt: 0.9,
+            sky: '#faf6ef',
+            ground: '#242220',
+            hemiInt: 0.78,
             keyColor: '#fffaf0',
-            keyInt: 1.4,
+            keyInt: 1.3,
+            spotInt: 1.75,
+            spotColor: '#FFF5E0',
           };
 
   const gutterBridgeH = Math.max(0.004, Math.min(leftStackH, rightStackH));
@@ -1251,17 +1340,15 @@ function BookScene({
         shadow-mapSize-height={2048}
         shadow-bias={-0.0004}
       />
-      <pointLight position={[-3.2, 3.6, -2.4]} intensity={0.35} color={lightConfig.sky} />
-      {theme === 'night' && (
-        <spotLight
-          position={[0, 5.4, 2.2]}
-          angle={0.6}
-          penumbra={0.78}
-          intensity={2.1}
-          color="#FFE6B8"
-          castShadow
-        />
-      )}
+      <pointLight position={[-3.4, 3.6, -2.5]} intensity={0.42} color="#E8DEC8" />
+      <spotLight
+        position={[0, 6.2, 2.4]}
+        angle={0.56}
+        penumbra={0.82}
+        intensity={lightConfig.spotInt}
+        color={lightConfig.spotColor}
+        castShadow
+      />
 
       <group ref={rootGroupRef} position={[0, 0.06, 0]}>
         {/* Hinged Front Hardcover Board */}
@@ -1341,6 +1428,7 @@ function BookScene({
               receiveShadow
               onPointerDown={handlePointerDown}
               onClick={handleLeftPageClick}
+              onDoubleClick={(e) => handlePageDoubleClick('left', e)}
             >
               <meshStandardMaterial
                 ref={staticLeftMatRef}
@@ -1480,6 +1568,7 @@ function BookScene({
             receiveShadow
             onPointerDown={handlePointerDown}
             onClick={handleRightPageClick}
+            onDoubleClick={(e) => handlePageDoubleClick('right', e)}
           >
             <meshStandardMaterial
               ref={staticRightMatRef}
@@ -1544,10 +1633,10 @@ function BookScene({
 
       <ContactShadows
         position={[0, -BOARD_T - 0.004, 0]}
-        opacity={theme === 'night' ? 0.65 : 0.44}
-        scale={11}
-        blur={1.9}
-        far={4}
+        opacity={theme === 'night' ? 0.72 : 0.62}
+        scale={11.5}
+        blur={2.1}
+        far={4.2}
       />
 
       <OrbitControls
@@ -1576,10 +1665,10 @@ export function Book3D(props: Book3DProps) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const backdropGradient =
     props.theme === 'night'
-      ? 'radial-gradient(circle at 50% 48%, #1B1917 0%, #0E0D0C 100%)'
+      ? 'radial-gradient(circle at 50% 48%, #181718 0%, #0D0C0C 64%, #060606 100%)'
       : props.theme === 'sepia'
-        ? 'radial-gradient(circle at 50% 48%, #D2C1A8 0%, #B8A284 100%)'
-        : 'radial-gradient(circle at 50% 48%, #DDD6CA 0%, #C5BCB0 100%)';
+        ? 'radial-gradient(circle at 50% 48%, #362A1F 0%, #211912 60%, #130E09 100%)'
+        : 'radial-gradient(circle at 50% 48%, #2E2B29 0%, #1C1B1C 58%, #111010 100%)';
 
   const cursorClass = props.isViewLocked
     ? 'cursor-default'

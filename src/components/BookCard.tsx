@@ -44,30 +44,31 @@ export function BookCard({ book, badge, progressLabel, onSelect, onRemove }: Boo
         className="flex flex-col items-stretch text-left focus:outline-none"
         style={{ perspective: '950px' }}
       >
-        {/* Physical 2:3 Book Volume */}
         <div
-          className="relative aspect-[2/3] w-full overflow-hidden rounded-r-[3px] rounded-l-[1px] bg-[#F4F1EA] transition-all duration-300 ease-out group-hover:-translate-y-1.5 group-focus-visible:ring-2 group-focus-visible:ring-[#141414] dark:bg-[#1C1B19] dark:group-focus-visible:ring-[#F3F0EA]"
+          className="relative aspect-[1/1.5] w-full overflow-hidden rounded-r-[4px] rounded-l-[2px] bg-[#f1ede7] transition-all duration-300 ease-out group-hover:-translate-y-1.5 group-focus-visible:ring-2 group-focus-visible:ring-[#1c1c18] dark:bg-[#221f1b] dark:group-focus-visible:ring-[#f4efe6]"
           style={{
             transform: tilt.active
               ? `rotateX(${tilt.rotateX.toFixed(2)}deg) rotateY(${tilt.rotateY.toFixed(2)}deg)`
               : 'rotateX(0deg) rotateY(0deg)',
             transformStyle: 'preserve-3d',
             boxShadow: tilt.active
-              ? '0 24px 36px -12px rgba(0, 0, 0, 0.34)'
-              : '0 18px 30px -10px rgba(0, 0, 0, 0.24)',
+              ? '0 22px 34px -10px rgba(28, 25, 23, 0.34)'
+              : '0 10px 22px -6px rgba(28, 25, 23, 0.22)',
           }}
         >
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 left-0 z-10 w-3 bg-gradient-to-r from-black/22 via-black/6 to-transparent"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 left-2.5 z-10 w-px bg-white/40"
+            className="pointer-events-none absolute inset-y-0 left-0 z-10 w-3 bg-gradient-to-r from-black/30 via-white/10 to-transparent"
           />
 
           {badge && (
-            <span className="absolute top-2.5 right-2.5 z-20 rounded-xs bg-[#141414]/85 px-1.5 py-0.5 text-[9px] font-semibold tracking-[0.12em] uppercase text-white backdrop-blur-xs">
+            <span
+              className={`absolute top-2 right-2 z-20 rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase backdrop-blur-xs ${
+                badge === '3D'
+                  ? 'bg-[#ffdcbd] text-[#2c1600]'
+                  : 'bg-[#fdf9f3]/90 text-[#1c1c18] dark:bg-[#1c1a17]/90 dark:text-[#f4efe6]'
+              }`}
+            >
               {badge}
             </span>
           )}
@@ -91,32 +92,30 @@ export function BookCard({ book, badge, progressLabel, onSelect, onRemove }: Boo
           )}
         </div>
 
-        {/* Radically Uncluttered Title & Author */}
-        <div className="mt-3.5 px-0.5">
-          <h2 className="text-[14px] leading-snug font-medium text-[#141414] line-clamp-2 transition-colors group-hover:text-[#C85A32] dark:text-[#F3F0EA] dark:group-hover:text-[#D9774A]">
-            {book.title}
-          </h2>
-          <p className="mt-0.5 text-[12px] text-[#73716C] line-clamp-1 dark:text-[#9A958C]">
-            {book.author}
+        <h3 className="mt-3 line-clamp-1 text-[13px] font-semibold leading-snug text-[#1c1c18] transition-colors group-hover:text-[#7d562d] dark:text-[#f4efe6] dark:group-hover:text-[#f0bd8b]">
+          {book.title}
+        </h3>
+        <p className="mt-0.5 line-clamp-1 text-xs text-[#7e7570] dark:text-[#a19589]">
+          {book.author}
+        </p>
+        {progressLabel && (
+          <p className="mt-1 text-[11px] font-semibold text-[#7d562d] tabular-nums dark:text-[#f0bd8b]">
+            {progressLabel}
           </p>
-          {progressLabel && (
-            <p className="mt-1 text-[11px] font-medium tabular-nums text-[#C85A32] dark:text-[#D9774A]">
-              {progressLabel}
-            </p>
-          )}
-        </div>
+        )}
       </Link>
 
       {onRemove && (
         <button
           type="button"
           onClick={(e) => {
+            e.preventDefault();
             e.stopPropagation();
             onRemove(book.id);
           }}
-          aria-label={`Remove ${book.title} from saved uploads`}
-          title="Remove from browser storage"
-          className="absolute top-2.5 left-4 z-20 rounded-full bg-[#141414]/80 p-1.5 text-white opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 hover:bg-[#9C3E1D]"
+          aria-label={`Remove ${book.title}`}
+          title={`Remove ${book.title}`}
+          className="absolute top-2 left-2 z-20 rounded-full bg-white/90 p-1.5 text-[#4d4540] opacity-90 shadow-xs backdrop-blur-xs transition-all hover:bg-[#ba1a1a] hover:text-white sm:opacity-0 sm:group-hover:opacity-100 dark:bg-[#1c1a17]/90 dark:text-[#b5aba0]"
         >
           <Trash2 className="h-3.5 w-3.5" />
         </button>

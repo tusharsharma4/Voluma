@@ -4,10 +4,13 @@ import {
   Book,
   Bookmark,
   BookOpen,
+  Camera,
   ChevronLeft,
   ChevronRight,
+  List,
   Lock,
   Maximize2,
+  Minimize2,
   Moon,
   Move,
   RotateCcw,
@@ -16,6 +19,7 @@ import {
   Unlock,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { getCachedBook, loadBookPages } from '../services/bookLoader';
 import { Book3D } from '../three/Book3D';
@@ -34,11 +38,86 @@ interface BookReaderModalProps {
   onClose: () => void;
 }
 
+interface ChapterSection {
+  id: string;
+  title: string;
+  startPage: number;
+  endPage: number;
+  spreadIndex: number;
+}
+
 const THEMES: readonly { id: ReadingTheme; label: string; icon: typeof Sun }[] = [
   { id: 'paper', label: 'Paper', icon: Sun },
   { id: 'sepia', label: 'Sepia', icon: ScrollText },
   { id: 'night', label: 'Night', icon: Moon },
 ];
+
+const MIN_FONT_SCALE = 0.84;
+const MAX_FONT_SCALE = 1.24;
+const FONT_SCALE_STEP = 0.08;
+
+function extractChapters(loadedBook: LoadedBook | null): ChapterSection[] {
+  if (!loadedBook || loadedBook.pages.length === 0) return [];
+  const pages = loadedBook.pages;
+  const sections: ChapterSection[] = [];
+  let lastTitle = '';
+
+  for (let i = 0; i < pages.length; i++) {
+    const p = pages[i];
+    if (!p) continue;
+    const rawTitle =
+      p.kind === 'cover-page'
+        ? 'Title Leaf'
+        : p.kind === 'colophon'
+          ? 'Colophon'
+          : (p.chapterTitle?.trim() || '');
+
+    if (rawTitle && rawTitle !== lastTitle) {
+      if (sections.length > 0) {
+        sections[sections.length - 1]!.endPage = p.pageNumber - 1;
+      }
+      sections.push({
+        id: `${i}-${rawTitle}`,
+        title: rawTitle,
+        startPage: p.pageNumber,
+        endPage: pages.length,
+        spreadIndex: Math.floor(p.pageNumber / 2),
+      });
+      lastTitle = rawTitle;
+    }
+  }
+
+  // If the text lacked explicit section headers (e.g. long PDF or plain essay), create clean landmark parts
+  if (sections.length <= 2 && pages.length >= 12) {
+    const landmarkCount = Math.min(8, Math.max(4, Math.ceil(pages.length / 20)));
+    const stride = Math.max(2, Math.floor(pages.length / landmarkCount));
+    const synthetic: ChapterSection[] = [
+      {
+        id: 'sec-title',
+        title: pages[0]?.kind === 'cover-page' ? 'Title Leaf' : 'Opening Leaf',
+        startPage: 1,
+        endPage: Math.min(pages.length, stride),
+        spreadIndex: 0,
+      },
+    ];
+    let part = 1;
+    for (let start = stride + 1; start <= pages.length; start += stride) {
+      const end = Math.min(pages.length, start + stride - 1);
+      const explicitTitle = pages[start - 1]?.chapterTitle?.trim();
+      synthetic.push({
+        id: `part-${start}`,
+        title: explicitTitle && explicitTitle !== 'Title Page' ? explicitTitle : `Folio Section ${part}`,
+        startPage: start,
+        endPage: end,
+        spreadIndex: Math.floor(start / 2),
+      });
+      part += 1;
+    }
+    return synthetic;
+  }
+
+  return sections;
+}
 
 export function BookReaderModal({
   book,
@@ -63,12 +142,19 @@ export function BookReaderModal({
   const [sliderPreviewSpread, setSliderPreviewSpread] = useState<number | null>(null);
   const [jumpNonce, setJumpNonce] = useState(0);
   const [theme, setTheme] = useState<ReadingTheme>('paper');
+  const [fontScale, setFontScale] = useState(1);
   const [isClosedCover, setIsClosedCover] = useState(false);
   const [isFullView, setIsFullView] = useState(initialFullView);
   const [isViewLocked, setIsViewLocked] = useState(false);
   const [interactionMode, setInteractionMode] = useState<'orbit' | 'pan'>('orbit');
   const [isMuted, setIsMuted] = useState(() => pageRustleAudio.isMuted());
   const [resetCameraNonce, setResetCameraNonce] = useState(0);
+  const [isMagnified, setIsMagnified] = useState(false);
+  const [isTocOpen, setIsTocOpen] = useState(false);
+  const [isStudioMenuOpen, setIsStudioMenuOpen] = useState(false);
+  const [goToPageValue, setGoToPageValue] = useState('1');
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
   const initialSpreadAppliedRef = useRef(false);
   const initialSpreadRef = useRef(initialSpread);
   initialSpreadRef.current = initialSpread;
@@ -76,12 +162,28 @@ export function BookReaderModal({
   initialLoadedBookRef.current = initialLoadedBook;
   const sliderDebounceRef = useRef<number | null>(null);
   const sliderPreviewRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const studioMenuRef = useRef<HTMLDivElement>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 2400);
+  }, []);
 
   useEffect(() => {
     setIsFullView(initialFullView);
     setIsViewLocked(false);
     setInteractionMode('orbit');
     setSliderPreviewSpread(null);
+    setIsMagnified(false);
+    setIsTocOpen(false);
+    setIsStudioMenuOpen(false);
     sliderPreviewRef.current = null;
   }, [book.id, initialFullView]);
 
@@ -90,8 +192,22 @@ export function BookReaderModal({
       if (sliderDebounceRef.current !== null) {
         window.clearTimeout(sliderDebounceRef.current);
       }
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
     };
   }, []);
+
+  useEffect(() => {
+    if (!isStudioMenuOpen) return;
+    const handleOutside = (event: MouseEvent) => {
+      if (studioMenuRef.current && !studioMenuRef.current.contains(event.target as Node)) {
+        setIsStudioMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', handleOutside);
+    return () => window.removeEventListener('mousedown', handleOutside);
+  }, [isStudioMenuOpen]);
 
   useEffect(() => {
     initialSpreadAppliedRef.current = false;
@@ -134,9 +250,7 @@ export function BookReaderModal({
         if (err instanceof DOMException && err.name === 'AbortError') return;
         if (!controller.signal.aborted) {
           setLoadError(
-            err instanceof Error
-              ? err.message
-              : 'Unable to fetch the full book text.'
+            err instanceof Error ? err.message : 'Unable to fetch the full book text.'
           );
           setIsLoading(false);
         }
@@ -145,7 +259,6 @@ export function BookReaderModal({
     return () => controller.abort();
   }, [book, retryNonce]);
 
-  // Release PDF.js internal caches when closing reader
   useEffect(() => {
     const pdfDoc = loadedBook?.pdfDocument;
     return () => {
@@ -244,284 +357,537 @@ export function BookReaderModal({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const isTyping =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement;
+
       if (event.key === 'Escape') {
+        if (isTocOpen) {
+          setIsTocOpen(false);
+          return;
+        }
+        if (isStudioMenuOpen) {
+          setIsStudioMenuOpen(false);
+          return;
+        }
         if (isFullView) {
           setIsFullView(false);
           return;
         }
         onClose();
-      } else if (event.key === 'ArrowRight') {
+        return;
+      }
+
+      if (isTyping) return;
+
+      if (event.key === 'ArrowRight') {
         event.preventDefault();
         handleFlipNext();
       } else if (event.key === 'ArrowLeft') {
         event.preventDefault();
         handleFlipPrev();
+      } else if (event.key === 'f' || event.key === 'F') {
+        event.preventDefault();
+        setIsFullView((v) => !v);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, isFullView, handleFlipNext, handleFlipPrev]);
+  }, [onClose, isFullView, isTocOpen, isStudioMenuOpen, handleFlipNext, handleFlipPrev]);
 
   const handleToggleMute = () => {
     const nextMuted = pageRustleAudio.toggleMute();
     setIsMuted(nextMuted);
+    showToast(nextMuted ? 'Page rustle audio muted' : 'Page rustle audio enabled');
   };
 
+  const handleAdjustFontScale = (delta: number) => {
+    if (loadedBook?.source === 'pdf') {
+      showToast('Typography scaling applies to archival text volumes');
+      return;
+    }
+    setFontScale((prev) => {
+      const next = Number(
+        Math.max(MIN_FONT_SCALE, Math.min(MAX_FONT_SCALE, prev + delta)).toFixed(2)
+      );
+      if (next !== prev) {
+        showToast(`Typography scale set to ${Math.round(next * 100)}%`);
+      }
+      return next;
+    });
+  };
+
+  const chapters = useMemo(() => extractChapters(loadedBook), [loadedBook]);
   const totalPages = loadedBook?.pages.length ?? 0;
   const displayedSpread = sliderPreviewSpread ?? currentSpread;
   const activePageNumber =
     displayedSpread === 0 ? 1 : Math.min(totalPages, displayedSpread * 2);
+  const spreadRightPage =
+    displayedSpread === 0 ? 1 : Math.min(totalPages, displayedSpread * 2 + 1);
 
-  const pageReadout = isClosedCover
-    ? 'Outer Cover'
-    : totalPages > 0
-      ? `Page ${activePageNumber} of ${totalPages}`
-      : 'Loading…';
+  useEffect(() => {
+    setGoToPageValue(String(activePageNumber));
+  }, [activePageNumber]);
+
+  const activeChapter = useMemo(() => {
+    if (chapters.length === 0) return null;
+    for (let i = chapters.length - 1; i >= 0; i--) {
+      if (activePageNumber >= chapters[i]!.startPage) {
+        return chapters[i]!;
+      }
+    }
+    return chapters[0] ?? null;
+  }, [chapters, activePageNumber]);
+
+  const minsRemainingInChapter = useMemo(() => {
+    if (!activeChapter || totalPages === 0) return 0;
+    const remainingPages = Math.max(0, activeChapter.endPage - spreadRightPage);
+    return Math.max(1, Math.round(remainingPages * 1.15));
+  }, [activeChapter, spreadRightPage, totalPages]);
+
+  const progressPercent = useMemo(() => {
+    if (totalPages <= 1) return 100;
+    return Math.min(100, Math.round((spreadRightPage / totalPages) * 100));
+  }, [spreadRightPage, totalPages]);
+
+  const sliderPercent =
+    totalSpreads > 1 ? (displayedSpread / (totalSpreads - 1)) * 100 : 0;
+
+  const spreadShortLabel = isClosedCover
+    ? 'Closed Cover'
+    : totalPages === 0
+      ? 'Loading…'
+      : displayedSpread === 0
+        ? 'Title Leaf • P. 1'
+        : activePageNumber === spreadRightPage
+          ? `P. ${activePageNumber}`
+          : `Pp. ${activePageNumber}–${spreadRightPage}`;
+
+  const handleGoToSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (totalPages === 0) return;
+    const parsed = Number.parseInt(goToPageValue, 10);
+    if (Number.isNaN(parsed)) {
+      setGoToPageValue(String(activePageNumber));
+      return;
+    }
+    const clampedPage = Math.max(1, Math.min(totalPages, parsed));
+    const targetSpread = Math.floor(clampedPage / 2);
+    jumpToSpread(targetSpread);
+    showToast(`Turned to folio page ${clampedPage}`);
+  };
+
+  const handleBookmarkClick = () => {
+    if (!onToggleSave) return;
+    onToggleSave(book.id);
+    showToast(
+      !isSaved
+        ? `Bookmarked page ${activePageNumber} to Saved Archive`
+        : 'Removed from Saved Archive'
+    );
+  };
 
   const isNight = theme === 'night';
-  const shellStyles =
+  const chamberBg =
     theme === 'night'
-      ? 'bg-[#141311] text-[#F3F0EA] border-[#2A2825]'
+      ? 'bg-[#0D0C0C] text-[#F4EFE6]'
       : theme === 'sepia'
-        ? 'bg-[#C4B196] text-[#2B1B0E] border-[#AE9878]'
-        : 'bg-[#CFC7BA] text-[#141414] border-[#B6AEA0]';
+        ? 'bg-[#211912] text-[#2A1D12]'
+        : 'bg-[#1C1B1C] text-[#1D1C16]';
 
-  const barBg =
+  const hudSurface =
     theme === 'night'
-      ? 'bg-[#141311]/90 border-[#2A2825]'
+      ? 'bg-[#1A1917]/92 border-white/12 text-[#F4EFE6]'
       : theme === 'sepia'
-        ? 'bg-[#C9B69A]/92 border-[#AE9878]'
-        : 'bg-[#D6CEC2]/92 border-[#B7AEA1]';
+        ? 'bg-[#F5E9D3]/95 border-[#DFC69A]/75 text-[#2A1D12]'
+        : 'bg-[#FEF9F0]/95 border-white/65 text-[#1D1C16]';
 
-  const mutedText =
+  const pillControlSurface =
     theme === 'night'
-      ? 'text-[#9A958C]'
+      ? 'bg-white/8 border-white/12 text-[#E5E0D5] hover:bg-white/14 hover:text-white'
       : theme === 'sepia'
-        ? 'text-[#5C4028]'
-        : 'text-[#4A4640]';
+        ? 'bg-[#E9DAC0]/80 border-[#B79D73]/30 text-[#2A1D12] hover:bg-[#FFFFFF]/80'
+        : 'bg-white/75 border-[#1D1C16]/12 text-[#1D1C16] hover:bg-white';
 
-  const subtleHover =
+  const mutedInk =
     theme === 'night'
-      ? 'hover:bg-white/10 hover:text-white'
-      : 'hover:bg-black/5 hover:text-[#141414]';
+      ? 'text-[#A29C90]'
+      : theme === 'sepia'
+        ? 'text-[#6A5138]'
+        : 'text-[#6A6358]';
+
+  const accentInk = theme === 'night' ? 'text-[#E87A61]' : 'text-[#AA361E]';
+  const folioNumberLabel = String(Math.abs(book.id)).slice(-4).padStart(2, '0');
+  const isPdfBook = loadedBook?.source === 'pdf';
 
   return (
     <div
       data-lenis-prevent
-      className={`fixed inset-0 z-40 flex h-[100dvh] w-screen flex-col overflow-hidden ${shellStyles}`}
+      className={`fixed inset-0 z-40 flex h-[100dvh] w-screen flex-col overflow-hidden select-none transition-colors duration-500 ${chamberBg}`}
       role="dialog"
       aria-modal="true"
       aria-label={`Reading ${book.title}`}
     >
-      {/* Whisper-Quiet Single-Row Top Bar */}
+      {/* Floating Frosted Parchment Top Bar */}
       <header
-        className={`absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 border-b px-3 py-2.5 backdrop-blur-md transition-all duration-300 sm:gap-4 sm:px-6 sm:py-3 ${barBg} ${
-          isFullView ? 'pointer-events-none -translate-y-full opacity-0' : 'translate-y-0 opacity-100'
+        className={`pointer-events-none fixed inset-x-0 top-3 z-30 flex justify-center px-3 transition-all duration-500 sm:top-5 sm:px-6 ${
+          isFullView ? '-translate-y-28 opacity-0' : 'translate-y-0 opacity-100'
         }`}
       >
-        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-4">
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Back"
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full p-1.5 text-xs font-medium sm:px-2.5 sm:py-1 ${mutedText} ${subtleHover}`}
-          >
-            <ArrowLeft className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
-            <span className="hidden sm:inline">Back</span>
-          </button>
-
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate font-display text-lg leading-none font-normal sm:text-2xl">
-              {book.title}
-            </h2>
-            <p className={`mt-0.5 truncate text-[11px] ${mutedText}`}>{book.author}</p>
-          </div>
-        </div>
-
-        {/* Minimal Right Controls */}
-        <div className="flex shrink-0 items-center gap-0.5 sm:gap-2">
-          {/* Theme Toggle */}
-          <div role="group" aria-label="Reading theme" className="flex items-center gap-0.5">
-            {THEMES.map((item) => {
-              const Icon = item.icon;
-              const active = theme === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setTheme(item.id)}
-                  aria-pressed={active}
-                  title={item.label}
-                  className={`inline-flex items-center gap-1.5 rounded-full p-1.5 text-xs sm:px-2.5 sm:py-1 ${
-                    active
-                      ? isNight
-                        ? 'bg-white/15 font-medium text-white'
-                        : 'bg-[#141414] font-medium text-white'
-                      : `${mutedText} ${subtleHover}`
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span className="hidden md:inline">{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className={`mx-1 hidden h-4 w-px sm:block ${isNight ? 'bg-[#2A2824]' : 'bg-[#D8D3C9]'}`} />
-
-          {/* Pan / Move Book Mode (helpful when zoomed in to read top/bottom lines) */}
-          <button
-            type="button"
-            disabled={isViewLocked}
-            onClick={() =>
-              setInteractionMode((prev) => (prev === 'pan' ? 'orbit' : 'pan'))
-            }
-            aria-pressed={interactionMode === 'pan' && !isViewLocked}
-            title={
-              isViewLocked
-                ? 'Unlock view first to move book'
-                : 'Drag to move book up/down/sideways (or Shift+drag / Arrow Up & Down)'
-            }
-            className={`inline-flex items-center gap-1.5 rounded-full p-1.5 text-xs sm:px-2.5 sm:py-1 ${
-              isViewLocked
-                ? `cursor-not-allowed opacity-40 ${mutedText}`
-                : interactionMode === 'pan'
-                  ? isNight
-                    ? 'bg-white/15 font-medium text-white'
-                    : 'bg-[#141414] font-medium text-white'
-                  : `${mutedText} ${subtleHover}`
-            }`}
-          >
-            <Move className="h-3.5 w-3.5" />
-            <span className="hidden lg:inline">Move</span>
-          </button>
-
-          {/* Lock View Mode: freeze 3D angle & zoom, allow page flips & color modes */}
-          <button
-            type="button"
-            onClick={() => setIsViewLocked((prev) => !prev)}
-            aria-pressed={isViewLocked}
-            title={
-              isViewLocked
-                ? 'Unlock 3D view to zoom & move book again'
-                : 'Lock current 3D view (only page flips & color themes stay active)'
-            }
-            className={`inline-flex items-center gap-1.5 rounded-full p-1.5 text-xs sm:px-2.5 sm:py-1 ${
-              isViewLocked
-                ? 'bg-[#C85A32] font-medium text-white hover:bg-[#B24D27]'
-                : `${mutedText} ${subtleHover}`
-            }`}
-          >
-            {isViewLocked ? (
-              <Lock className="h-3.5 w-3.5" />
-            ) : (
-              <Unlock className="h-3.5 w-3.5" />
-            )}
-            <span className="hidden sm:inline">{isViewLocked ? 'Locked' : 'Lock'}</span>
-          </button>
-
-          <div className={`mx-1 hidden h-4 w-px sm:block ${isNight ? 'bg-[#2A2824]' : 'bg-[#D8D3C9]'}`} />
-
-          <button
-            type="button"
-            disabled={isViewLocked}
-            onClick={() => {
-              setIsClosedCover((prev) => !prev);
-              pageRustleAudio.playFlip('backward');
-            }}
-            title={isClosedCover ? 'Open Book' : 'Close Cover'}
-            className={`inline-flex items-center gap-1.5 rounded-full p-1.5 text-xs font-medium sm:px-2.5 sm:py-1 ${
-              isViewLocked
-                ? `cursor-not-allowed opacity-40 ${mutedText}`
-                : isClosedCover
-                  ? isNight
-                    ? 'bg-white/15 text-white'
-                    : 'bg-[#141414] text-white'
-                  : `${mutedText} ${subtleHover}`
-            }`}
-          >
-            {isClosedCover ? <BookOpen className="h-3.5 w-3.5" /> : <Book className="h-3.5 w-3.5" />}
-            <span className="hidden sm:inline">{isClosedCover ? 'Open Book' : 'Close Cover'}</span>
-          </button>
-
-          {onToggleSave && book.id > 0 && (
+        <div
+          className={`pointer-events-auto flex w-full max-w-[1360px] items-center justify-between gap-2 rounded-2xl border px-3 py-2 shadow-[0_20px_50px_rgba(0,0,0,0.45)] backdrop-blur-xl transition-colors duration-300 sm:gap-3 sm:rounded-full sm:px-4 sm:py-2 ${hudSurface}`}
+        >
+          {/* Left: Back to Library + Archival Folio Label */}
+          <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
             <button
               type="button"
-              onClick={() => onToggleSave(book.id)}
-              aria-pressed={isSaved}
-              title={isSaved ? 'Saved' : 'Save to library'}
-              className={`rounded-full p-1.5 ${
-                isSaved ? 'text-[#C85A32]' : `${mutedText} ${subtleHover}`
+              onClick={onClose}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium shadow-xs transition-all sm:px-3.5 sm:text-[13px] ${pillControlSurface}`}
+              aria-label="Back to Library"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Library</span>
+            </button>
+
+            <span
+              aria-hidden="true"
+              className={`hidden h-4 w-px xl:block ${
+                isNight ? 'bg-white/15' : 'bg-[#1D1C16]/12'
+              }`}
+            />
+
+            <div
+              className={`hidden items-center gap-1.5 font-sans text-[11px] font-semibold uppercase tracking-[0.14em] xl:flex ${mutedInk}`}
+            >
+              <Book className="h-3.5 w-3.5 opacity-80" />
+              <span>Archival Folio No. {folioNumberLabel}</span>
+            </div>
+          </div>
+
+          {/* Center: Book Title, Author & Active Chapter Readout */}
+          <div className="min-w-0 flex-1 px-1 text-center sm:px-3">
+            <h1 className="truncate font-serif text-sm font-medium leading-tight sm:text-base md:text-[1.12rem]">
+              {book.title}{' '}
+              <span className={`hidden font-normal italic sm:inline ${mutedInk}`}>
+                — {book.author}
+              </span>
+            </h1>
+            <p
+              className={`mt-0.5 truncate font-sans text-[9.5px] font-semibold uppercase tracking-[0.12em] sm:text-[10.5px] ${mutedInk}`}
+            >
+              <span className={accentInk}>
+                {activeChapter?.title ?? book.genre}
+              </span>
+              <span className="mx-1.5 opacity-50">•</span>
+              <span>{spreadShortLabel}</span>
+            </p>
+          </div>
+
+          {/* Right: Theme Switcher, Typography A-/A+, Audio, Camera Studio, Close Cover & Zen Fullscreen */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {/* Theme Selector (Desktop Segmented Pill) */}
+            <div
+              role="group"
+              aria-label="Reading theme"
+              className={`hidden items-center rounded-full border p-0.5 md:flex ${
+                isNight
+                  ? 'border-white/10 bg-white/6'
+                  : 'border-[#1D1C16]/10 bg-[#ECE5D8]/85'
               }`}
             >
-              <Bookmark className={`h-3.5 w-3.5 ${isSaved ? 'fill-current' : ''}`} />
+              {THEMES.map((item) => {
+                const active = theme === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setTheme(item.id)}
+                    className={`cursor-pointer rounded-full px-2.5 py-1 text-[10.5px] font-bold uppercase tracking-[0.1em] transition-all ${
+                      active
+                        ? isNight
+                          ? 'bg-[#FEF9F0] text-[#1D1C16] shadow-xs'
+                          : 'bg-[#1D1C16] text-[#FEF9F0] shadow-xs'
+                        : `${mutedInk} hover:opacity-100`
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Compact Theme Cycle Button (Mobile / Small Tablets) */}
+            <button
+              type="button"
+              onClick={() => {
+                const idx = THEMES.findIndex((t) => t.id === theme);
+                const next = THEMES[(idx + 1) % THEMES.length]!;
+                setTheme(next.id);
+              }}
+              className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all md:hidden ${pillControlSurface}`}
+              aria-label={`Switch reading theme (current: ${theme})`}
+              title={`Theme: ${theme}`}
+            >
+              {theme === 'night' ? (
+                <Moon className="h-3.5 w-3.5" />
+              ) : theme === 'sepia' ? (
+                <ScrollText className="h-3.5 w-3.5" />
+              ) : (
+                <Sun className="h-3.5 w-3.5" />
+              )}
             </button>
-          )}
 
-          <button
-            type="button"
-            onClick={handleToggleMute}
-            aria-label={isMuted ? 'Sound off' : 'Sound on'}
-            title={isMuted ? 'Sound Off' : 'Sound On'}
-            className={`rounded-full p-1.5 ${mutedText} ${subtleHover}`}
-          >
-            {isMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-          </button>
+            {/* Typography Scale (A- / A+) */}
+            <div
+              className={`flex items-center rounded-full border p-0.5 ${
+                isNight
+                  ? 'border-white/12 bg-white/6'
+                  : 'border-[#1D1C16]/10 bg-white/75'
+              }`}
+              title={
+                isPdfBook
+                  ? 'Typography scale unavailable for scanned PDF pages'
+                  : `Typography scale (${Math.round(fontScale * 100)}%)`
+              }
+            >
+              <button
+                type="button"
+                onClick={() => handleAdjustFontScale(-FONT_SCALE_STEP)}
+                disabled={!isPdfBook && fontScale <= MIN_FONT_SCALE + 0.001}
+                className={`cursor-pointer rounded-full px-2 py-1 font-serif text-xs font-medium transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${
+                  isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
+                }`}
+                aria-label="Decrease typography size"
+              >
+                A-
+              </button>
+              <button
+                type="button"
+                onClick={() => handleAdjustFontScale(FONT_SCALE_STEP)}
+                disabled={!isPdfBook && fontScale >= MAX_FONT_SCALE - 0.001}
+                className={`cursor-pointer rounded-full px-2 py-1 font-serif text-sm font-medium transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${
+                  isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
+                }`}
+                aria-label="Increase typography size"
+              >
+                A+
+              </button>
+            </div>
 
-          <button
-            type="button"
-            disabled={isViewLocked}
-            onClick={() => setResetCameraNonce((n) => n + 1)}
-            aria-label="Reset view"
-            title={isViewLocked ? 'Unlock view first to reset camera' : 'Reset View'}
-            className={`rounded-full p-1.5 ${
-              isViewLocked
-                ? `cursor-not-allowed opacity-40 ${mutedText}`
-                : `${mutedText} ${subtleHover}`
-            }`}
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-          </button>
+            {/* Sound Mute Toggle */}
+            <button
+              type="button"
+              onClick={handleToggleMute}
+              className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${pillControlSurface}`}
+              aria-label={isMuted ? 'Unmute page rustle audio' : 'Mute page rustle audio'}
+              title={isMuted ? 'Sound muted' : 'Sound enabled'}
+            >
+              {isMuted ? (
+                <VolumeX className="h-3.5 w-3.5" />
+              ) : (
+                <Volume2 className="h-3.5 w-3.5" />
+              )}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setIsClosedCover(false);
-              setIsFullView(true);
-            }}
-            aria-label="Enter Full Reading View"
-            title="Full View"
-            className={`inline-flex items-center gap-1.5 rounded-full p-1.5 text-xs font-medium sm:px-2.5 sm:py-1 ${mutedText} ${subtleHover}`}
-          >
-            <Maximize2 className="h-3.5 w-3.5" />
-            <span className="hidden lg:inline">Full View</span>
-          </button>
+            {/* Studio Camera Controls Popover (Orbit / Pan / Lock / Reset) */}
+            <div ref={studioMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setIsStudioMenuOpen((o) => !o)}
+                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${
+                  isViewLocked
+                    ? 'border-[#AA361E]/40 bg-[#AA361E]/15 text-[#AA361E]'
+                    : pillControlSurface
+                }`}
+                aria-label="Camera and studio controls"
+                title="Camera & view controls"
+              >
+                {isViewLocked ? (
+                  <Lock className="h-3.5 w-3.5" />
+                ) : (
+                  <Camera className="h-3.5 w-3.5" />
+                )}
+              </button>
+
+              {isStudioMenuOpen && (
+                <div
+                  className={`absolute right-0 top-11 z-50 w-56 rounded-2xl border p-2 shadow-2xl backdrop-blur-xl ${hudSurface}`}
+                >
+                  <p
+                    className={`px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] ${mutedInk}`}
+                  >
+                    Camera Stage
+                  </p>
+                  <div className="mt-1 grid grid-cols-2 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInteractionMode('orbit');
+                        setIsStudioMenuOpen(false);
+                      }}
+                      className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${
+                        interactionMode === 'orbit'
+                          ? isNight
+                            ? 'bg-[#FEF9F0] text-[#1D1C16]'
+                            : 'bg-[#1D1C16] text-[#FEF9F0]'
+                          : pillControlSurface
+                      }`}
+                    >
+                      <BookOpen className="h-3.5 w-3.5" />
+                      <span>Orbit</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInteractionMode('pan');
+                        setIsStudioMenuOpen(false);
+                      }}
+                      className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${
+                        interactionMode === 'pan'
+                          ? isNight
+                            ? 'bg-[#FEF9F0] text-[#1D1C16]'
+                            : 'bg-[#1D1C16] text-[#FEF9F0]'
+                          : pillControlSurface
+                      }`}
+                    >
+                      <Move className="h-3.5 w-3.5" />
+                      <span>Pan</span>
+                    </button>
+                  </div>
+
+                  <div className="mt-1.5 flex flex-col gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsViewLocked((v) => {
+                          showToast(!v ? 'Camera view locked' : 'Camera view unlocked');
+                          return !v;
+                        });
+                        setIsStudioMenuOpen(false);
+                      }}
+                      className={`flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${pillControlSurface}`}
+                    >
+                      <span className="flex items-center gap-2">
+                        {isViewLocked ? (
+                          <Lock className="h-3.5 w-3.5 text-[#AA361E]" />
+                        ) : (
+                          <Unlock className="h-3.5 w-3.5" />
+                        )}
+                        {isViewLocked ? 'Unlock Camera' : 'Lock Camera'}
+                      </span>
+                      <span className={`text-[10px] ${mutedInk}`}>
+                        {isViewLocked ? 'Fixed' : 'Free'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResetCameraNonce((n) => n + 1);
+                        setIsMagnified(false);
+                        setIsStudioMenuOpen(false);
+                        showToast('Camera angle restored');
+                      }}
+                      className={`flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${pillControlSurface}`}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>Reset Camera Angle</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Close / Open Cover Toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsClosedCover((c) => !c);
+                pageRustleAudio.playFlip(isClosedCover ? 'forward' : 'backward');
+              }}
+              className={`hidden cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all sm:inline-flex ${
+                isClosedCover
+                  ? 'border-[#AA361E] bg-[#AA361E] text-white'
+                  : pillControlSurface
+              }`}
+              title={isClosedCover ? 'Open Folio' : 'Close Cover'}
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              <span>{isClosedCover ? 'Open Book' : 'Close Cover'}</span>
+            </button>
+
+            {/* Zen Fullscreen Toggle */}
+            <button
+              type="button"
+              onClick={() => setIsFullView(true)}
+              className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${pillControlSurface}`}
+              aria-label="Enter Zen Full View"
+              title="Full View (Press F)"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Floating Minimal Back Button in Full Reading View */}
-      {isFullView && (
-        <button
-          type="button"
-          onClick={() => setIsFullView(false)}
-          aria-label="Exit Full Reading View"
-          className={`fixed top-5 left-5 z-30 inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium shadow-sm backdrop-blur-md transition-opacity ${
-            isNight
-              ? 'border-[#2A2825] bg-[#141311]/75 text-[#F3F0EA] hover:bg-[#141311]'
-              : theme === 'sepia'
-                ? 'border-[#AE9878]/70 bg-[#C9B69A]/75 text-[#2B1B0E] hover:bg-[#C9B69A]'
-                : 'border-[#B7AEA1]/70 bg-[#D6CEC2]/75 text-[#141414] hover:bg-[#D6CEC2]'
-          }`}
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Back</span>
-        </button>
-      )}
+      {/* Exit Zen Full View Floating Button */}
+      <button
+        type="button"
+        onClick={() => setIsFullView(false)}
+        className={`fixed right-5 top-5 z-40 inline-flex cursor-pointer items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold shadow-2xl backdrop-blur-xl transition-all duration-300 ${hudSurface} ${
+          isFullView
+            ? 'pointer-events-auto translate-y-0 opacity-100'
+            : 'pointer-events-none -translate-y-4 opacity-0'
+        }`}
+        aria-label="Exit Full View"
+      >
+        <Minimize2 className="h-3.5 w-3.5" />
+        <span>Exit Zen</span>
+        <span className={`text-[10px] font-normal ${mutedInk}`}>(Esc / F)</span>
+      </button>
 
-      {/* Main 3D Stage */}
-      <div className="group relative h-full w-full flex-1 overflow-hidden">
-        {loadedBook ? (
+      {/* Main 3D Exhibition Stage */}
+      <main className="relative h-full w-full flex-1 overflow-hidden">
+        {isLoading && (
+          <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center text-[#FEF9F0]">
+            <div className="h-12 w-12 animate-spin rounded-full border-2 border-[#FEF9F0]/20 border-t-[#DFC69A]" />
+            <p className="mt-5 font-serif text-2xl text-[#FEF9F0]">
+              Preparing Archival Folio
+            </p>
+            <p className="mt-1.5 text-sm text-[#CEC4B3]">
+              Typesetting plates and binding signatures for{' '}
+              <span className="italic">{book.title}</span>…
+            </p>
+          </div>
+        )}
+
+        {!isLoading && loadError && (
+          <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center text-[#FEF9F0]">
+            <p className="font-serif text-2xl">Unable to open folio</p>
+            <p className="mt-2 max-w-md text-sm text-[#CEC4B3]">{loadError}</p>
+            <div className="mt-6 flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setRetryNonce((n) => n + 1)}
+                className="cursor-pointer rounded-full bg-[#FEF9F0] px-5 py-2.5 text-sm font-semibold text-[#1D1C16] shadow-lg transition hover:bg-white"
+              >
+                Retry Loading
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="cursor-pointer rounded-full border border-white/20 px-5 py-2.5 text-sm font-medium text-[#FEF9F0] transition hover:bg-white/10"
+              >
+                Return to Library
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!isLoading && !loadError && loadedBook && (
           <>
             <Book3D
               book={book}
@@ -530,6 +896,7 @@ export function BookReaderModal({
               currentSpread={currentSpread}
               totalSpreads={totalSpreads}
               theme={theme}
+              fontScale={fontScale}
               isClosedCover={isClosedCover}
               isFullView={isFullView}
               isViewLocked={isViewLocked}
@@ -538,142 +905,380 @@ export function BookReaderModal({
               jumpNonce={jumpNonce}
               onFlipNext={handleFlipNext}
               onFlipPrev={handleFlipPrev}
+              onMagnifyChange={setIsMagnified}
               onOpenFromCover={() => {
                 setIsClosedCover(false);
                 pageRustleAudio.playFlip('forward');
               }}
             />
 
-            <button
-              type="button"
-              onClick={handleFlipPrev}
-              disabled={!isClosedCover && currentSpread === 0}
-              aria-label="Previous page"
-              className={`absolute top-1/2 left-2 z-10 -translate-y-1/2 rounded-full p-2.5 transition-opacity disabled:pointer-events-none sm:left-6 ${
-                isFullView
-                  ? 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-0'
-                  : 'disabled:opacity-20'
-              } ${mutedText} ${subtleHover}`}
-            >
-              <ChevronLeft className="h-5 w-5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleFlipNext}
-              disabled={!isClosedCover && currentSpread >= totalSpreads - 1}
-              aria-label="Next page"
-              className={`absolute top-1/2 right-2 z-10 -translate-y-1/2 rounded-full p-2.5 transition-opacity disabled:pointer-events-none sm:right-6 ${
-                isFullView
-                  ? 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-0'
-                  : 'disabled:opacity-20'
-              } ${mutedText} ${subtleHover}`}
-            >
-              <ChevronRight className="h-5 w-5" />
-            </button>
-          </>
-        ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center">
-            {isLoading ? (
-              <>
-                <div className="h-5 w-5 animate-spin rounded-full border-2 border-current border-t-transparent opacity-60" />
-                <p className={`mt-4 font-editorial text-lg italic ${mutedText}`}>
-                  Preparing full edition…
-                </p>
-              </>
-            ) : (
-              <div className="max-w-md space-y-4">
-                <h3 className="font-display text-3xl font-normal">
-                  Could not load full text
-                </h3>
-                <p className={`text-sm ${mutedText}`}>
-                  {loadError ?? 'The remote text mirror could not be reached.'}
-                </p>
-                <div className="flex items-center justify-center gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setRetryNonce((n) => n + 1)}
-                    className={`rounded-full px-5 py-2.5 text-xs font-medium transition-colors ${
-                      isNight
-                        ? 'bg-[#EBE7DF] text-[#141414] hover:bg-white'
-                        : 'bg-[#141414] text-white hover:bg-[#2D2D2D]'
-                    }`}
-                  >
-                    Retry Loading Full Text
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className={`rounded-full border px-4 py-2.5 text-xs font-medium ${mutedText}`}
-                  >
-                    Back
-                  </button>
-                </div>
+            {/* Left Floating Glass Turn Trigger */}
+            {!isClosedCover && (
+              <div className="pointer-events-none fixed left-3 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-2 sm:left-5 lg:left-7">
+                <button
+                  type="button"
+                  onClick={handleFlipPrev}
+                  disabled={displayedSpread <= 0}
+                  aria-label="Previous spread"
+                  className="pointer-events-auto group flex h-24 w-11 cursor-pointer items-center justify-center rounded-2xl border border-white/12 bg-black/35 text-white/80 shadow-2xl backdrop-blur-md transition-all duration-300 hover:scale-105 hover:bg-black/60 hover:text-white active:scale-95 disabled:pointer-events-none disabled:opacity-25 sm:h-32 sm:w-14"
+                >
+                  <ChevronLeft className="h-6 w-6 transition-transform group-hover:-translate-x-0.5" />
+                </button>
+                <span className="hidden font-sans text-[9.5px] font-semibold uppercase tracking-[0.18em] text-white/35 sm:block">
+                  [ ← KEY ]
+                </span>
               </div>
             )}
-          </div>
-        )}
-      </div>
 
-      {/* Minimal Bottom Scrubber */}
-      {loadedBook && (
+            {/* Right Floating Glass Turn Trigger */}
+            <div className="pointer-events-none fixed right-3 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-2 sm:right-5 lg:right-7">
+              <button
+                type="button"
+                onClick={handleFlipNext}
+                disabled={!isClosedCover && displayedSpread >= totalSpreads - 1}
+                aria-label={isClosedCover ? 'Open cover' : 'Next spread'}
+                className="pointer-events-auto group flex h-24 w-11 cursor-pointer items-center justify-center rounded-2xl border border-white/12 bg-black/35 text-white/80 shadow-2xl backdrop-blur-md transition-all duration-300 hover:scale-105 hover:bg-black/60 hover:text-white active:scale-95 disabled:pointer-events-none disabled:opacity-25 sm:h-32 sm:w-14"
+              >
+                <ChevronRight className="h-6 w-6 transition-transform group-hover:translate-x-0.5" />
+              </button>
+              <span className="hidden font-sans text-[9.5px] font-semibold uppercase tracking-[0.18em] text-white/35 sm:block">
+                [ KEY → ]
+              </span>
+            </div>
+
+            {/* Subtle Tactile Magnify Affordance */}
+            {!isClosedCover && !isFullView && (
+              <div className="pointer-events-none fixed inset-x-0 top-24 z-10 flex justify-center sm:top-24 sm:justify-end sm:pr-12 lg:pr-24">
+                <span className="font-sans text-[9.5px] font-medium uppercase tracking-[0.22em] text-white/38">
+                  {isMagnified
+                    ? 'Double click page to reset zoom'
+                    : 'Double click page to magnify'}
+                </span>
+              </div>
+            )}
+          </>
+        )}
+      </main>
+
+      {/* Non-intrusive Reading Chamber Toast */}
+      {toastMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-full border border-white/15 bg-[#1C1B1A]/95 px-4 py-2 text-xs font-medium tracking-wide text-[#FEF9F0] shadow-2xl backdrop-blur-md"
+        >
+          {toastMessage}
+        </div>
+      )}
+
+      {/* Floating Frosted Parchment Bottom Reading HUD */}
+      {!isLoading && !loadError && loadedBook && (
         <footer
-          className={`absolute inset-x-0 bottom-0 z-20 border-t px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md transition-all duration-300 sm:px-6 ${barBg} ${
-            isFullView ? 'pointer-events-none translate-y-full opacity-0' : 'translate-y-0 opacity-100'
+          className={`pointer-events-none fixed inset-x-0 bottom-3.5 z-30 flex justify-center px-3 transition-all duration-500 sm:bottom-5 sm:px-6 ${
+            isFullView ? 'translate-y-28 opacity-0' : 'translate-y-0 opacity-100'
           }`}
         >
-          <div className="mx-auto flex max-w-xl flex-col items-center gap-1.5">
-            <div className="flex items-center gap-2 text-xs font-medium tabular-nums">
-              <span className={mutedText}>{pageReadout}</span>
-              {isViewLocked ? (
-                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#C85A32]">
-                  <Lock className="h-3 w-3" />
-                  View locked
-                </span>
-              ) : interactionMode === 'pan' ? (
-                <span className={`inline-flex items-center gap-1 text-[11px] ${mutedText}`}>
-                  · Move mode (drag or ↑↓)
-                </span>
-              ) : null}
-            </div>
-            <div className="relative flex h-7 w-full items-center sm:h-5">
-              <div
-                className={`pointer-events-none h-[2px] w-full rounded-full ${
-                  isNight ? 'bg-[#2E2C27]' : 'bg-[#B5AEA1]'
+          <div
+            className={`pointer-events-auto flex w-full max-w-[980px] flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl border px-4 py-2.5 shadow-[0_24px_60px_rgba(0,0,0,0.52)] backdrop-blur-xl transition-colors duration-300 md:flex-nowrap md:rounded-full md:px-5 md:py-2.5 ${hudSurface}`}
+          >
+            {/* Bookmark / Save Action */}
+            {onToggleSave && (
+              <button
+                type="button"
+                onClick={handleBookmarkClick}
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all ${
+                  isSaved
+                    ? 'border-[#AA361E] bg-[#AA361E] text-white shadow-xs'
+                    : pillControlSurface
                 }`}
-              />
+                aria-pressed={isSaved}
+                aria-label={isSaved ? 'Bookmarked in archive' : 'Bookmark book'}
+              >
+                <Bookmark
+                  className="h-3.5 w-3.5"
+                  fill={isSaved ? 'currentColor' : 'none'}
+                />
+                <span className="hidden sm:inline">
+                  {isSaved ? 'Saved' : 'Bookmark'}
+                </span>
+              </button>
+            )}
+
+            {/* Spread Progress + Remaining Time Readout */}
+            <div className="shrink-0 leading-tight">
+              <div className="flex items-center gap-1.5 text-xs font-medium sm:text-[13px]">
+                <span>
+                  {isClosedCover
+                    ? 'Cover'
+                    : displayedSpread === 0
+                      ? 'Page 1'
+                      : activePageNumber === spreadRightPage
+                        ? `Page ${activePageNumber}`
+                        : `Pages ${activePageNumber}–${spreadRightPage}`}
+                </span>
+                <span className={mutedInk}>of {totalPages}</span>
+                <span className={`font-semibold tabular-nums ${accentInk}`}>
+                  ({progressPercent}%)
+                </span>
+              </div>
+              <p className={`hidden text-[10.5px] sm:block ${mutedInk}`}>
+                {activeChapter
+                  ? `~${minsRemainingInChapter} min left in ${
+                      activeChapter.title.length > 26
+                        ? `${activeChapter.title.slice(0, 24)}…`
+                        : activeChapter.title
+                    }`
+                  : `${book.genre} Folio`}
+              </p>
+            </div>
+
+            {/* Scrubber Rail with Live Chapter Tick Marks */}
+            <div className="relative order-last flex h-7 w-full items-center md:order-none md:min-w-[180px] md:flex-1">
+              <div
+                aria-hidden="true"
+                className={`relative h-1.5 w-full rounded-full ${
+                  isNight ? 'bg-white/12' : 'bg-[#D6CFC3]'
+                }`}
+              >
+                <div
+                  className="h-full rounded-full bg-[#AA361E] transition-[width] duration-75"
+                  style={{ width: `${sliderPercent}%` }}
+                />
+
+                {/* Chapter Tick Marks */}
+                {totalSpreads > 2 &&
+                  chapters.slice(1, 20).map((ch) => {
+                    const tickPct =
+                      (Math.min(totalSpreads - 1, ch.spreadIndex) / (totalSpreads - 1)) * 100;
+                    return (
+                      <span
+                        key={ch.id}
+                        title={`${ch.title} (P. ${ch.startPage})`}
+                        className={`pointer-events-none absolute top-1/2 h-2 w-0.5 -translate-y-1/2 rounded-full ${
+                          isNight ? 'bg-white/35' : 'bg-[#1D1C16]/25'
+                        }`}
+                        style={{ left: `${tickPct}%` }}
+                      />
+                    );
+                  })}
+              </div>
+
               <input
                 type="range"
                 min={0}
                 max={Math.max(0, totalSpreads - 1)}
+                step={1}
                 value={displayedSpread}
-                onChange={(e) => {
-                  const next = Number(e.target.value);
-                  setIsClosedCover(false);
-                  sliderPreviewRef.current = next;
-                  setSliderPreviewSpread(next);
+                onChange={(event) => {
+                  const nextSpread = Number(event.target.value);
+                  sliderPreviewRef.current = nextSpread;
+                  setSliderPreviewSpread(nextSpread);
                   if (sliderDebounceRef.current !== null) {
                     window.clearTimeout(sliderDebounceRef.current);
                   }
                   sliderDebounceRef.current = window.setTimeout(() => {
-                    jumpToSpread(next);
-                  }, 150);
+                    commitSliderPreview();
+                  }, 140);
                 }}
                 onPointerUp={commitSliderPreview}
-                onTouchEnd={commitSliderPreview}
                 onKeyUp={commitSliderPreview}
-                onBlur={commitSliderPreview}
-                aria-label="Scrub through book pages"
-                className={`absolute inset-0 h-7 w-full cursor-pointer appearance-none bg-transparent focus:outline-none sm:h-5 [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 sm:[&::-moz-range-thumb]:h-3.5 sm:[&::-moz-range-thumb]:w-3.5 ${
-                  isNight
-                    ? '[&::-moz-range-thumb]:bg-[#EBE7DF] [&::-webkit-slider-thumb]:bg-[#EBE7DF]'
-                    : '[&::-moz-range-thumb]:bg-[#141414] [&::-webkit-slider-thumb]:bg-[#141414]'
-                } [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full sm:[&::-webkit-slider-thumb]:h-3.5 sm:[&::-webkit-slider-thumb]:w-3.5`}
+                aria-label="Scrub through spreads"
+                className="voluma-scrubber absolute inset-0 h-full w-full cursor-pointer appearance-none bg-transparent"
               />
+            </div>
+
+            {/* Quick-Jump Go To Page Form + Contents Trigger */}
+            <div className="flex shrink-0 items-center gap-2">
+              <form
+                onSubmit={handleGoToSubmit}
+                className="flex items-center gap-1.5 text-xs"
+              >
+                <label
+                  htmlFor="reader-goto-page"
+                  className={`hidden font-medium lg:inline ${mutedInk}`}
+                >
+                  Go to
+                </label>
+                <input
+                  id="reader-goto-page"
+                  type="number"
+                  min={1}
+                  max={Math.max(1, totalPages)}
+                  value={goToPageValue}
+                  onChange={(e) => setGoToPageValue(e.target.value)}
+                  onBlur={() => {
+                    const parsed = Number.parseInt(goToPageValue, 10);
+                    if (
+                      !Number.isNaN(parsed) &&
+                      parsed >= 1 &&
+                      parsed <= totalPages &&
+                      parsed !== activePageNumber
+                    ) {
+                      jumpToSpread(Math.floor(parsed / 2));
+                    } else {
+                      setGoToPageValue(String(activePageNumber));
+                    }
+                  }}
+                  aria-label="Jump to page number"
+                  className={`w-12 rounded-full border px-2 py-1 text-center font-mono text-xs font-semibold outline-none transition focus:border-[#AA361E] ${
+                    isNight
+                      ? 'border-white/15 bg-white/8 text-white'
+                      : 'border-[#1D1C16]/15 bg-white text-[#1D1C16]'
+                  }`}
+                />
+                <span className={`font-mono text-[11px] ${mutedInk}`}>
+                  / {totalPages}
+                </span>
+              </form>
+
+              <button
+                type="button"
+                onClick={() => setIsTocOpen(true)}
+                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${pillControlSurface}`}
+                aria-label="Open Folio Contents"
+                title="Table of Contents"
+              >
+                <List className="h-4 w-4" />
+              </button>
             </div>
           </div>
         </footer>
       )}
+
+      {/* Slide-Over Table of Contents Drawer ("Folio Contents") */}
+      {isTocOpen && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/55 backdrop-blur-xs transition-opacity"
+          onClick={() => setIsTocOpen(false)}
+        >
+          <aside
+            className={`flex h-full w-full max-w-[390px] flex-col border-l shadow-2xl ${
+              isNight
+                ? 'border-white/10 bg-[#181716] text-[#F4EFE6]'
+                : theme === 'sepia'
+                  ? 'border-[#DFC69A]/70 bg-[#F5E9D3] text-[#2A1D12]'
+                  : 'border-[#1D1C16]/10 bg-[#FEF9F0] text-[#1D1C16]'
+            }`}
+            onClick={(e) => e.stopPropagation()}
+            aria-label="Folio Table of Contents"
+          >
+            <div
+              className={`flex items-start justify-between border-b px-6 py-5 ${
+                isNight ? 'border-white/10' : 'border-[#1D1C16]/10'
+              }`}
+            >
+              <div>
+                <p
+                  className={`font-sans text-[10px] font-bold uppercase tracking-[0.18em] ${accentInk}`}
+                >
+                  Archival Index
+                </p>
+                <h2 className="mt-1 font-serif text-2xl font-medium">
+                  Folio Contents
+                </h2>
+                <p className={`mt-0.5 text-xs ${mutedInk}`}>
+                  {chapters.length} {chapters.length === 1 ? 'section' : 'sections'} •{' '}
+                  {totalPages} pages
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsTocOpen(false)}
+                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition ${pillControlSurface}`}
+                aria-label="Close Table of Contents"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-4 py-4">
+              {chapters.length === 0 ? (
+                <p className={`px-2 py-8 text-center text-sm ${mutedInk}`}>
+                  No section landmarks detected in this folio.
+                </p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {chapters.map((ch, idx) => {
+                    const isActive = activeChapter?.id === ch.id;
+                    return (
+                      <li key={ch.id}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            jumpToSpread(ch.spreadIndex);
+                            setIsTocOpen(false);
+                            showToast(`Jumped to ${ch.title}`);
+                          }}
+                          className={`group flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-all ${
+                            isActive
+                              ? isNight
+                                ? 'border-[#E87A61]/50 bg-[#E87A61]/14 text-white'
+                                : 'border-[#AA361E]/35 bg-[#AA361E]/10 text-[#1D1C16]'
+                              : isNight
+                                ? 'border-transparent hover:border-white/10 hover:bg-white/6'
+                                : 'border-transparent hover:border-[#1D1C16]/10 hover:bg-white/75'
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`font-mono text-[10px] font-bold uppercase ${
+                                  isActive ? accentInk : mutedInk
+                                }`}
+                              >
+                                {String(idx + 1).padStart(2, '0')}
+                              </span>
+                              <span className="truncate font-serif text-[15px] font-medium">
+                                {ch.title}
+                              </span>
+                            </div>
+                          </div>
+                          <span
+                            className={`shrink-0 font-mono text-[11px] tabular-nums ${
+                              isActive ? `${accentInk} font-semibold` : mutedInk
+                            }`}
+                          >
+                            P. {ch.startPage}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Scrubber Thumb Styling */}
+      <style>{`
+        .voluma-scrubber::-webkit-slider-thumb {
+          -webkit-appearance: none;
+          appearance: none;
+          width: 14px;
+          height: 14px;
+          border-radius: 9999px;
+          background: #aa361e;
+          border: 2px solid #fef9f0;
+          box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+          cursor: pointer;
+          transition: transform 0.12s ease;
+        }
+        .voluma-scrubber::-webkit-slider-thumb:hover {
+          transform: scale(1.18);
+        }
+        .voluma-scrubber::-moz-range-thumb {
+          width: 14px;
+          height: 14px;
+          border-radius: 9999px;
+          background: #aa361e;
+          border: 2px solid #fef9f0;
+          box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+          cursor: pointer;
+          transition: transform 0.12s ease;
+        }
+      `}</style>
     </div>
   );
 }

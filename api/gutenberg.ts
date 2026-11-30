@@ -7,6 +7,8 @@ const MAX_RESPONSE_BYTES = 15 * 1024 * 1024; // 15 MB safety cap
 const USER_AGENT = 'VolumaReader/1.0 (+https://voluma-gamma.vercel.app)';
 const CDN_CACHE_HEADER =
   'public, max-age=86400, s-maxage=2592000, stale-while-revalidate=86400';
+const SEARCH_CACHE_HEADER =
+  'public, max-age=300, s-maxage=86400, stale-while-revalidate=3600';
 
 interface ResolvedBookPayload {
   buffer: Buffer;
@@ -216,6 +218,344 @@ async function resolveBookById(bookId: number): Promise<ResolvedBookPayload | nu
   return null;
 }
 
+interface CatalogSearchBook {
+  id: number;
+  title: string;
+  authors: Array<{ name: string; birth_year?: number | null; death_year?: number | null }>;
+  subjects?: string[];
+  bookshelves?: string[];
+  summaries?: string[];
+  formats?: Record<string, string>;
+}
+
+interface CatalogSearchResponse {
+  count: number;
+  nextPage: number | null;
+  results: CatalogSearchBook[];
+}
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0*39;|&apos;/gi, "'")
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&#(\d+);/g, (_, num) => {
+      const code = Number(num);
+      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : ' ';
+    })
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function fetchJsonWithTimeout<T>(url: string, timeoutMs: number): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: {
+        'User-Agent': USER_AGENT,
+        Accept: 'application/json',
+      },
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    return (await res.json()) as T;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchTextWithTimeout(url: string, timeoutMs: number): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: {
+        'User-Agent': USER_AGENT,
+        Accept: 'text/html,application/xhtml+xml,*/*',
+      },
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    return await res.text();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const SEARCH_STOPWORDS = new Set([
+  'the',
+  'and',
+  'for',
+  'with',
+  'that',
+  'this',
+  'from',
+  'into',
+  'your',
+  'about',
+  'book',
+  'books',
+]);
+
+function filterAndRankResults(
+  results: CatalogSearchBook[],
+  query: string
+): CatalogSearchBook[] {
+  const rawTokens = query
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 2);
+  const significantTokens = rawTokens.filter((t) => t.length >= 3 && !SEARCH_STOPWORDS.has(t));
+  const tokens = significantTokens.length > 0 ? significantTokens : rawTokens;
+  if (tokens.length === 0) return results;
+
+  const minRequired = Math.min(tokens.length, Math.max(1, Math.ceil(tokens.length * 0.5)));
+
+  const scored: Array<{ book: CatalogSearchBook; titleAuthorHits: number; totalHits: number }> = [];
+  for (const book of results) {
+    const titleText = (book.title || '').toLowerCase();
+    const authorText = (book.authors || []).map((a) => a.name || '').join(' ').toLowerCase();
+    const subjectText = (book.subjects || []).join(' ').toLowerCase();
+    const titleAuthor = `${titleText} ${authorText}`;
+    const fullHaystack = `${titleAuthor} ${subjectText}`;
+
+    let titleAuthorHits = 0;
+    let totalHits = 0;
+    for (const token of tokens) {
+      if (titleAuthor.includes(token)) titleAuthorHits++;
+      if (fullHaystack.includes(token)) totalHits++;
+    }
+
+    if (totalHits >= minRequired) {
+      scored.push({ book, titleAuthorHits, totalHits });
+    }
+  }
+
+  scored.sort((a, b) => {
+    if (b.titleAuthorHits !== a.titleAuthorHits) return b.titleAuthorHits - a.titleAuthorHits;
+    if (b.totalHits !== a.totalHits) return b.totalHits - a.totalHits;
+    return a.book.title.length - b.book.title.length;
+  });
+
+  return scored.map((entry) => entry.book);
+}
+
+async function searchViaGutendex(query: string, page: number): Promise<CatalogSearchResponse> {
+  const url = `https://gutendex.com/books/?search=${encodeURIComponent(query)}&page=${page}`;
+  const data = await fetchJsonWithTimeout<{
+    count?: number;
+    next?: string | null;
+    results?: CatalogSearchBook[];
+  }>(url, 5500);
+
+  const rawResults = Array.isArray(data.results) ? data.results : [];
+  const results = filterAndRankResults(rawResults, query);
+  return {
+    count:
+      results.length > 0 && typeof data.count === 'number'
+        ? Math.max(results.length, data.count)
+        : results.length,
+    nextPage: results.length > 0 && data.next ? page + 1 : null,
+    results,
+  };
+}
+
+async function searchViaGutenbergHtml(query: string, page: number): Promise<CatalogSearchResponse> {
+  const startIndex = (page - 1) * 25 + 1;
+  const url = `https://www.gutenberg.org/ebooks/search/?query=${encodeURIComponent(query)}&start_index=${startIndex}`;
+  const html = await fetchTextWithTimeout(url, 4500);
+
+  const rawResults: CatalogSearchBook[] = [];
+  const seen = new Set<number>();
+  const itemRegex = /<li\b[^>]*class=["'][^"']*\bbooklink\b[^"']*["'][^>]*>([\s\S]*?)<\/li>/gi;
+  let match: RegExpExecArray | null;
+
+  while ((match = itemRegex.exec(html)) !== null) {
+    const block = match[1] ?? '';
+    const hrefMatch = /href=["']\/ebooks\/(\d+)["']/i.exec(block);
+    if (!hrefMatch) continue;
+    const id = Number(hrefMatch[1]);
+    if (!Number.isInteger(id) || id <= 0 || seen.has(id)) continue;
+    seen.add(id);
+
+    const titleMatch = /<span\b[^>]*class=["'][^"']*\btitle\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i.exec(block);
+    const authorMatch = /<span\b[^>]*class=["'][^"']*\bsubtitle\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i.exec(block);
+    const title = titleMatch ? decodeHtmlEntities(titleMatch[1] ?? '') : `Book #${id}`;
+    const authorName = authorMatch ? decodeHtmlEntities(authorMatch[1] ?? '') : '';
+
+    rawResults.push({
+      id,
+      title: title || `Book #${id}`,
+      authors: authorName ? [{ name: authorName }] : [],
+      formats: {
+        'image/jpeg': `https://www.gutenberg.org/cache/epub/${id}/pg${id}.cover.medium.jpg`,
+        'text/html': `https://www.gutenberg.org/ebooks/${id}.html.images`,
+      },
+    });
+  }
+
+  const results = filterAndRankResults(rawResults, query);
+  const nextStart = startIndex + 25;
+  const hasNext = results.length > 0 && new RegExp(`start_index=${nextStart}\\b`, 'i').test(html);
+  const countMatch = /Displaying\s+results\s+\d+\s*[–-]\s*\d+\s+of\s+(\d+)/i.exec(html);
+  const parsedCount = countMatch ? Number(countMatch[1]) : undefined;
+
+  return {
+    count:
+      results.length > 0 && parsedCount && Number.isFinite(parsedCount)
+        ? parsedCount
+        : results.length,
+    nextPage: hasNext ? page + 1 : null,
+    results,
+  };
+}
+
+async function searchViaOpenLibrary(query: string, page: number): Promise<CatalogSearchResponse> {
+  const safeQuery = query.replace(/[():[\]{}~*?\\/^"']/g, ' ').replace(/\s+/g, ' ').trim();
+  const solrQuery = safeQuery ? `(${safeQuery}) AND id_project_gutenberg:*` : 'id_project_gutenberg:*';
+  const url = `https://openlibrary.org/search.json?q=${encodeURIComponent(
+    solrQuery
+  )}&fields=title,author_name,first_publish_year,cover_i,id_project_gutenberg,subject&limit=32&page=${page}`;
+  const data = await fetchJsonWithTimeout<{
+    numFound?: number;
+    docs?: Array<{
+      title?: string;
+      author_name?: string[];
+      first_publish_year?: number;
+      cover_i?: number;
+      id_project_gutenberg?: string[];
+      subject?: string[];
+    }>;
+  }>(url, 4800);
+
+  const docs = Array.isArray(data.docs) ? data.docs : [];
+  const rawResults: CatalogSearchBook[] = [];
+  const seen = new Set<number>();
+
+  for (const doc of docs) {
+    const pgIds = Array.isArray(doc.id_project_gutenberg) ? doc.id_project_gutenberg : [];
+    const firstValid = pgIds.map((v) => Number(v)).find((n) => Number.isInteger(n) && n > 0);
+    if (!firstValid || seen.has(firstValid)) continue;
+    seen.add(firstValid);
+
+    const birthEstimate =
+      typeof doc.first_publish_year === 'number' && Number.isFinite(doc.first_publish_year)
+        ? doc.first_publish_year - 35
+        : undefined;
+
+    rawResults.push({
+      id: firstValid,
+      title: doc.title?.trim() || `Archive Edition #${firstValid}`,
+      authors: Array.isArray(doc.author_name)
+        ? doc.author_name.slice(0, 2).map((name) => ({
+            name,
+            birth_year: birthEstimate,
+          }))
+        : [],
+      subjects: Array.isArray(doc.subject) ? doc.subject.slice(0, 5) : [],
+      formats: {
+        'image/jpeg': doc.cover_i
+          ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg?default=false`
+          : `https://www.gutenberg.org/cache/epub/${firstValid}/pg${firstValid}.cover.medium.jpg`,
+        'text/html': `https://www.gutenberg.org/ebooks/${firstValid}.html.images`,
+      },
+    });
+  }
+
+  const results = filterAndRankResults(rawResults, query);
+  const totalMatches =
+    typeof data.numFound === 'number' && results.length > 0 ? data.numFound : results.length;
+
+  return {
+    count: Math.max(results.length, Math.min(totalMatches, results.length + (docs.length >= 32 ? 25 : 0))),
+    nextPage: docs.length >= 32 && results.length > 0 ? page + 1 : null,
+    results,
+  };
+}
+
+async function searchArchiveCatalog(
+  query: string,
+  page: number
+): Promise<CatalogSearchResponse | null> {
+  // Query Gutendex, Gutenberg HTML search, and Open Library Gutenberg index concurrently
+  const [gutendexRes, gutenbergHtmlRes, openLibraryRes] = await Promise.allSettled([
+    searchViaGutendex(query, page),
+    searchViaGutenbergHtml(query, page),
+    searchViaOpenLibrary(query, page),
+  ]);
+
+  if (gutendexRes.status === 'fulfilled' && gutendexRes.value.results.length > 0) {
+    return gutendexRes.value;
+  }
+  if (gutenbergHtmlRes.status === 'fulfilled' && gutenbergHtmlRes.value.results.length > 0) {
+    return gutenbergHtmlRes.value;
+  }
+  if (openLibraryRes.status === 'fulfilled' && openLibraryRes.value.results.length > 0) {
+    return openLibraryRes.value;
+  }
+
+  if (gutendexRes.status === 'fulfilled') return gutendexRes.value;
+  if (gutenbergHtmlRes.status === 'fulfilled') return gutenbergHtmlRes.value;
+  if (openLibraryRes.status === 'fulfilled') return openLibraryRes.value;
+  return null;
+}
+
+async function fetchArchiveMetadataById(bookId: number): Promise<CatalogSearchBook | null> {
+  const [gutendexRes, htmlRes] = await Promise.allSettled([
+    fetchJsonWithTimeout<CatalogSearchBook>(`https://gutendex.com/books/${bookId}`, 4500),
+    fetchTextWithTimeout(`https://www.gutenberg.org/ebooks/${bookId}`, 5000),
+  ]);
+
+  if (gutendexRes.status === 'fulfilled' && gutendexRes.value?.id) {
+    return gutendexRes.value;
+  }
+
+  if (htmlRes.status === 'fulfilled') {
+    const html = htmlRes.value;
+    const titleMeta =
+      /<meta\s+property="og:title"\s+content="([^"]+)"/i.exec(html) ??
+      /<h1[^>]*itemprop="name"[^>]*>([\s\S]*?)<\/h1>/i.exec(html);
+    if (titleMeta) {
+      const rawTitle = decodeHtmlEntities(titleMeta[1] ?? '');
+      const bySplit = rawTitle.split(/\s+by\s+/i);
+      const cleanTitle = bySplit[0]?.trim() || `Archive Edition #${bookId}`;
+      const creatorMatch = /<a[^>]*itemprop="creator"[^>]*>([\s\S]*?)<\/a>/i.exec(html);
+      const authorName = creatorMatch
+        ? decodeHtmlEntities(creatorMatch[1] ?? '')
+        : bySplit[1]?.trim() || '';
+
+      const subjectMatches = [...html.matchAll(/<td[^>]*property="dcterms:subject"[^>]*>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/gi)]
+        .map((m) => decodeHtmlEntities(m[1] ?? ''))
+        .filter(Boolean)
+        .slice(0, 4);
+
+      return {
+        id: bookId,
+        title: cleanTitle,
+        authors: authorName ? [{ name: authorName }] : [],
+        subjects: subjectMatches,
+        formats: {
+          'image/jpeg': `https://www.gutenberg.org/cache/epub/${bookId}/pg${bookId}.cover.medium.jpg`,
+          'text/html': `https://www.gutenberg.org/ebooks/${bookId}.html.images`,
+        },
+      };
+    }
+  }
+
+  return null;
+}
+
 export default async function handler(
   req: IncomingMessage,
   res: ServerResponse
@@ -236,6 +576,60 @@ export default async function handler(
 
   try {
     const requestUrl = new URL(req.url ?? '/', 'http://localhost');
+    const rawSearch = requestUrl.searchParams.get('search');
+    if (rawSearch !== null) {
+      const trimmed = rawSearch.trim();
+      if (trimmed.length < 2) {
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ count: 0, nextPage: null, results: [] }));
+        return;
+      }
+      const rawPage = Number(requestUrl.searchParams.get('page') ?? '1');
+      const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : 1;
+      const result = await searchArchiveCatalog(trimmed, page);
+      if (!result) {
+        res.statusCode = 502;
+        res.setHeader('Cache-Control', 'no-store');
+        res.end('All catalog search backends unavailable');
+        return;
+      }
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Cache-Control', SEARCH_CACHE_HEADER);
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      res.end(JSON.stringify(result));
+      return;
+    }
+
+    const rawMetaBookId = requestUrl.searchParams.get('metaBookId');
+    if (rawMetaBookId !== null) {
+      if (!/^\d+$/.test(rawMetaBookId) || Number(rawMetaBookId) <= 0) {
+        res.statusCode = 400;
+        res.end('Invalid metaBookId parameter');
+        return;
+      }
+      const metaBook = await fetchArchiveMetadataById(Number(rawMetaBookId));
+      if (!metaBook) {
+        res.statusCode = 404;
+        res.setHeader('Cache-Control', 'no-store');
+        res.end('Book metadata not found');
+        return;
+      }
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Cache-Control', SEARCH_CACHE_HEADER);
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      res.end(JSON.stringify(metaBook));
+      return;
+    }
+
     const rawBookId = requestUrl.searchParams.get('bookId');
 
     if (rawBookId !== null) {
