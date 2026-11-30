@@ -17,31 +17,31 @@ interface ThemePalette {
 
 export const THEME_PALETTES: Record<ReadingTheme, ThemePalette> = {
   paper: {
-    paper: '#fbf8f1',
-    paperEdge: '#efe9dc',
-    ink: '#181614',
-    mutedInk: '#6b655c',
-    rule: '#ddd5c5',
-    accentInk: '#9c3e1d',
-    gutterColor: 'rgba(34, 24, 14, 0.22)',
+    paper: '#FAF6EC',
+    paperEdge: '#E5DCC8',
+    ink: '#22201E',
+    mutedInk: '#6D675E',
+    rule: '#D8CEBA',
+    accentInk: '#9C3E1D',
+    gutterColor: 'rgba(30, 20, 10, 0.34)',
   },
   sepia: {
-    paper: '#f1e4c9',
-    paperEdge: '#e3cfa9',
-    ink: '#352213',
-    mutedInk: '#735439',
-    rule: '#c9b086',
-    accentInk: '#782e14',
-    gutterColor: 'rgba(50, 28, 8, 0.26)',
+    paper: '#F1E6CE',
+    paperEdge: '#D8C39E',
+    ink: '#2F2014',
+    mutedInk: '#72563B',
+    rule: '#C8B088',
+    accentInk: '#7A3015',
+    gutterColor: 'rgba(46, 26, 8, 0.34)',
   },
   night: {
-    paper: '#1b1c22',
-    paperEdge: '#131419',
-    ink: '#e0dcd2',
-    mutedInk: '#948f87',
-    rule: '#323643',
-    accentInk: '#e0a96d',
-    gutterColor: 'rgba(0, 0, 0, 0.58)',
+    paper: '#1E1D1B',
+    paperEdge: '#141311',
+    ink: '#DFDBD0',
+    mutedInk: '#969086',
+    rule: '#34322E',
+    accentInk: '#E0A96D',
+    gutterColor: 'rgba(0, 0, 0, 0.65)',
   },
 };
 
@@ -100,42 +100,64 @@ function paintPaperGrain(
   ctx.fillStyle = palette.paper;
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle ambient vignette along outer page margin
-  const outerGrad = ctx.createLinearGradient(
-    side === 'left' ? 0 : width,
-    0,
-    side === 'left' ? 72 : width - 72,
-    0
-  );
-  outerGrad.addColorStop(0, palette.paperEdge);
-  outerGrad.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = outerGrad;
-  ctx.fillRect(0, 0, width, height);
-
-  // Subtle deterministic paper tooth
+  // Fine laid-paper horizontal wire lines + crisp organic cotton flecks (no soft outer vignette)
   ctx.save();
-  ctx.globalAlpha = 0.025;
   ctx.fillStyle = palette.ink;
+  ctx.globalAlpha = 0.012;
+  for (let y = 0; y < height; y += 6) {
+    ctx.fillRect(0, y, width, 1);
+  }
+
   let seed = side === 'left' ? 1337 : 7331;
-  for (let i = 0; i < 2200; i++) {
+  ctx.globalAlpha = 0.022;
+  for (let i = 0; i < 4200; i++) {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     const x = seed % width;
     seed = (seed * 1664525 + 1013904223) >>> 0;
     const y = seed % height;
-    ctx.fillRect(x, y, 2, 1);
+    ctx.fillRect(x, y, 1 + (seed & 1), 1);
+  }
+  ctx.fillStyle = palette.paperEdge;
+  ctx.globalAlpha = 0.16;
+  for (let i = 0; i < 1800; i++) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const x = seed % width;
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const y = seed % height;
+    ctx.fillRect(x, y, 1, 1);
   }
   ctx.restore();
 
-  // Inner spine gutter ambient occlusion
-  const gutterWidth = 104;
+  // Inner spine gutter ambient occlusion (only along binding crease, never on outer edges)
+  const gutterWidth = Math.round(width * 0.105);
   const gutterX0 = side === 'left' ? width : 0;
   const gutterX1 = side === 'left' ? width - gutterWidth : gutterWidth;
   const gutterGrad = ctx.createLinearGradient(gutterX0, 0, gutterX1, 0);
   gutterGrad.addColorStop(0, palette.gutterColor);
-  gutterGrad.addColorStop(0.42, 'rgba(0,0,0,0.05)');
+  gutterGrad.addColorStop(0.28, 'rgba(0,0,0,0.11)');
+  gutterGrad.addColorStop(0.65, 'rgba(0,0,0,0.025)');
   gutterGrad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = gutterGrad;
   ctx.fillRect(side === 'left' ? width - gutterWidth : 0, 0, gutterWidth, height);
+
+  // Razor-sharp cut paper edge hairline on top, bottom, and outer fore-edge
+  ctx.save();
+  ctx.strokeStyle = palette.paperEdge;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  if (side === 'left') {
+    ctx.moveTo(width, 1);
+    ctx.lineTo(1, 1);
+    ctx.lineTo(1, height - 1);
+    ctx.lineTo(width, height - 1);
+  } else {
+    ctx.moveTo(0, 1);
+    ctx.lineTo(width - 1, 1);
+    ctx.lineTo(width - 1, height - 1);
+    ctx.lineTo(0, height - 1);
+  }
+  ctx.stroke();
+  ctx.restore();
 }
 
 function drawOrnamentalRule(
@@ -646,18 +668,127 @@ export function createPageBlockEdgeTexture(
   theme: ReadingTheme,
   anisotropy = 8
 ): THREE.CanvasTexture {
-  const [canvas, ctx] = createCanvas(256, 256);
+  const size = 512;
+  const [canvas, ctx] = createCanvas(size, size);
   const palette = THEME_PALETTES[theme];
 
   ctx.fillStyle = palette.paperEdge;
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, size, size);
 
-  for (let y = 0; y < 256; y += 3) {
-    ctx.fillStyle = y % 6 === 0 ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)';
-    ctx.fillRect(0, y, 256, 1);
+  // Crisp high-contrast stacked paper sheet lines
+  let seed = 4242;
+  for (let y = 0; y < size; y += 3) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const shade = (seed % 100) / 100;
+    ctx.fillStyle = `rgba(0,0,0,${(0.14 + shade * 0.14).toFixed(3)})`;
+    ctx.fillRect(0, y, size, 1);
+    ctx.fillStyle = `rgba(255,252,244,${(0.22 + shade * 0.16).toFixed(3)})`;
+    ctx.fillRect(0, y + 1, size, 2);
   }
 
-  return configureTexture(canvas, anisotropy);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 1);
+  tex.anisotropy = Math.max(8, anisotropy);
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function createPaperSurfaceMaps(anisotropy = 8): {
+  bumpMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const [bumpCanvas, bumpCtx] = createCanvas(size, size);
+  const [roughCanvas, roughCtx] = createCanvas(size, size);
+
+  const bumpImg = bumpCtx.createImageData(size, size);
+  const roughImg = roughCtx.createImageData(size, size);
+  const bData = bumpImg.data;
+  const rData = roughImg.data;
+
+  let seed = 918273;
+  for (let y = 0; y < size; y++) {
+    const laidLine = y % 4 === 0 ? -8 : 3;
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x;
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const fine = (seed & 0xff) / 255;
+
+      const bumpVal = Math.max(0, Math.min(255, Math.round(124 + laidLine + (fine - 0.5) * 26)));
+      const roughVal = Math.round(238 + fine * 17);
+
+      const idx = i * 4;
+      bData[idx] = bumpVal;
+      bData[idx + 1] = bumpVal;
+      bData[idx + 2] = bumpVal;
+      bData[idx + 3] = 255;
+
+      rData[idx] = roughVal;
+      rData[idx + 1] = roughVal;
+      rData[idx + 2] = roughVal;
+      rData[idx + 3] = 255;
+    }
+  }
+
+  bumpCtx.putImageData(bumpImg, 0, 0);
+  roughCtx.putImageData(roughImg, 0, 0);
+
+  const configureTile = (canvas: HTMLCanvasElement) => {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(4, 6);
+    tex.anisotropy = Math.max(8, anisotropy);
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  return {
+    bumpMap: configureTile(bumpCanvas),
+    roughnessMap: configureTile(roughCanvas),
+  };
+}
+
+export function createLinenBumpMap(anisotropy = 8): THREE.CanvasTexture {
+  const size = 256;
+  const [canvas, ctx] = createCanvas(size, size);
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, size, size);
+
+  // Woven cross-hatch linen threads
+  for (let i = 0; i < size; i += 4) {
+    ctx.fillStyle = i % 8 === 0 ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.14)';
+    ctx.fillRect(0, i, size, 2);
+    ctx.fillStyle = i % 8 === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.12)';
+    ctx.fillRect(i, 0, 2, size);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 8);
+  tex.anisotropy = Math.max(4, anisotropy);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function createHeadbandTexture(accentColor: string, anisotropy = 8): THREE.CanvasTexture {
+  const [canvas, ctx] = createCanvas(128, 32);
+  for (let x = 0; x < 128; x += 8) {
+    ctx.fillStyle = (x / 8) % 2 === 0 ? accentColor : '#EAE2CE';
+    ctx.fillRect(x, 0, 8, 32);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.anisotropy = Math.max(4, anisotropy);
+  tex.needsUpdate = true;
+  return tex;
 }
 
 export class PageTexturePool {
@@ -900,6 +1031,13 @@ export class PageTexturePool {
     const tex = configureTexture(canvas, this.maxAnisotropy);
     this.pageTextures.set(key, tex);
     return tex;
+  }
+
+  prewarmSpread(pages: readonly BookPage[], spreadIndex: number, theme: ReadingTheme): void {
+    const leftIdx = spreadIndex * 2 - 1;
+    const rightIdx = spreadIndex * 2;
+    this.getPageTexture(pages, leftIdx, 'left', theme);
+    this.getPageTexture(pages, rightIdx, 'right', theme);
   }
 
   pruneOutsideSpreadWindow(activeSpread: number, activeTheme: ReadingTheme): void {

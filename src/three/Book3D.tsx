@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { ContactShadows, OrbitControls } from '@react-three/drei';
@@ -6,19 +6,24 @@ import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import type { BookEntry, BookPage, ReadingTheme } from '../types/book';
 import {
+  createHeadbandTexture,
+  createLinenBumpMap,
   createPageBlockEdgeTexture,
+  createPaperSurfaceMaps,
   PageTexturePool,
   THEME_PALETTES,
 } from './pageTexture';
 
 const PAGE_W = 2.08;
 const PAGE_H = 2.94;
-const COVER_W = 2.2;
-const COVER_H = 3.1;
+const COVER_OVERHANG = 0.06;
+const COVER_W = PAGE_W + COVER_OVERHANG;
+const COVER_H = PAGE_H + COVER_OVERHANG * 2;
 const BOARD_T = 0.055;
 const SPINE_W = 0.28;
 const STACK_MAX_T = 0.2;
-const FLIP_DURATION_SEC = 0.52;
+const FLIP_DURATION_SEC = 0.5;
+const TURN_ELEVATION = 0.012;
 
 interface Book3DProps {
   book: BookEntry;
@@ -28,6 +33,7 @@ interface Book3DProps {
   totalSpreads: number;
   theme: ReadingTheme;
   isClosedCover: boolean;
+  isFullView?: boolean;
   isViewLocked: boolean;
   interactionMode: 'orbit' | 'pan';
   resetCameraNonce: number;
@@ -50,6 +56,12 @@ function easeOutCubic(t: number): number {
 
 function easeInOutQuad(t: number): number {
   return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+}
+
+function restingArchY(distFromSpine: number): number {
+  const rise = 1 - Math.exp(-distFromSpine * 7.5);
+  const taper = 1 - Math.pow(distFromSpine, 1.35);
+  return rise * taper * 0.048;
 }
 
 function createOuterCoverOverlayGeometry(variant: 'front' | 'back'): THREE.BufferGeometry {
@@ -112,7 +124,7 @@ function createOuterCoverOverlayGeometry(variant: 'front' | 'back'): THREE.Buffe
 }
 
 function createCurvedRestingPageGeometry(side: 'left' | 'right'): THREE.BufferGeometry {
-  const segX = 28;
+  const segX = 32;
   const segZ = 2;
   const geo = new THREE.PlaneGeometry(PAGE_W, PAGE_H, segX, segZ);
   geo.rotateX(-Math.PI / 2);
@@ -123,14 +135,105 @@ function createCurvedRestingPageGeometry(side: 'left' | 'right'): THREE.BufferGe
     const u = (localX + PAGE_W / 2) / PAGE_W;
     const distFromSpine = side === 'right' ? u : 1 - u;
 
-    // Pages meet cleanly at x = 0 with a natural upward arch out of the binding crease
     const worldX = side === 'right' ? u * PAGE_W : (u - 1) * PAGE_W;
-    const gutterArch = Math.sin(Math.pow(distFromSpine, 0.72) * Math.PI) * 0.058;
-
     pos.setX(i, worldX);
-    pos.setY(i, 0.004 + gutterArch);
+    pos.setY(i, restingArchY(distFromSpine));
   }
 
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Fills the head and tail arch space under the curved top page so stacked sheet
+ * layers meet the curved resting page seamlessly without any gap.
+ */
+function createPageArchFillGeometry(side: 'left' | 'right'): THREE.BufferGeometry {
+  const segX = 32;
+  const halfZ = PAGE_H / 2;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (const zSign of [-1, 1]) {
+    const z = zSign * halfZ;
+    const baseVertex = positions.length / 3;
+    for (let i = 0; i <= segX; i++) {
+      const dist = i / segX;
+      const x = side === 'right' ? dist * PAGE_W : -dist * PAGE_W;
+      const yTop = restingArchY(dist);
+      positions.push(x, 0, z);
+      uvs.push(dist, 0);
+      positions.push(x, yTop, z);
+      uvs.push(dist, yTop * 4);
+    }
+
+    for (let i = 0; i < segX; i++) {
+      const a = baseVertex + i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      const flipWinding = (side === 'right' && zSign < 0) || (side === 'left' && zSign > 0);
+      if (flipWinding) {
+        indices.push(a, c, b, b, c, d);
+      } else {
+        indices.push(a, b, c, b, d, c);
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createSilkRibbonGeometry(): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.032, PAGE_H * 0.44),
+    new THREE.Vector3(0.015, 0.014, PAGE_H * 0.505),
+    new THREE.Vector3(0.055, -0.024, PAGE_H * 0.545),
+    new THREE.Vector3(0.115, -BOARD_T + 0.005, PAGE_H * 0.615),
+    new THREE.Vector3(0.185, -BOARD_T + 0.004, PAGE_H * 0.695),
+  ]);
+
+  const segments = 24;
+  const halfW = 0.028;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const p = curve.getPoint(t);
+    const tangent = curve.getTangent(t).normalize();
+    const side = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), tangent).normalize();
+    if (side.lengthSq() < 0.01) side.set(1, 0, 0);
+
+    const taper = i === segments ? 0.55 : 1;
+    const left = p.clone().addScaledVector(side, -halfW * taper);
+    const right = p.clone().addScaledVector(side, halfW * taper);
+
+    positions.push(left.x, left.y, left.z);
+    uvs.push(0, t);
+    positions.push(right.x, right.y, right.z);
+    uvs.push(1, t);
+
+    if (i < segments) {
+      const a = i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
 }
@@ -189,7 +292,7 @@ function deformFlippingPair(
   const theta = eased * Math.PI;
   const sinFlip = Math.sin(eased * Math.PI);
   const baseY = THREE.MathUtils.lerp(stackTopRightY, stackTopLeftY, eased);
-  const offset = 0.0015;
+  const sheetHalfThickness = 0.0015;
 
   for (let i = 0; i < frontPos.count; i++) {
     const u = baseU[i] ?? 0;
@@ -200,15 +303,17 @@ function deformFlippingPair(
     const angle = Math.max(0.015 * sinFlip, Math.min(Math.PI - 0.015 * sinFlip, theta - curlLag));
 
     const archLift = sinFlip * Math.sin(u * Math.PI) * 0.24;
+    // Preserve exact resting page curvature near t=0 and t=1 with +TURN_ELEVATION clearance so it never intersects stacks
+    const restingCurve = (1 - sinFlip) * restingArchY(u);
     const nx = -Math.sin(angle);
     const ny = Math.cos(angle);
 
     const px = r * Math.cos(angle) + nx * archLift;
-    const py = baseY + r * Math.sin(angle) + ny * archLift;
+    const py = baseY + r * Math.sin(angle) + ny * archLift + restingCurve + TURN_ELEVATION;
     const pz = z + sinFlip * 0.022 * Math.sin(u * Math.PI) * (z / (PAGE_H * 0.5));
 
-    frontPos.setXYZ(i, px + nx * offset, py + ny * offset, pz);
-    backPos.setXYZ(i, px - nx * offset, py - ny * offset, pz);
+    frontPos.setXYZ(i, px + nx * sheetHalfThickness, py + ny * sheetHalfThickness, pz);
+    backPos.setXYZ(i, px - nx * sheetHalfThickness, py - ny * sheetHalfThickness, pz);
   }
 
   frontPos.needsUpdate = true;
@@ -229,6 +334,7 @@ function BookScene({
   totalSpreads,
   theme,
   isClosedCover,
+  isFullView = false,
   isViewLocked,
   interactionMode,
   resetCameraNonce,
@@ -241,7 +347,14 @@ function BookScene({
   const rootGroupRef = useRef<THREE.Group>(null);
   const frontBoardGroupRef = useRef<THREE.Group>(null);
   const leftPageMeshRef = useRef<THREE.Mesh>(null);
-  const leftStackMeshRef = useRef<THREE.Mesh>(null);
+  const leftStackMeshRef = useRef<THREE.Group>(null);
+  const leftArchFillMeshRef = useRef<THREE.Mesh>(null);
+  const turningGroupRef = useRef<THREE.Group>(null);
+  const staticLeftMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const staticRightMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const flipFrontMatRef = useRef<THREE.MeshStandardMaterial>(null);
+  const flipBackMatRef = useRef<THREE.MeshStandardMaterial>(null);
+
   const pointerDownPos = useRef<{ x: number; y: number } | null>(null);
   const isViewLockedRef = useRef(isViewLocked);
   isViewLockedRef.current = isViewLocked;
@@ -270,20 +383,38 @@ function BookScene({
     };
   }, [texturePool]);
 
-  useEffect(() => {
-    texturePool.pruneOutsideSpreadWindow(currentSpread, theme);
-  }, [texturePool, currentSpread, theme]);
-
   const edgeTexture = useMemo(
     () => createPageBlockEdgeTexture(theme, maxAnisotropy),
     [theme, maxAnisotropy]
   );
+  const paperMaps = useMemo(() => createPaperSurfaceMaps(maxAnisotropy), [maxAnisotropy]);
+  const linenBumpMap = useMemo(() => createLinenBumpMap(maxAnisotropy), [maxAnisotropy]);
+  const headbandTexture = useMemo(
+    () => createHeadbandTexture(book.accentColor, maxAnisotropy),
+    [book.accentColor, maxAnisotropy]
+  );
+
   useEffect(() => {
     return () => edgeTexture.dispose();
   }, [edgeTexture]);
 
+  useEffect(() => {
+    return () => {
+      paperMaps.bumpMap.dispose();
+      paperMaps.roughnessMap.dispose();
+      linenBumpMap.dispose();
+    };
+  }, [paperMaps, linenBumpMap]);
+
+  useEffect(() => {
+    return () => headbandTexture.dispose();
+  }, [headbandTexture]);
+
   const leftRestingGeo = useMemo(() => createCurvedRestingPageGeometry('left'), []);
   const rightRestingGeo = useMemo(() => createCurvedRestingPageGeometry('right'), []);
+  const leftArchFillGeo = useMemo(() => createPageArchFillGeometry('left'), []);
+  const rightArchFillGeo = useMemo(() => createPageArchFillGeometry('right'), []);
+  const ribbonGeo = useMemo(() => createSilkRibbonGeometry(), []);
   const frontCoverOverlayGeo = useMemo(() => createOuterCoverOverlayGeometry('front'), []);
   const backCoverOverlayGeo = useMemo(() => createOuterCoverOverlayGeometry('back'), []);
   const flipGeoPair = useMemo(() => createFlippingGeometryPair(), []);
@@ -292,6 +423,9 @@ function BookScene({
     return () => {
       leftRestingGeo.dispose();
       rightRestingGeo.dispose();
+      leftArchFillGeo.dispose();
+      rightArchFillGeo.dispose();
+      ribbonGeo.dispose();
       frontCoverOverlayGeo.dispose();
       backCoverOverlayGeo.dispose();
       flipGeoPair.frontGeo.dispose();
@@ -300,6 +434,9 @@ function BookScene({
   }, [
     leftRestingGeo,
     rightRestingGeo,
+    leftArchFillGeo,
+    rightArchFillGeo,
+    ribbonGeo,
     frontCoverOverlayGeo,
     backCoverOverlayGeo,
     flipGeoPair,
@@ -310,28 +447,79 @@ function BookScene({
     const fovDeg = (camera as THREE.PerspectiveCamera).fov || 34;
     const vTan = Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5));
     const hTan = vTan * Math.max(0.35, aspect);
-    const halfBookW = isClosedCover ? 1.25 : 2.38;
-    const halfBookH = 1.75;
+    const halfBookW = isClosedCover ? 1.22 : 2.34;
+    const halfBookH = 1.72;
     const baseDist = Math.hypot(5.15, 3.85);
+    if (isFullView && !isClosedCover) {
+      const fullW = (halfBookW * 1.03) / hTan;
+      const fullH = (halfBookH * 1.04) / vTan;
+      return Math.max(baseDist * 0.78, fullW, fullH);
+    }
     const neededW = (halfBookW * 1.12) / hTan;
     const neededH = (halfBookH * 1.16) / vTan;
     return Math.max(baseDist, neededW, neededH);
-  }, [camera, size.width, size.height, isClosedCover]);
+  }, [camera, size.width, size.height, isClosedCover, isFullView]);
 
-  // Balanced camera framing ensuring full open book + margins sit inside viewport
+  const desiredCamPosRef = useRef(new THREE.Vector3(0, 5.15, 3.85));
+  const desiredTargetRef = useRef(new THREE.Vector3(0, 0.05, 0));
+  const isCameraLerpingRef = useRef(false);
+  const prevImmediateCamKeyRef = useRef('');
+
+  // Balanced camera framing (smooth lerp when Full View toggles; immediate on resize/reset)
   useEffect(() => {
     if (isViewLockedRef.current) return;
     const cam = camera as THREE.PerspectiveCamera;
     const baseDist = Math.hypot(5.15, 3.85);
     const distanceScale = targetCameraDist / baseDist;
     const targetX = isClosedCover ? 1.02 : 0;
-    cam.position.set(targetX, 5.15 * distanceScale, 3.85 * distanceScale);
-    cam.updateProjectionMatrix();
-    if (controlsRef.current) {
-      controlsRef.current.target.set(targetX, 0.05, 0);
-      controlsRef.current.update();
+    const nextPos = new THREE.Vector3(
+      targetX,
+      5.15 * distanceScale,
+      3.85 * distanceScale
+    );
+    const nextTarget = new THREE.Vector3(targetX, 0.05, 0);
+
+    const resizeOrResetKey = `${size.width}x${size.height}:${resetCameraNonce}:${book.id}`;
+    const shouldSnap = prevImmediateCamKeyRef.current !== resizeOrResetKey;
+    prevImmediateCamKeyRef.current = resizeOrResetKey;
+
+    desiredCamPosRef.current.copy(nextPos);
+    desiredTargetRef.current.copy(nextTarget);
+
+    if (shouldSnap) {
+      isCameraLerpingRef.current = false;
+      cam.position.copy(nextPos);
+      cam.updateProjectionMatrix();
+      if (controlsRef.current) {
+        controlsRef.current.target.copy(nextTarget);
+        controlsRef.current.update();
+      }
+    } else {
+      isCameraLerpingRef.current = true;
     }
-  }, [camera, targetCameraDist, resetCameraNonce, isClosedCover, controlsRef]);
+  }, [
+    camera,
+    targetCameraDist,
+    size.width,
+    size.height,
+    resetCameraNonce,
+    isClosedCover,
+    book.id,
+    controlsRef,
+  ]);
+
+  // Cancel camera lerp immediately if user grabs OrbitControls
+  useEffect(() => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    const handleStart = () => {
+      isCameraLerpingRef.current = false;
+    };
+    controls.addEventListener('start', handleStart);
+    return () => {
+      controls.removeEventListener('start', handleStart);
+    };
+  }, [controlsRef]);
 
   // Keep camera target clamped inside book bounds so panning up/down never loses the pages
   const clampCameraTarget = useMemo(
@@ -401,6 +589,7 @@ function BookScene({
       if (!controls) return;
 
       event.preventDefault();
+      isCameraLerpingRef.current = false;
       const direction = event.key === 'ArrowUp' ? 1 : -1;
       const dist = camera.position.distanceTo(controls.target);
       const step = Math.max(0.16, dist * 0.085);
@@ -424,7 +613,11 @@ function BookScene({
     coverAngleRef.current = Math.PI;
   }, [book.id]);
 
-  const committedSpreadRef = useRef(currentSpread);
+  // Strict 3-layer flip state + rapid-click queue
+  const settledSpreadRef = useRef(currentSpread);
+  const desiredSpreadRef = useRef(currentSpread);
+  desiredSpreadRef.current = currentSpread;
+
   const flipRef = useRef<FlipState>({
     active: false,
     direction: 'forward',
@@ -435,52 +628,139 @@ function BookScene({
 
   const [renderFlipState, setRenderFlipState] = useState<{
     active: boolean;
+    settledSpread: number;
     fromSpread: number;
     toSpread: number;
     direction: 'forward' | 'backward';
   }>({
     active: false,
+    settledSpread: currentSpread,
     fromSpread: currentSpread,
     toSpread: currentSpread,
     direction: 'forward',
   });
 
-  useEffect(() => {
-    const prev = committedSpreadRef.current;
-    if (currentSpread === prev) return;
+  const getStackHeights = (spread: number) => {
+    const ratio = totalSpreads > 1 ? spread / (totalSpreads - 1) : 0;
+    const leftH =
+      spread === 0 ? 0.004 : Math.max(0.022, STACK_MAX_T * (0.12 + 0.88 * ratio));
+    const rightH = Math.max(0.022, STACK_MAX_T * (0.12 + 0.88 * (1 - ratio)));
+    return { leftH, rightH };
+  };
 
-    const delta = Math.abs(currentSpread - prev);
+  // Pre-warm neighboring spreads so CanvasTextures are already cached before any flip begins
+  useEffect(() => {
+    texturePool.prewarmSpread(pages, currentSpread, theme);
+    if (currentSpread + 1 < totalSpreads) {
+      texturePool.prewarmSpread(pages, currentSpread + 1, theme);
+    }
+    if (currentSpread - 1 >= 0) {
+      texturePool.prewarmSpread(pages, currentSpread - 1, theme);
+    }
+    texturePool.pruneOutsideSpreadWindow(currentSpread, theme);
+  }, [texturePool, pages, currentSpread, totalSpreads, theme]);
+
+  useLayoutEffect(() => {
+    if (flipRef.current.active) {
+      // An animation is already running; let it complete cleanly before advancing to desiredSpreadRef
+      return;
+    }
+
+    const from = settledSpreadRef.current;
+    if (currentSpread === from) return;
+
+    const delta = Math.abs(currentSpread - from);
     if (delta === 1 && !isClosedCover) {
-      const direction = currentSpread > prev ? 'forward' : 'backward';
+      const direction = currentSpread > from ? 'forward' : 'backward';
+      const initialProgress = direction === 'forward' ? 0 : 1;
+      const { leftH: fromLeftH, rightH: fromRightH } = getStackHeights(from);
+      const { leftH: toLeftH, rightH: toRightH } = getStackHeights(currentSpread);
+      const startRightH = direction === 'forward' ? fromRightH : toRightH;
+      const endLeftH = direction === 'forward' ? toLeftH : fromLeftH;
+
+      // Pre-warm both faces before first visible frame
+      if (direction === 'forward') {
+        texturePool.getPageTexture(pages, from * 2, 'right', theme);
+        texturePool.getPageTexture(pages, currentSpread * 2 - 1, 'left', theme);
+        texturePool.getPageTexture(pages, currentSpread * 2, 'right', theme);
+      } else {
+        texturePool.getPageTexture(pages, currentSpread * 2 - 1, 'left', theme);
+        texturePool.getPageTexture(pages, currentSpread * 2, 'right', theme);
+        texturePool.getPageTexture(pages, from * 2 - 1, 'left', theme);
+      }
+
+      deformFlippingPair(
+        flipGeoPair.frontGeo,
+        flipGeoPair.backGeo,
+        flipGeoPair.baseU,
+        flipGeoPair.baseZ,
+        initialProgress,
+        startRightH,
+        endLeftH
+      );
+
       flipRef.current = {
         active: true,
         direction,
-        progress: direction === 'forward' ? 0.02 : 0.98,
-        fromSpread: prev,
+        progress: initialProgress,
+        fromSpread: from,
         toSpread: currentSpread,
       };
       setRenderFlipState({
         active: true,
-        fromSpread: prev,
+        settledSpread: from,
+        fromSpread: from,
         toSpread: currentSpread,
         direction,
       });
     } else {
       flipRef.current.active = false;
+      settledSpreadRef.current = currentSpread;
       setRenderFlipState({
         active: false,
+        settledSpread: currentSpread,
         fromSpread: currentSpread,
         toSpread: currentSpread,
         direction: 'forward',
       });
     }
-    committedSpreadRef.current = currentSpread;
-  }, [currentSpread, isClosedCover]);
+  }, [currentSpread, isClosedCover, pages, theme, texturePool, flipGeoPair, totalSpreads]);
 
-  const readRatio = totalSpreads > 1 ? currentSpread / (totalSpreads - 1) : 0;
-  const leftStackH =
-    currentSpread === 0 ? 0.004 : Math.max(0.022, STACK_MAX_T * (0.12 + 0.88 * readRatio));
-  const rightStackH = Math.max(0.022, STACK_MAX_T * (0.12 + 0.88 * (1 - readRatio)));
+  // Compute exact 3-layer spread indices
+  const activeSpread = renderFlipState.settledSpread;
+  let staticLeftIdx = activeSpread * 2 - 1;
+  let staticRightIdx = activeSpread * 2;
+  let flipFrontIdx = activeSpread * 2;
+  let flipBackIdx = activeSpread * 2 - 1;
+
+  if (renderFlipState.active) {
+    if (renderFlipState.direction === 'forward') {
+      // Forward (Right -> Left): Static Left holds currentLeft, Static Right shows nextRight, Turning Sheet holds [currentRight, nextLeft]
+      staticLeftIdx = renderFlipState.fromSpread * 2 - 1;
+      staticRightIdx = renderFlipState.toSpread * 2;
+      flipFrontIdx = renderFlipState.fromSpread * 2;
+      flipBackIdx = renderFlipState.toSpread * 2 - 1;
+    } else {
+      // Backward (Left -> Right): Static Left shows prevLeft, Static Right holds currentRight, Turning Sheet holds [prevRight, currentLeft]
+      staticLeftIdx = renderFlipState.toSpread * 2 - 1;
+      staticRightIdx = renderFlipState.fromSpread * 2;
+      flipFrontIdx = renderFlipState.toSpread * 2;
+      flipBackIdx = renderFlipState.fromSpread * 2 - 1;
+    }
+  }
+
+  const staticLeftTex = texturePool.getPageTexture(pages, staticLeftIdx, 'left', theme);
+  const staticRightTex = texturePool.getPageTexture(pages, staticRightIdx, 'right', theme);
+  const flipFrontTex = renderFlipState.active
+    ? texturePool.getPageTexture(pages, flipFrontIdx, 'right', theme)
+    : staticRightTex;
+  const flipBackTex = renderFlipState.active
+    ? texturePool.getPageTexture(pages, flipBackIdx, 'left', theme)
+    : staticLeftTex;
+
+  const { leftH: leftStackH, rightH: rightStackH } = getStackHeights(
+    renderFlipState.active ? renderFlipState.toSpread : activeSpread
+  );
 
   useFrame((_, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
@@ -494,6 +774,24 @@ function BookScene({
       rootGroupRef.current.scale.setScalar(scale);
       rootGroupRef.current.position.y = THREE.MathUtils.lerp(-0.35, 0.06, e);
       rootGroupRef.current.rotation.z = THREE.MathUtils.lerp(-0.14, 0, e);
+    }
+
+    if (isCameraLerpingRef.current && !isViewLockedRef.current) {
+      const cam = camera as THREE.PerspectiveCamera;
+      const lerpAlpha = 1 - Math.exp(-delta * 6.5);
+      cam.position.lerp(desiredCamPosRef.current, lerpAlpha);
+      if (controlsRef.current) {
+        controlsRef.current.target.lerp(desiredTargetRef.current, lerpAlpha);
+        controlsRef.current.update();
+      }
+      if (cam.position.distanceTo(desiredCamPosRef.current) < 0.01) {
+        cam.position.copy(desiredCamPosRef.current);
+        if (controlsRef.current) {
+          controlsRef.current.target.copy(desiredTargetRef.current);
+          controlsRef.current.update();
+        }
+        isCameraLerpingRef.current = false;
+      }
     }
 
     const targetCoverAngle = isClosedCover || entranceRef.current < 0.3 ? Math.PI : 0;
@@ -512,13 +810,21 @@ function BookScene({
     if (leftPageMeshRef.current) {
       leftPageMeshRef.current.visible = leftVisible;
     }
+    if (leftArchFillMeshRef.current) {
+      leftArchFillMeshRef.current.visible = leftVisible;
+    }
     if (leftStackMeshRef.current) {
-      leftStackMeshRef.current.visible = leftVisible && currentSpread > 0;
+      leftStackMeshRef.current.visible =
+        leftVisible &&
+        (renderFlipState.active ? renderFlipState.fromSpread > 0 : activeSpread > 0);
     }
 
     const flip = flipRef.current;
     if (flip.active) {
-      const step = delta / FLIP_DURATION_SEC;
+      const hasQueuedStep = desiredSpreadRef.current !== flip.toSpread;
+      const speedMultiplier = hasQueuedStep ? 1.85 : 1.0;
+      const step = (delta / FLIP_DURATION_SEC) * speedMultiplier;
+
       if (flip.direction === 'forward') {
         flip.progress = Math.min(1, flip.progress + step);
         deformFlippingPair(
@@ -527,12 +833,90 @@ function BookScene({
           flipGeoPair.baseU,
           flipGeoPair.baseZ,
           flip.progress,
-          rightStackH + 0.012,
-          leftStackH + 0.012
+          rightStackH,
+          leftStackH
         );
+
         if (flip.progress >= 1) {
+          const completedTo = flip.toSpread;
           flip.active = false;
-          setRenderFlipState((s) => ({ ...s, active: false }));
+          settledSpreadRef.current = completedTo;
+
+          // Immediately update Static Left in the exact same WebGL frame
+          if (staticLeftMatRef.current) {
+            staticLeftMatRef.current.map = texturePool.getPageTexture(
+              pages,
+              completedTo * 2 - 1,
+              'left',
+              theme
+            );
+            staticLeftMatRef.current.needsUpdate = true;
+          }
+
+          const desired = desiredSpreadRef.current;
+          if (desired !== completedTo && Math.abs(desired - completedTo) === 1 && !isClosedCover) {
+            const nextDir = desired > completedTo ? 'forward' : 'backward';
+            const nextInitProgress = nextDir === 'forward' ? 0 : 1;
+            const nextStacks = getStackHeights(desired);
+            const curStacks = getStackHeights(completedTo);
+            const qStaticLeftIdx = nextDir === 'forward' ? completedTo * 2 - 1 : desired * 2 - 1;
+            const qStaticRightIdx = nextDir === 'forward' ? desired * 2 : completedTo * 2;
+            const qFlipFrontIdx = nextDir === 'forward' ? completedTo * 2 : desired * 2;
+            const qFlipBackIdx = nextDir === 'forward' ? desired * 2 - 1 : completedTo * 2 - 1;
+            if (staticLeftMatRef.current) {
+              staticLeftMatRef.current.map = texturePool.getPageTexture(pages, qStaticLeftIdx, 'left', theme);
+              staticLeftMatRef.current.needsUpdate = true;
+            }
+            if (staticRightMatRef.current) {
+              staticRightMatRef.current.map = texturePool.getPageTexture(pages, qStaticRightIdx, 'right', theme);
+              staticRightMatRef.current.needsUpdate = true;
+            }
+            if (flipFrontMatRef.current) {
+              flipFrontMatRef.current.map = texturePool.getPageTexture(pages, qFlipFrontIdx, 'right', theme);
+              flipFrontMatRef.current.needsUpdate = true;
+            }
+            if (flipBackMatRef.current) {
+              flipBackMatRef.current.map = texturePool.getPageTexture(pages, qFlipBackIdx, 'left', theme);
+              flipBackMatRef.current.needsUpdate = true;
+            }
+            deformFlippingPair(
+              flipGeoPair.frontGeo,
+              flipGeoPair.backGeo,
+              flipGeoPair.baseU,
+              flipGeoPair.baseZ,
+              nextInitProgress,
+              nextDir === 'forward' ? curStacks.rightH : nextStacks.rightH,
+              nextDir === 'forward' ? nextStacks.leftH : curStacks.leftH
+            );
+            flipRef.current = {
+              active: true,
+              direction: nextDir,
+              progress: nextInitProgress,
+              fromSpread: completedTo,
+              toSpread: desired,
+            };
+            setRenderFlipState({
+              active: true,
+              settledSpread: completedTo,
+              fromSpread: completedTo,
+              toSpread: desired,
+              direction: nextDir,
+            });
+          } else {
+            if (turningGroupRef.current) {
+              turningGroupRef.current.visible = false;
+            }
+            if (desired !== completedTo) {
+              settledSpreadRef.current = desired;
+            }
+            setRenderFlipState({
+              active: false,
+              settledSpread: settledSpreadRef.current,
+              fromSpread: settledSpreadRef.current,
+              toSpread: settledSpreadRef.current,
+              direction: 'forward',
+            });
+          }
         }
       } else {
         flip.progress = Math.max(0, flip.progress - step);
@@ -542,45 +926,94 @@ function BookScene({
           flipGeoPair.baseU,
           flipGeoPair.baseZ,
           flip.progress,
-          rightStackH + 0.012,
-          leftStackH + 0.012
+          rightStackH,
+          leftStackH
         );
+
         if (flip.progress <= 0) {
+          const completedTo = flip.toSpread;
           flip.active = false;
-          setRenderFlipState((s) => ({ ...s, active: false }));
+          settledSpreadRef.current = completedTo;
+
+          // Immediately update Static Right in the exact same WebGL frame
+          if (staticRightMatRef.current) {
+            staticRightMatRef.current.map = texturePool.getPageTexture(
+              pages,
+              completedTo * 2,
+              'right',
+              theme
+            );
+            staticRightMatRef.current.needsUpdate = true;
+          }
+
+          const desired = desiredSpreadRef.current;
+          if (desired !== completedTo && Math.abs(desired - completedTo) === 1 && !isClosedCover) {
+            const nextDir = desired > completedTo ? 'forward' : 'backward';
+            const nextInitProgress = nextDir === 'forward' ? 0 : 1;
+            const nextStacks = getStackHeights(desired);
+            const curStacks = getStackHeights(completedTo);
+            const qStaticLeftIdx = nextDir === 'forward' ? completedTo * 2 - 1 : desired * 2 - 1;
+            const qStaticRightIdx = nextDir === 'forward' ? desired * 2 : completedTo * 2;
+            const qFlipFrontIdx = nextDir === 'forward' ? completedTo * 2 : desired * 2;
+            const qFlipBackIdx = nextDir === 'forward' ? desired * 2 - 1 : completedTo * 2 - 1;
+            if (staticLeftMatRef.current) {
+              staticLeftMatRef.current.map = texturePool.getPageTexture(pages, qStaticLeftIdx, 'left', theme);
+              staticLeftMatRef.current.needsUpdate = true;
+            }
+            if (staticRightMatRef.current) {
+              staticRightMatRef.current.map = texturePool.getPageTexture(pages, qStaticRightIdx, 'right', theme);
+              staticRightMatRef.current.needsUpdate = true;
+            }
+            if (flipFrontMatRef.current) {
+              flipFrontMatRef.current.map = texturePool.getPageTexture(pages, qFlipFrontIdx, 'right', theme);
+              flipFrontMatRef.current.needsUpdate = true;
+            }
+            if (flipBackMatRef.current) {
+              flipBackMatRef.current.map = texturePool.getPageTexture(pages, qFlipBackIdx, 'left', theme);
+              flipBackMatRef.current.needsUpdate = true;
+            }
+            deformFlippingPair(
+              flipGeoPair.frontGeo,
+              flipGeoPair.backGeo,
+              flipGeoPair.baseU,
+              flipGeoPair.baseZ,
+              nextInitProgress,
+              nextDir === 'forward' ? curStacks.rightH : nextStacks.rightH,
+              nextDir === 'forward' ? nextStacks.leftH : curStacks.leftH
+            );
+            flipRef.current = {
+              active: true,
+              direction: nextDir,
+              progress: nextInitProgress,
+              fromSpread: completedTo,
+              toSpread: desired,
+            };
+            setRenderFlipState({
+              active: true,
+              settledSpread: completedTo,
+              fromSpread: completedTo,
+              toSpread: desired,
+              direction: nextDir,
+            });
+          } else {
+            if (turningGroupRef.current) {
+              turningGroupRef.current.visible = false;
+            }
+            if (desired !== completedTo) {
+              settledSpreadRef.current = desired;
+            }
+            setRenderFlipState({
+              active: false,
+              settledSpread: settledSpreadRef.current,
+              fromSpread: settledSpreadRef.current,
+              toSpread: settledSpreadRef.current,
+              direction: 'forward',
+            });
+          }
         }
       }
     }
   });
-
-  const activeSpread = currentSpread;
-  let staticLeftIdx = activeSpread * 2 - 1;
-  let staticRightIdx = activeSpread * 2;
-  let flipFrontIdx = 0;
-  let flipBackIdx = 0;
-
-  if (renderFlipState.active) {
-    if (renderFlipState.direction === 'forward') {
-      staticLeftIdx = renderFlipState.fromSpread * 2 - 1;
-      staticRightIdx = renderFlipState.toSpread * 2;
-      flipFrontIdx = renderFlipState.fromSpread * 2;
-      flipBackIdx = renderFlipState.toSpread * 2 - 1;
-    } else {
-      staticLeftIdx = renderFlipState.toSpread * 2 - 1;
-      staticRightIdx = renderFlipState.fromSpread * 2;
-      flipFrontIdx = renderFlipState.toSpread * 2;
-      flipBackIdx = renderFlipState.fromSpread * 2 - 1;
-    }
-  }
-
-  const staticLeftTex = texturePool.getPageTexture(pages, staticLeftIdx, 'left', theme);
-  const staticRightTex = texturePool.getPageTexture(pages, staticRightIdx, 'right', theme);
-  const flipFrontTex = renderFlipState.active
-    ? texturePool.getPageTexture(pages, flipFrontIdx, 'right', theme)
-    : staticRightTex;
-  const flipBackTex = renderFlipState.active
-    ? texturePool.getPageTexture(pages, flipBackIdx, 'left', theme)
-    : staticLeftTex;
 
   const frontOuterCoverTex = texturePool.getOuterCoverTexture('front');
   const backOuterCoverTex = texturePool.getOuterCoverTexture('back');
@@ -631,29 +1064,38 @@ function BookScene({
   const frontBoardMaterials = useMemo(() => {
     const edgeMat = new THREE.MeshStandardMaterial({
       color: boardEdgeColor,
-      roughness: 0.72,
-      metalness: 0.08,
+      bumpMap: linenBumpMap,
+      bumpScale: 0.01,
+      roughness: 0.85,
+      metalness: 0.04,
     });
     const innerEndpaperMat = new THREE.MeshStandardMaterial({
       map: endpaperTex,
-      roughness: 0.9,
-      metalness: 0.01,
+      bumpMap: paperMaps.bumpMap,
+      bumpScale: 0.003,
+      roughness: 0.92,
+      metalness: 0.0,
     });
     return [edgeMat, edgeMat, innerEndpaperMat, edgeMat, edgeMat, edgeMat];
-  }, [boardEdgeColor, endpaperTex]);
+  }, [boardEdgeColor, endpaperTex, linenBumpMap, paperMaps.bumpMap]);
 
   const backBoardMaterials = useMemo(() => {
     const edgeMat = new THREE.MeshStandardMaterial({
       color: boardEdgeColor,
-      roughness: 0.72,
-      metalness: 0.08,
+      bumpMap: linenBumpMap,
+      bumpScale: 0.01,
+      roughness: 0.85,
+      metalness: 0.04,
     });
     const innerMat = new THREE.MeshStandardMaterial({
       color: palette.paperEdge,
-      roughness: 0.9,
+      bumpMap: paperMaps.bumpMap,
+      bumpScale: 0.003,
+      roughness: 0.92,
+      metalness: 0.0,
     });
     return [edgeMat, edgeMat, innerMat, edgeMat, edgeMat, edgeMat];
-  }, [boardEdgeColor, palette.paperEdge]);
+  }, [boardEdgeColor, palette.paperEdge, linenBumpMap, paperMaps.bumpMap]);
 
   useEffect(() => {
     return () => {
@@ -664,32 +1106,50 @@ function BookScene({
 
   const lightConfig =
     theme === 'night'
-      ? { ambient: 0.32, keyColor: '#d8dee8', keyInt: 0.8, fillColor: '#d9774a', fillInt: 0.45 }
+      ? {
+          sky: '#9ba3b4',
+          ground: '#1a1612',
+          hemiInt: 0.45,
+          keyColor: '#ffe7c4',
+          keyInt: 1.05,
+        }
       : theme === 'sepia'
-        ? { ambient: 0.72, keyColor: '#fff1d0', keyInt: 1.38, fillColor: '#fde68a', fillInt: 0.5 }
-        : { ambient: 0.8, keyColor: '#fffdf9', keyInt: 1.45, fillColor: '#fef3c7', fillInt: 0.52 };
+        ? {
+            sky: '#fff4de',
+            ground: '#a68c69',
+            hemiInt: 0.85,
+            keyColor: '#fff2d8',
+            keyInt: 1.35,
+          }
+        : {
+            sky: '#fffdf8',
+            ground: '#bfb4a2',
+            hemiInt: 0.9,
+            keyColor: '#fffaf0',
+            keyInt: 1.4,
+          };
 
   const gutterBridgeH = Math.max(0.004, Math.min(leftStackH, rightStackH));
 
   return (
     <>
-      <ambientLight intensity={lightConfig.ambient} />
+      <hemisphereLight args={[lightConfig.sky, lightConfig.ground, lightConfig.hemiInt]} />
       <directionalLight
-        position={[3.4, 6.8, 3.2]}
+        position={[4, 7, 5]}
         intensity={lightConfig.keyInt}
         color={lightConfig.keyColor}
         castShadow
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
+        shadow-mapSize-width={2048}
+        shadow-mapSize-height={2048}
         shadow-bias={-0.0004}
       />
-      <pointLight position={[-3.2, 3.6, -2.4]} intensity={lightConfig.fillInt} color={lightConfig.fillColor} />
+      <pointLight position={[-3.2, 3.6, -2.4]} intensity={0.35} color={lightConfig.sky} />
       {theme === 'night' && (
         <spotLight
-          position={[0, 5.4, 2.0]}
+          position={[0, 5.4, 2.2]}
           angle={0.6}
           penumbra={0.78}
-          intensity={2.4}
+          intensity={2.1}
           color="#FFE6B8"
           castShadow
         />
@@ -714,19 +1174,30 @@ function BookScene({
             onPointerDown={handlePointerDown}
             onClick={handleClosedCoverClick}
           >
-            <meshStandardMaterial map={frontOuterCoverTex} roughness={0.6} metalness={0.12} />
+            <meshStandardMaterial
+              map={frontOuterCoverTex}
+              bumpMap={linenBumpMap}
+              bumpScale={0.01}
+              roughness={0.85}
+              metalness={0.04}
+            />
           </mesh>
 
-          {!isClosedCover && currentSpread > 0 && (
-            <mesh
-              ref={leftStackMeshRef}
-              position={[-(PAGE_W / 2), leftStackH / 2, 0]}
-              castShadow
-              receiveShadow
-            >
-              <boxGeometry args={[PAGE_W, leftStackH, PAGE_H]} />
-              <meshStandardMaterial map={edgeTexture} roughness={0.92} />
-            </mesh>
+          {!isClosedCover && (
+            <group ref={leftStackMeshRef} visible>
+              <mesh position={[-(PAGE_W / 2), leftStackH / 2, 0]} castShadow receiveShadow>
+                <boxGeometry args={[PAGE_W, leftStackH, PAGE_H]} />
+                <meshStandardMaterial map={edgeTexture} roughness={0.96} metalness={0.0} />
+              </mesh>
+              <mesh position={[-(PAGE_W / 2) - 0.004, Math.max(0.004, leftStackH - 0.002), 0]}>
+                <boxGeometry args={[PAGE_W + 0.008, 0.003, PAGE_H + 0.004]} />
+                <meshStandardMaterial color={palette.paper} roughness={0.97} metalness={0.0} />
+              </mesh>
+              <mesh position={[-(PAGE_W / 2) - 0.008, Math.max(0.002, leftStackH - 0.007), 0]}>
+                <boxGeometry args={[PAGE_W + 0.016, 0.003, PAGE_H + 0.008]} />
+                <meshStandardMaterial color={palette.paperEdge} roughness={0.97} metalness={0.0} />
+              </mesh>
+            </group>
           )}
         </group>
 
@@ -741,7 +1212,13 @@ function BookScene({
         </mesh>
 
         <mesh geometry={backCoverOverlayGeo}>
-          <meshStandardMaterial map={backOuterCoverTex} roughness={0.6} metalness={0.12} />
+          <meshStandardMaterial
+            map={backOuterCoverTex}
+            bumpMap={linenBumpMap}
+            bumpScale={0.01}
+            roughness={0.85}
+            metalness={0.04}
+          />
         </mesh>
 
         {/* Spine sits strictly BELOW boards when open so it never clips through pages */}
@@ -753,12 +1230,24 @@ function BookScene({
             receiveShadow
           >
             <boxGeometry args={[rightStackH + BOARD_T * 2 + 0.02, BOARD_T * 1.15, COVER_H]} />
-            <meshStandardMaterial map={spineTex} roughness={0.58} metalness={0.16} />
+            <meshStandardMaterial
+              map={spineTex}
+              bumpMap={linenBumpMap}
+              bumpScale={0.01}
+              roughness={0.82}
+              metalness={0.05}
+            />
           </mesh>
         ) : (
           <mesh position={[0, -BOARD_T * 0.94, 0]} castShadow receiveShadow>
             <boxGeometry args={[SPINE_W, BOARD_T * 0.45, COVER_H]} />
-            <meshStandardMaterial color={book.accentColor} roughness={0.72} metalness={0.08} />
+            <meshStandardMaterial
+              color={book.accentColor}
+              bumpMap={linenBumpMap}
+              bumpScale={0.01}
+              roughness={0.85}
+              metalness={0.04}
+            />
           </mesh>
         )}
 
@@ -766,17 +1255,79 @@ function BookScene({
         {!isClosedCover && (
           <mesh position={[0, gutterBridgeH / 2 - 0.002, 0]} receiveShadow>
             <boxGeometry args={[0.06, gutterBridgeH, PAGE_H - 0.01]} />
-            <meshStandardMaterial color={palette.paperEdge} roughness={0.95} />
+            <meshStandardMaterial color={palette.paperEdge} roughness={0.95} metalness={0.0} />
           </mesh>
         )}
 
-        {/* Right stacked paper block */}
+        {/* Woven Headband & Tailband at top and bottom of the spine crease */}
+        {!isClosedCover && (
+          <>
+            <mesh position={[0, 0.012, -PAGE_H / 2 + 0.008]} castShadow>
+              <boxGeometry args={[0.14, 0.028, 0.026]} />
+              <meshStandardMaterial map={headbandTexture} roughness={0.88} metalness={0.02} />
+            </mesh>
+            <mesh position={[0, 0.012, PAGE_H / 2 - 0.008]} castShadow>
+              <boxGeometry args={[0.14, 0.028, 0.026]} />
+              <meshStandardMaterial map={headbandTexture} roughness={0.88} metalness={0.02} />
+            </mesh>
+            {/* Subtle silk ribbon bookmark emerging from bottom center of the spine */}
+            <mesh geometry={ribbonGeo} castShadow receiveShadow>
+              <meshStandardMaterial
+                color="#9C3E1D"
+                roughness={0.38}
+                metalness={0.1}
+                side={THREE.DoubleSide}
+              />
+            </mesh>
+          </>
+        )}
+
+        {/* Right stacked paper block + crisp stepped sheet ledges + arch filler */}
         <mesh position={[PAGE_W / 2, rightStackH / 2, 0]} castShadow receiveShadow>
           <boxGeometry args={[PAGE_W, rightStackH, PAGE_H]} />
-          <meshStandardMaterial map={edgeTexture} roughness={0.92} />
+          <meshStandardMaterial map={edgeTexture} roughness={0.96} metalness={0.0} />
         </mesh>
+        {!isClosedCover && (
+          <>
+            <mesh position={[PAGE_W / 2 + 0.004, Math.max(0.004, rightStackH - 0.002), 0]}>
+              <boxGeometry args={[PAGE_W + 0.008, 0.003, PAGE_H + 0.004]} />
+              <meshStandardMaterial color={palette.paper} roughness={0.97} metalness={0.0} />
+            </mesh>
+            <mesh position={[PAGE_W / 2 + 0.008, Math.max(0.002, rightStackH - 0.007), 0]}>
+              <boxGeometry args={[PAGE_W + 0.016, 0.003, PAGE_H + 0.008]} />
+              <meshStandardMaterial color={palette.paperEdge} roughness={0.97} metalness={0.0} />
+            </mesh>
+          </>
+        )}
+        {!isClosedCover && (
+          <mesh geometry={rightArchFillGeo} position={[0, rightStackH, 0]} receiveShadow>
+            <meshStandardMaterial
+              map={edgeTexture}
+              roughness={0.96}
+              metalness={0.0}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+        )}
 
-        {/* Resting Left Open Page (meets seamlessly at x = 0) */}
+        {/* Left curved head/tail arch filler */}
+        {!isClosedCover && (
+          <mesh
+            ref={leftArchFillMeshRef}
+            geometry={leftArchFillGeo}
+            position={[0, leftStackH, 0]}
+            receiveShadow
+          >
+            <meshStandardMaterial
+              map={edgeTexture}
+              roughness={0.96}
+              metalness={0.0}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+        )}
+
+        {/* Layer 1: Static Left Open Page */}
         {!isClosedCover && (
           <mesh
             ref={leftPageMeshRef}
@@ -786,11 +1337,19 @@ function BookScene({
             onPointerDown={handlePointerDown}
             onClick={handleLeftPageClick}
           >
-            <meshStandardMaterial map={staticLeftTex} roughness={0.88} metalness={0.01} />
+            <meshStandardMaterial
+              ref={staticLeftMatRef}
+              map={staticLeftTex}
+              bumpMap={paperMaps.bumpMap}
+              bumpScale={0.002}
+              roughnessMap={paperMaps.roughnessMap}
+              roughness={0.98}
+              metalness={0.0}
+            />
           </mesh>
         )}
 
-        {/* Resting Right Open Page (meets seamlessly at x = 0) */}
+        {/* Layer 2: Static Right Open Page */}
         {!isClosedCover && (
           <mesh
             geometry={rightRestingGeo}
@@ -799,26 +1358,48 @@ function BookScene({
             onPointerDown={handlePointerDown}
             onClick={handleRightPageClick}
           >
-            <meshStandardMaterial map={staticRightTex} roughness={0.88} metalness={0.01} />
+            <meshStandardMaterial
+              ref={staticRightMatRef}
+              map={staticRightTex}
+              bumpMap={paperMaps.bumpMap}
+              bumpScale={0.002}
+              roughnessMap={paperMaps.roughnessMap}
+              roughness={0.98}
+              metalness={0.0}
+            />
           </mesh>
         )}
 
-        {/* Curved Turning Page */}
+        {/* Layer 3: Active Turning Sheet (strictly elevated + polygonOffset to eliminate Z-fighting) */}
         {renderFlipState.active && !isClosedCover && (
-          <group position={[0, 0.012, 0]}>
+          <group ref={turningGroupRef} position={[0, 0, 0]}>
             <mesh geometry={flipGeoPair.frontGeo} castShadow receiveShadow>
               <meshStandardMaterial
+                ref={flipFrontMatRef}
                 map={flipFrontTex}
-                roughness={0.86}
-                metalness={0.01}
+                bumpMap={paperMaps.bumpMap}
+                bumpScale={0.002}
+                roughnessMap={paperMaps.roughnessMap}
+                roughness={0.98}
+                metalness={0.0}
+                polygonOffset
+                polygonOffsetFactor={-1}
+                polygonOffsetUnits={-1}
                 side={THREE.FrontSide}
               />
             </mesh>
             <mesh geometry={flipGeoPair.backGeo} castShadow receiveShadow>
               <meshStandardMaterial
+                ref={flipBackMatRef}
                 map={flipBackTex}
-                roughness={0.86}
-                metalness={0.01}
+                bumpMap={paperMaps.bumpMap}
+                bumpScale={0.002}
+                roughnessMap={paperMaps.roughnessMap}
+                roughness={0.98}
+                metalness={0.0}
+                polygonOffset
+                polygonOffsetFactor={-1}
+                polygonOffsetUnits={-1}
                 side={THREE.BackSide}
               />
             </mesh>
@@ -827,10 +1408,10 @@ function BookScene({
       </group>
 
       <ContactShadows
-        position={[0, -0.04, 0]}
-        opacity={theme === 'night' ? 0.65 : 0.42}
+        position={[0, -BOARD_T - 0.004, 0]}
+        opacity={theme === 'night' ? 0.65 : 0.44}
         scale={11}
-        blur={2.0}
+        blur={1.9}
         far={4}
       />
 

@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Lock,
+  Maximize2,
   Moon,
   Move,
   RotateCcw,
@@ -57,6 +58,7 @@ export function BookReaderModal({
   const [currentSpread, setCurrentSpread] = useState(initialSpread);
   const [theme, setTheme] = useState<ReadingTheme>('paper');
   const [isClosedCover, setIsClosedCover] = useState(false);
+  const [isFullView, setIsFullView] = useState(false);
   const [isViewLocked, setIsViewLocked] = useState(false);
   const [interactionMode, setInteractionMode] = useState<'orbit' | 'pan'>('orbit');
   const [isMuted, setIsMuted] = useState(() => pageRustleAudio.isMuted());
@@ -64,6 +66,7 @@ export function BookReaderModal({
   const initialSpreadAppliedRef = useRef(false);
 
   useEffect(() => {
+    setIsFullView(false);
     setIsViewLocked(false);
     setInteractionMode('orbit');
   }, [book.id]);
@@ -187,6 +190,10 @@ export function BookReaderModal({
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        if (isFullView) {
+          setIsFullView(false);
+          return;
+        }
         onClose();
       } else if (event.key === 'ArrowRight') {
         event.preventDefault();
@@ -199,7 +206,7 @@ export function BookReaderModal({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, handleFlipNext, handleFlipPrev]);
+  }, [onClose, isFullView, handleFlipNext, handleFlipPrev]);
 
   const handleToggleMute = () => {
     const nextMuted = pageRustleAudio.toggleMute();
@@ -246,14 +253,16 @@ export function BookReaderModal({
   return (
     <div
       data-lenis-prevent
-      className={`fixed inset-0 z-40 flex h-[100dvh] flex-col ${shellStyles}`}
+      className={`fixed inset-0 z-40 flex h-[100dvh] w-screen flex-col overflow-hidden ${shellStyles}`}
       role="dialog"
       aria-modal="true"
       aria-label={`Reading ${book.title}`}
     >
       {/* Whisper-Quiet Single-Row Top Bar */}
       <header
-        className={`relative z-20 flex items-center justify-between gap-2 border-b px-3 py-2.5 backdrop-blur-md sm:gap-4 sm:px-6 sm:py-3 ${barBg}`}
+        className={`absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-2 border-b px-3 py-2.5 backdrop-blur-md transition-all duration-300 sm:gap-4 sm:px-6 sm:py-3 ${barBg} ${
+          isFullView ? 'pointer-events-none -translate-y-full opacity-0' : 'translate-y-0 opacity-100'
+        }`}
       >
         <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-4">
           <button
@@ -418,11 +427,44 @@ export function BookReaderModal({
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setIsClosedCover(false);
+              setIsFullView(true);
+            }}
+            aria-label="Enter Full Reading View"
+            title="Full View"
+            className={`inline-flex items-center gap-1.5 rounded-full p-1.5 text-xs font-medium sm:px-2.5 sm:py-1 ${mutedText} ${subtleHover}`}
+          >
+            <Maximize2 className="h-3.5 w-3.5" />
+            <span className="hidden lg:inline">Full View</span>
+          </button>
         </div>
       </header>
 
+      {/* Floating Minimal Back Button in Full Reading View */}
+      {isFullView && (
+        <button
+          type="button"
+          onClick={() => setIsFullView(false)}
+          aria-label="Exit Full Reading View"
+          className={`fixed top-5 left-5 z-30 inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium shadow-sm backdrop-blur-md transition-opacity ${
+            isNight
+              ? 'border-[#2A2825] bg-[#141311]/75 text-[#F3F0EA] hover:bg-[#141311]'
+              : theme === 'sepia'
+                ? 'border-[#AE9878]/70 bg-[#C9B69A]/75 text-[#2B1B0E] hover:bg-[#C9B69A]'
+                : 'border-[#B7AEA1]/70 bg-[#D6CEC2]/75 text-[#141414] hover:bg-[#D6CEC2]'
+          }`}
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          <span>Back</span>
+        </button>
+      )}
+
       {/* Main 3D Stage */}
-      <div className="relative flex-1 overflow-hidden">
+      <div className="group relative h-full w-full flex-1 overflow-hidden">
         {loadedBook ? (
           <>
             <Book3D
@@ -433,6 +475,7 @@ export function BookReaderModal({
               totalSpreads={totalSpreads}
               theme={theme}
               isClosedCover={isClosedCover}
+              isFullView={isFullView}
               isViewLocked={isViewLocked}
               interactionMode={interactionMode}
               resetCameraNonce={resetCameraNonce}
@@ -449,7 +492,11 @@ export function BookReaderModal({
               onClick={handleFlipPrev}
               disabled={!isClosedCover && currentSpread === 0}
               aria-label="Previous page"
-              className={`absolute top-1/2 left-2 z-10 -translate-y-1/2 rounded-full p-2.5 transition-opacity disabled:pointer-events-none disabled:opacity-20 sm:left-6 ${mutedText} ${subtleHover}`}
+              className={`absolute top-1/2 left-2 z-10 -translate-y-1/2 rounded-full p-2.5 transition-opacity disabled:pointer-events-none sm:left-6 ${
+                isFullView
+                  ? 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-0'
+                  : 'disabled:opacity-20'
+              } ${mutedText} ${subtleHover}`}
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
@@ -459,7 +506,11 @@ export function BookReaderModal({
               onClick={handleFlipNext}
               disabled={!isClosedCover && currentSpread >= totalSpreads - 1}
               aria-label="Next page"
-              className={`absolute top-1/2 right-2 z-10 -translate-y-1/2 rounded-full p-2.5 transition-opacity disabled:pointer-events-none disabled:opacity-20 sm:right-6 ${mutedText} ${subtleHover}`}
+              className={`absolute top-1/2 right-2 z-10 -translate-y-1/2 rounded-full p-2.5 transition-opacity disabled:pointer-events-none sm:right-6 ${
+                isFullView
+                  ? 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-0'
+                  : 'disabled:opacity-20'
+              } ${mutedText} ${subtleHover}`}
             >
               <ChevronRight className="h-5 w-5" />
             </button>
@@ -510,7 +561,9 @@ export function BookReaderModal({
       {/* Minimal Bottom Scrubber */}
       {loadedBook && (
         <footer
-          className={`relative z-20 border-t px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:px-6 ${barBg}`}
+          className={`absolute inset-x-0 bottom-0 z-20 border-t px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md transition-all duration-300 sm:px-6 ${barBg} ${
+            isFullView ? 'pointer-events-none translate-y-full opacity-0' : 'translate-y-0 opacity-100'
+          }`}
         >
           <div className="mx-auto flex max-w-xl flex-col items-center gap-1.5">
             <div className="flex items-center gap-2 text-xs font-medium tabular-nums">
