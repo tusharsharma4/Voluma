@@ -1,32 +1,21 @@
-import * as pdfjsLib from 'pdfjs-dist';
-import type { PDFDocumentProxy } from 'pdfjs-dist';
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { BookEntry, BookPage, LoadedBook } from '../types/book';
 import { validateUploadedBookFile } from '../utils/fileValidation';
+import { createLocalBookId } from '../utils/uploadedBooksStorage';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-  'pdfjs-dist/build/pdf.worker.min.mjs',
+  'pdfjs-dist/legacy/build/pdf.worker.min.mjs',
   import.meta.url
 ).toString();
 
-export async function parseLocalPdfFile(
-  file: File,
-  metadata?: { title?: string; author?: string; accentColor?: string }
-): Promise<{ book: BookEntry; loaded: LoadedBook }> {
-  const verifiedKind = await validateUploadedBookFile(file);
-  if (verifiedKind !== 'pdf') {
-    throw new Error('Expected a valid PDF (%PDF-) document.');
-  }
-  const buffer = await file.arrayBuffer();
-  const data = new Uint8Array(buffer);
+export async function loadPdfFromBuffer(
+  buffer: ArrayBuffer,
+  book: Pick<BookEntry, 'id' | 'title' | 'author'>
+): Promise<LoadedBook> {
+  // Pass a detached-safe copy so the caller's stored ArrayBuffer remains intact for IndexedDB
+  const data = new Uint8Array(buffer.slice(0));
   const pdfDocument: PDFDocumentProxy = await pdfjsLib.getDocument({ data }).promise;
-
-  const derivedTitle =
-    metadata?.title?.trim() ||
-    file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim() ||
-    'Untitled PDF Edition';
-  const derivedAuthor = metadata?.author?.trim() || 'Uploaded PDF Document';
-  const accentColor = metadata?.accentColor || '#C85A32';
-  const localId = -Math.abs(Date.now());
 
   const pages: BookPage[] = Array.from({ length: pdfDocument.numPages }, (_, index) => ({
     pageNumber: index + 1,
@@ -36,7 +25,36 @@ export async function parseLocalPdfFile(
     text: '',
   }));
 
-  const book: BookEntry = {
+  return {
+    bookId: book.id,
+    title: book.title,
+    author: book.author,
+    pages,
+    source: 'pdf',
+    totalWords: pdfDocument.numPages * 250,
+    pdfDocument,
+  };
+}
+
+export async function parseLocalPdfFile(
+  file: File,
+  metadata?: { title?: string; author?: string; accentColor?: string }
+): Promise<{ book: BookEntry; loaded: LoadedBook; rawBuffer: ArrayBuffer }> {
+  const verifiedKind = await validateUploadedBookFile(file);
+  if (verifiedKind !== 'pdf') {
+    throw new Error('Expected a valid PDF (%PDF-) document.');
+  }
+  const rawBuffer = await file.arrayBuffer();
+
+  const derivedTitle =
+    metadata?.title?.trim() ||
+    file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim() ||
+    'Untitled PDF Edition';
+  const derivedAuthor = metadata?.author?.trim() || 'Uploaded PDF Document';
+  const accentColor = metadata?.accentColor || '#C85A32';
+  const localId = createLocalBookId();
+
+  const tempBook: BookEntry = {
     id: localId,
     title: derivedTitle,
     author: derivedAuthor,
@@ -44,20 +62,17 @@ export async function parseLocalPdfFile(
     year: new Date().getFullYear(),
     coverUrl: '',
     accentColor,
-    summary: `Uploaded PDF volume (${file.name}, ${pdfDocument.numPages} pages) rendered on demand in 3D.`,
+    summary: '',
   };
 
-  const loaded: LoadedBook = {
-    bookId: localId,
-    title: derivedTitle,
-    author: derivedAuthor,
-    pages,
-    source: 'pdf',
-    totalWords: pdfDocument.numPages * 250,
-    pdfDocument,
+  const loaded = await loadPdfFromBuffer(rawBuffer, tempBook);
+
+  const book: BookEntry = {
+    ...tempBook,
+    summary: `Uploaded PDF volume (${file.name}, ${loaded.pages.length} pages) saved locally for 3D reading.`,
   };
 
-  return { book, loaded };
+  return { book, loaded, rawBuffer };
 }
 
 export async function renderPdfPageToCanvas(

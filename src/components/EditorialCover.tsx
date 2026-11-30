@@ -75,7 +75,9 @@ export function EditorialCover({ book, compact = false }: EditorialCoverProps) {
               Voluma Editions
             </span>
           </div>
-          <span className="text-[9px] tabular-nums text-[#73716C]">#{book.id}</span>
+          <span className="text-[9px] tabular-nums text-[#73716C]">
+            {book.id > 0 ? `#${book.id}` : 'LOCAL'}
+          </span>
         </div>
       </div>
     </div>

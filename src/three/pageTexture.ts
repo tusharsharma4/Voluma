@@ -1,4 +1,4 @@
-import type { PDFDocumentProxy } from 'pdfjs-dist';
+import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import * as THREE from 'three';
 import type { BookEntry, BookPage, ReadingTheme } from '../types/book';
 
@@ -601,7 +601,7 @@ function paintHardcoverOuter(
     ctx.font = '400 26px "Instrument Serif", Georgia, serif';
     ctx.fillText('VOLUMA', cx, h - 242);
     ctx.font = '500 16px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
-    ctx.fillText(`#${book.id}`, cx, h - 216);
+    ctx.fillText(book.id > 0 ? `#${book.id}` : 'LOCAL', cx, h - 216);
   }
 }
 
@@ -705,15 +705,20 @@ export class PageTexturePool {
 
     const candidates: Array<{ src: string; crossOrigin: 'anonymous' | null }> = [];
     if (book.coverUrl.includes('openlibrary.org')) {
-      candidates.push({ src: book.coverUrl, crossOrigin: 'anonymous' });
+      candidates.push({
+        src: `/api/gutenberg?url=${encodeURIComponent(book.coverUrl)}`,
+        crossOrigin: null,
+      });
     } else {
       candidates.push({
         src: `/api/gutenberg?url=${encodeURIComponent(book.coverUrl)}`,
         crossOrigin: null,
       });
       candidates.push({
-        src: `https://covers.openlibrary.org/b/title/${encodeURIComponent(cleanCoverTitle)}-L.jpg?default=false`,
-        crossOrigin: 'anonymous',
+        src: `/api/gutenberg?url=${encodeURIComponent(
+          `https://covers.openlibrary.org/b/title/${encodeURIComponent(cleanCoverTitle)}-L.jpg?default=false`
+        )}`,
+        crossOrigin: null,
       });
     }
 

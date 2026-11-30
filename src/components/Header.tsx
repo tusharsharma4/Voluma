@@ -94,12 +94,34 @@ export function Header({
   return (
     <header className="sticky top-0 z-30 border-b border-[#EAE7E1] bg-[#FAF9F6]/95 backdrop-blur-sm transition-colors duration-200 dark:border-[#2A2825] dark:bg-[#121110]/95">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-8 lg:flex-nowrap lg:gap-8">
-        {/* Left: Crisp Wordmark */}
+        {/* Left: Brand Mark & Wordmark */}
         <button
           type="button"
           onClick={() => onSelectSection('library')}
-          className="text-left focus:outline-none"
+          className="inline-flex items-center gap-2.5 text-left focus:outline-none"
         >
+          <svg
+            viewBox="0 0 64 64"
+            fill="none"
+            aria-hidden="true"
+            className="h-7 w-7 shrink-0"
+          >
+            <rect
+              x="2"
+              y="2"
+              width="60"
+              height="60"
+              rx="14"
+              fill="#141414"
+              stroke="#332F2A"
+              strokeWidth="2"
+            />
+            <path d="M11 21L32 25L53 21V47L32 51L11 47V21Z" fill="#C85A32" />
+            <path d="M14 17C21 16 27 18 32 22V47C27 44 21 43 14 44V17Z" fill="#FAF9F6" />
+            <path d="M50 17C43 16 37 18 32 22V47C37 44 43 43 50 44V17Z" fill="#EDE6D8" />
+            <path d="M32 22V47" stroke="#B8AE9E" strokeWidth="1.6" strokeLinecap="round" />
+            <path d="M38 14H44V29L41 26.2L38 29V14Z" fill="#C85A32" />
+          </svg>
           <span className="font-display text-3xl leading-none font-normal tracking-tight text-[#141414] dark:text-[#F3F0EA]">
             Voluma<span className="text-[#C85A32] dark:text-[#D9774A]">.</span>
           </span>

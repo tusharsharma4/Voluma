@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, Bookmark, BookOpen, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bookmark, BookOpen, Trash2, X } from 'lucide-react';
 import { getCachedBook, loadBookPages } from '../services/bookLoader';
 import type { BookEntry, LastReadProgress, LoadedBook } from '../types/book';
 import { EditorialCover } from './EditorialCover';
@@ -9,6 +9,7 @@ interface BookDetailsViewProps {
   isSaved: boolean;
   savedProgress: LastReadProgress | null;
   onToggleSave: (bookId: number) => void;
+  onDeleteLocal?: (bookId: number) => void;
   onOpen3D: (book: BookEntry, prefetched?: LoadedBook | null) => void;
   onBack: () => void;
 }
@@ -18,6 +19,7 @@ export function BookDetailsView({
   isSaved,
   savedProgress,
   onToggleSave,
+  onDeleteLocal,
   onOpen3D,
   onBack,
 }: BookDetailsViewProps) {
@@ -64,8 +66,12 @@ export function BookDetailsView({
   const showImage = Boolean(book.coverUrl) && !imgFailed;
   const isResuming = savedProgress !== null && savedProgress.currentPage > 1;
 
+  const isLocalUpload = book.id < 0;
+  const isPdfUpload = prefetchedBook?.source === 'pdf';
   const lengthLabel = prefetchedBook
-    ? `${prefetchedBook.pages.length} pages (~${prefetchedBook.totalWords.toLocaleString()} words)`
+    ? isPdfUpload
+      ? `${prefetchedBook.pages.length} PDF pages`
+      : `${prefetchedBook.pages.length} pages (~${prefetchedBook.totalWords.toLocaleString()} words)`
     : 'Loading full length…';
 
   return (
@@ -205,32 +211,47 @@ export function BookDetailsView({
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
 
-            <button
-              type="button"
-              onClick={() => onToggleSave(book.id)}
-              aria-pressed={isSaved}
-              className={`inline-flex items-center gap-2 rounded-full border px-5 py-3 text-xs font-medium transition-colors ${
-                isSaved
-                  ? 'border-[#C85A32] bg-[#C85A32]/10 text-[#9C3E1D] dark:border-[#D9774A] dark:bg-[#D9774A]/15 dark:text-[#F2A683]'
-                  : 'border-[#EAE7E1] bg-white text-[#141414] hover:border-[#141414] dark:border-[#2A2825] dark:bg-[#1C1B19] dark:text-[#F3F0EA] dark:hover:border-[#9A958C]'
-              }`}
-            >
-              <Bookmark
-                className={`h-3.5 w-3.5 ${
-                  isSaved ? 'fill-current text-[#C85A32] dark:text-[#D9774A]' : ''
+            {!isLocalUpload ? (
+              <button
+                type="button"
+                onClick={() => onToggleSave(book.id)}
+                aria-pressed={isSaved}
+                className={`inline-flex items-center gap-2 rounded-full border px-5 py-3 text-xs font-medium transition-colors ${
+                  isSaved
+                    ? 'border-[#C85A32] bg-[#C85A32]/10 text-[#9C3E1D] dark:border-[#D9774A] dark:bg-[#D9774A]/15 dark:text-[#F2A683]'
+                    : 'border-[#EAE7E1] bg-white text-[#141414] hover:border-[#141414] dark:border-[#2A2825] dark:bg-[#1C1B19] dark:text-[#F3F0EA] dark:hover:border-[#9A958C]'
                 }`}
-              />
-              <span>{isSaved ? 'Saved to Library' : 'Save to Library'}</span>
-            </button>
+              >
+                <Bookmark
+                  className={`h-3.5 w-3.5 ${
+                    isSaved ? 'fill-current text-[#C85A32] dark:text-[#D9774A]' : ''
+                  }`}
+                />
+                <span>{isSaved ? 'Saved to Library' : 'Save to Library'}</span>
+              </button>
+            ) : (
+              onDeleteLocal && (
+                <button
+                  type="button"
+                  onClick={() => onDeleteLocal(book.id)}
+                  className="inline-flex items-center gap-2 rounded-full border border-[#EAE7E1] bg-white px-5 py-3 text-xs font-medium text-[#73716C] transition-colors hover:border-[#9C3E1D] hover:text-[#9C3E1D] dark:border-[#2A2825] dark:bg-[#1C1B19] dark:text-[#9A958C] dark:hover:border-[#F2A683] dark:hover:text-[#F2A683]"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Remove from Browser</span>
+                </button>
+              )
+            )}
 
-            <button
-              type="button"
-              onClick={() => setIsQuickReadOpen(true)}
-              className="inline-flex items-center gap-2 rounded-full border border-[#EAE7E1] bg-transparent px-5 py-3 text-xs font-medium text-[#73716C] transition-colors hover:border-[#141414] hover:text-[#141414] dark:border-[#2A2825] dark:text-[#9A958C] dark:hover:border-[#F3F0EA] dark:hover:text-[#F3F0EA]"
-            >
-              <BookOpen className="h-3.5 w-3.5" />
-              <span>Quick 2D Read</span>
-            </button>
+            {!isPdfUpload && (
+              <button
+                type="button"
+                onClick={() => setIsQuickReadOpen(true)}
+                className="inline-flex items-center gap-2 rounded-full border border-[#EAE7E1] bg-transparent px-5 py-3 text-xs font-medium text-[#73716C] transition-colors hover:border-[#141414] hover:text-[#141414] dark:border-[#2A2825] dark:text-[#9A958C] dark:hover:border-[#F3F0EA] dark:hover:text-[#F3F0EA]"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                <span>Quick 2D Read</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

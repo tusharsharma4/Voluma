@@ -1,23 +1,27 @@
 import type { BookEntry, BookPage, LoadedBook } from '../types/book';
 import { validateUploadedBookFile } from '../utils/fileValidation';
+import { createLocalBookId, getUploadedBookData } from '../utils/uploadedBooksStorage';
 
 const TARGET_WORDS_PER_PAGE = 220;
 const MIN_WORDS_PER_PAGE = 185;
 const MAX_WORDS_PER_PAGE = 245;
 
 const bookCache = new Map<number, LoadedBook>();
-
-interface GutendexBookResponse {
-  id: number;
-  title: string;
-  formats?: Record<string, string>;
-}
+const inFlightLoads = new Map<number, Promise<LoadedBook>>();
 
 const CHAPTER_HEADING_PATTERN =
   /^(?:(?:CHAPTER|BOOK|PART|ACT|SCENE|LETTER|CANTO|SECTION|VOLUME|PROLOGUE|EPILOGUE|INTRODUCTION|PREFACE)\b[^\n]{0,70}|[IVXLCDM]{1,7}\.?)$/i;
 
 export function getCachedBook(bookId: number): LoadedBook | undefined {
   return bookCache.get(bookId);
+}
+
+export function setCachedBook(bookId: number, loaded: LoadedBook): void {
+  bookCache.set(bookId, loaded);
+}
+
+export function deleteCachedBook(bookId: number): void {
+  bookCache.delete(bookId);
 }
 
 export function stripGutenbergBoilerplate(rawText: string): string {
@@ -251,116 +255,111 @@ export function paginateText(
 
 async function fetchWithTimeout(
   url: string,
-  timeoutMs: number,
-  signal?: AbortSignal
+  timeoutMs: number
 ): Promise<Response> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-
-  const onAbort = () => controller.abort();
-  signal?.addEventListener('abort', onAbort, { once: true });
 
   try {
     return await fetch(url, { signal: controller.signal });
   } finally {
     window.clearTimeout(timer);
-    signal?.removeEventListener('abort', onAbort);
   }
 }
 
-function selectPreferredFormat(formats: Record<string, string> | undefined): {
-  url: string;
-  isHtml: boolean;
-} | null {
-  if (!formats) return null;
+function raceWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  }
 
-  const textKeys = [
-    'text/plain; charset=utf-8',
-    'text/plain',
-    'text/plain; charset=us-ascii',
-    'text/plain; charset=iso-8859-1',
-  ];
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (val) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(val);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
+}
 
-  for (const key of textKeys) {
-    const candidate = formats[key];
-    if (candidate && !candidate.endsWith('.zip')) {
-      return { url: candidate, isHtml: false };
+export function loadTxtFromContent(rawText: string, book: BookEntry): LoadedBook {
+  const cleanText = stripGutenbergBoilerplate(rawText);
+  const pages = paginateText(cleanText || rawText, book);
+  const totalWords = pages.reduce((sum, page) => sum + countWords(page.text), 0);
+
+  return {
+    bookId: book.id,
+    title: book.title,
+    author: book.author,
+    pages,
+    source: 'local',
+    totalWords,
+  };
+}
+
+async function resolveAndCacheBook(book: BookEntry): Promise<LoadedBook> {
+  if (book.id < 0) {
+    const stored = await getUploadedBookData(book.id);
+    if (!stored) {
+      throw new Error(`"${book.title}" is no longer saved in this browser's local storage.`);
     }
-  }
 
-  for (const [mime, candidate] of Object.entries(formats)) {
-    if (mime.startsWith('text/plain') && candidate && !candidate.endsWith('.zip')) {
-      return { url: candidate, isHtml: false };
+    let loaded: LoadedBook;
+    if (stored.kind === 'pdf' && stored.pdfData) {
+      const { loadPdfFromBuffer } = await import('./pdfLoader');
+      loaded = await loadPdfFromBuffer(stored.pdfData, stored.book);
+    } else if (stored.kind === 'txt' && typeof stored.txtContent === 'string') {
+      loaded = loadTxtFromContent(stored.txtContent, stored.book);
+    } else {
+      throw new Error(`Saved data for "${book.title}" is incomplete or corrupted.`);
     }
+
+    bookCache.set(book.id, loaded);
+    return loaded;
   }
-
-  const htmlCandidate =
-    formats['text/html; charset=utf-8'] ??
-    formats['text/html'] ??
-    Object.entries(formats).find(
-      ([mime, val]) => mime.startsWith('text/html') && val && !val.endsWith('.zip')
-    )?.[1];
-
-  if (htmlCandidate) {
-    return { url: htmlCandidate, isHtml: true };
-  }
-
-  return null;
-}
-
-function buildOfficialMirrorUrls(bookId: number): Array<{ url: string; isHtml: boolean }> {
-  const s = String(bookId);
-  const dir = s.length === 1 ? `0/${s}` : `${s.slice(0, -1).split('').join('/')}/${s}`;
-  const base = `https://www.mirrorservice.org/sites/ftp.ibiblio.org/pub/docs/books/gutenberg/${dir}`;
-
-  return [
-    { url: `${base}/${s}-0.txt`, isHtml: false },
-    { url: `${base}/${s}.txt`, isHtml: false },
-    { url: `${base}/${s}-8.txt`, isHtml: false },
-  ];
-}
-
-function toProxyEndpoints(targetUrl: string): string[] {
-  const endpoints: string[] = [];
 
   try {
-    const parsed = new URL(targetUrl);
-    if (parsed.hostname === 'www.gutenberg.org' || parsed.hostname === 'gutenberg.org') {
-      endpoints.push(`/api/gutenberg${parsed.pathname}${parsed.search}`);
+    const response = await fetchWithTimeout(`/api/gutenberg?bookId=${book.id}`, 15000);
+    if (response.ok) {
+      const raw = await response.text();
+      const formatHeader = response.headers.get('X-Voluma-Format');
+      const contentType = response.headers.get('Content-Type') ?? '';
+      const isHtml = formatHeader === 'html' || contentType.includes('text/html');
+
+      if (!isHtml && /^\s*<!doctype\s+html/i.test(raw) && !raw.includes('Gutenberg')) {
+        throw new Error('Unexpected HTML error page from text archive');
+      }
+
+      const cleaned = isHtml ? stripHtmlToText(raw) : stripGutenbergBoilerplate(raw);
+      if (cleaned.length >= 300) {
+        const pages = paginateText(cleaned, book);
+        const totalWords = pages.reduce((sum, page) => sum + countWords(page.text), 0);
+        const loaded: LoadedBook = {
+          bookId: book.id,
+          title: book.title,
+          author: book.author,
+          pages,
+          source: 'gutendex',
+          totalWords,
+        };
+        bookCache.set(book.id, loaded);
+        return loaded;
+      }
     }
   } catch {
-    // Ignore malformed URL
+    // Fall through to user-friendly error below
   }
 
-  endpoints.push(`/api/gutenberg?url=${encodeURIComponent(targetUrl)}`);
-  endpoints.push(`https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`);
-  return [...new Set(endpoints)];
-}
-
-async function fetchTextViaEndpoint(
-  endpoint: string,
-  isHtml: boolean,
-  signal?: AbortSignal
-): Promise<string | null> {
-  try {
-    const response = await fetchWithTimeout(endpoint, 8000, signal);
-    if (!response.ok) return null;
-
-    const raw = await response.text();
-    if (!raw || raw.trim().length < 300) return null;
-
-    if (!isHtml && /^\s*<!doctype html/i.test(raw) && !raw.includes('Gutenberg')) {
-      return null;
-    }
-
-    const cleaned = isHtml ? stripHtmlToText(raw) : stripGutenbergBoilerplate(raw);
-    return cleaned.length >= 300 ? cleaned : null;
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError' && signal?.aborted) {
-      throw err;
-    }
-    return null;
-  }
+  throw new Error(
+    `Unable to reach the remote text archive for "${book.title}". Please check your connection and retry.`
+  );
 }
 
 export async function loadBookPages(book: BookEntry, signal?: AbortSignal): Promise<LoadedBook> {
@@ -369,99 +368,37 @@ export async function loadBookPages(book: BookEntry, signal?: AbortSignal): Prom
     return cached;
   }
 
-  const mirrorCandidates = buildOfficialMirrorUrls(book.id);
-
-  // 1. Try fast official Project Gutenberg ibiblio mirror via Vite proxy first
-  for (const candidate of mirrorCandidates) {
-    if (signal?.aborted) {
-      throw new DOMException('Aborted', 'AbortError');
-    }
-    for (const endpoint of toProxyEndpoints(candidate.url)) {
-      const cleaned = await fetchTextViaEndpoint(endpoint, candidate.isHtml, signal);
-      if (cleaned) {
-        const pages = paginateText(cleaned, book);
-        const totalWords = pages.reduce((sum, page) => sum + countWords(page.text), 0);
-        const loaded: LoadedBook = {
-          bookId: book.id,
-          title: book.title,
-          author: book.author,
-          pages,
-          source: 'gutendex',
-          totalWords,
-        };
-        bookCache.set(book.id, loaded);
-        return loaded;
-      }
-    }
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
   }
 
-  // 2. Fallback to Gutendex API metadata + Gutenberg proxy
-  const gutendexCandidates: Array<{ url: string; isHtml: boolean }> = [];
-  try {
-    const metaRes = await fetchWithTimeout(`https://gutendex.com/books/${book.id}`, 6500, signal);
-    if (metaRes.ok) {
-      const meta = (await metaRes.json()) as GutendexBookResponse;
-      const preferred = selectPreferredFormat(meta.formats);
-      if (preferred) {
-        gutendexCandidates.push(preferred);
-      }
-    }
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError' && signal?.aborted) {
-      throw err;
-    }
+  let sharedPromise = inFlightLoads.get(book.id);
+  if (!sharedPromise) {
+    sharedPromise = resolveAndCacheBook(book).finally(() => {
+      inFlightLoads.delete(book.id);
+    });
+    inFlightLoads.set(book.id, sharedPromise);
   }
 
-  gutendexCandidates.push(
-    { url: `https://www.gutenberg.org/cache/epub/${book.id}/pg${book.id}.txt`, isHtml: false },
-    { url: `https://www.gutenberg.org/ebooks/${book.id}.txt.utf-8`, isHtml: false }
-  );
-
-  for (const candidate of gutendexCandidates) {
-    if (signal?.aborted) {
-      throw new DOMException('Aborted', 'AbortError');
-    }
-    for (const endpoint of toProxyEndpoints(candidate.url)) {
-      const cleaned = await fetchTextViaEndpoint(endpoint, candidate.isHtml, signal);
-      if (cleaned) {
-        const pages = paginateText(cleaned, book);
-        const totalWords = pages.reduce((sum, page) => sum + countWords(page.text), 0);
-        const loaded: LoadedBook = {
-          bookId: book.id,
-          title: book.title,
-          author: book.author,
-          pages,
-          source: 'gutendex',
-          totalWords,
-        };
-        bookCache.set(book.id, loaded);
-        return loaded;
-      }
-    }
-  }
-
-  throw new Error(
-    `Unable to reach the remote text archive for "${book.title}". Please check your connection and retry.`
-  );
+  return raceWithSignal(sharedPromise, signal);
 }
 
 export async function parseLocalTxtFile(
   file: File,
   metadata?: { title?: string; author?: string; accentColor?: string }
-): Promise<{ book: BookEntry; loaded: LoadedBook }> {
+): Promise<{ book: BookEntry; loaded: LoadedBook; rawText: string }> {
   const verifiedKind = await validateUploadedBookFile(file);
   if (verifiedKind !== 'txt') {
     throw new Error('Expected a valid plain-text (.txt) file.');
   }
   const rawText = await file.text();
-  const cleanText = stripGutenbergBoilerplate(rawText);
   const derivedTitle =
     metadata?.title?.trim() ||
     file.name.replace(/\.(txt|text)$/i, '').replace(/[_-]+/g, ' ').trim() ||
     'Untitled Manuscript';
   const derivedAuthor = metadata?.author?.trim() || 'Local Library Upload';
   const accentColor = metadata?.accentColor || '#C85A32';
-  const localId = -Math.abs(Date.now());
+  const localId = createLocalBookId();
 
   const book: BookEntry = {
     id: localId,
@@ -471,20 +408,10 @@ export async function parseLocalTxtFile(
     year: new Date().getFullYear(),
     coverUrl: '',
     accentColor,
-    summary: `Uploaded local manuscript (${file.name}), formatted and paginated for the Voluma 3D reader.`,
+    summary: `Uploaded local manuscript (${file.name}), saved in your browser for 3D reading.`,
   };
 
-  const pages = paginateText(cleanText || rawText, book);
-  const totalWords = pages.reduce((sum, page) => sum + countWords(page.text), 0);
+  const loaded = loadTxtFromContent(rawText, book);
 
-  const loaded: LoadedBook = {
-    bookId: localId,
-    title: derivedTitle,
-    author: derivedAuthor,
-    pages,
-    source: 'local',
-    totalWords,
-  };
-
-  return { book, loaded };
+  return { book, loaded, rawText };
 }

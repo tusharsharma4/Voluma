@@ -116,3 +116,19 @@ export function writeSavedBookIds(ids: readonly number[]): void {
     // Ignore storage failures
   }
 }
+
+export function clearBookProgress(bookId: number): void {
+  try {
+    const map = readProgressMap();
+    if (String(bookId) in map) {
+      delete map[String(bookId)];
+      writeProgressMap(map);
+    }
+    const last = readLastProgress();
+    if (last?.bookId === bookId) {
+      window.localStorage.removeItem(LAST_READ_KEY);
+    }
+  } catch {
+    // Ignore storage failures
+  }
+}

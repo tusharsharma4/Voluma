@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
+import { BookCard } from './components/BookCard';
 import { BookDetailsView } from './components/BookDetailsView';
 import { CatalogGrid } from './components/CatalogGrid';
 import { EditorialHero } from './components/EditorialHero';
@@ -7,6 +8,7 @@ import { FilterBar, type GenreFilter } from './components/FilterBar';
 import { Header } from './components/Header';
 import { useAuth } from './context/AuthContext';
 import { TOP_100_BOOKS } from './data/top100Books';
+import { deleteCachedBook } from './services/bookLoader';
 
 const BookReaderModal = lazy(() =>
   import('./components/BookReaderModal').then((m) => ({ default: m.BookReaderModal }))
@@ -28,6 +30,7 @@ import type {
   SortOption,
 } from './types/book';
 import {
+  clearBookProgress,
   readLastProgress,
   readProgressMap,
   readSavedBookIds,
@@ -38,6 +41,11 @@ import {
   writeSiteTheme,
   type SiteTheme,
 } from './utils/readingStorage';
+import {
+  deleteUploadedBook,
+  listUploadedBooks,
+  type UploadedBookSummary,
+} from './utils/uploadedBooksStorage';
 
 function normalizeSearchText(input: string): string {
   return input
@@ -69,6 +77,7 @@ export default function App() {
     readProgressMap()
   );
   const [savedIds, setSavedIds] = useState<number[]>(() => readSavedBookIds());
+  const [uploadedBooks, setUploadedBooks] = useState<UploadedBookSummary[]>([]);
 
   const savedIdsRef = useRef(savedIds);
   savedIdsRef.current = savedIds;
@@ -82,6 +91,19 @@ export default function App() {
     document.documentElement.classList.toggle('dark', siteTheme === 'dark');
     writeSiteTheme(siteTheme);
   }, [siteTheme]);
+
+  // Restore locally uploaded PDF/TXT editions from IndexedDB on mount
+  useEffect(() => {
+    let cancelled = false;
+    listUploadedBooks().then((items) => {
+      if (!cancelled) {
+        setUploadedBooks(items);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Merge local saved books & reading progress into Firestore on Google Sign-In
   useEffect(() => {
@@ -140,11 +162,29 @@ export default function App() {
 
   const featuredBook = useMemo(() => {
     if (lastRead) {
+      const uploadedMatch = uploadedBooks.find((item) => item.id === lastRead.bookId)?.book;
+      if (uploadedMatch) return uploadedMatch;
       const match = TOP_100_BOOKS.find((b) => b.id === lastRead.bookId);
       if (match) return match;
     }
     return TOP_100_BOOKS[0]!;
-  }, [lastRead]);
+  }, [lastRead, uploadedBooks]);
+
+  const filteredUploadedBooks = useMemo(() => {
+    const normalizedQuery = normalizeSearchText(searchQuery);
+    const terms = normalizedQuery ? normalizedQuery.split(' ') : [];
+
+    return uploadedBooks.filter((item) => {
+      if (selectedGenre !== 'All' && item.book.genre !== selectedGenre) {
+        return false;
+      }
+      if (terms.length === 0) return true;
+      const haystack = normalizeSearchText(
+        `${item.book.title} ${item.book.author} ${item.fileName} ${item.kind}`
+      );
+      return terms.every((term) => haystack.includes(term));
+    });
+  }, [uploadedBooks, searchQuery, selectedGenre]);
 
   const filteredBooks = useMemo(() => {
     const normalizedQuery = normalizeSearchText(searchQuery);
@@ -189,11 +229,32 @@ export default function App() {
     setReaderBook(book);
   };
 
-  const handleOpenUploadedBook = (book: BookEntry, loaded: LoadedBook) => {
+  const handleOpenUploadedBook = (
+    book: BookEntry,
+    loaded: LoadedBook,
+    summary: UploadedBookSummary
+  ) => {
+    setUploadedBooks((prev) => [summary, ...prev.filter((item) => item.id !== summary.id)]);
     setReaderPrefetched(loaded);
     setReaderInitialSpread(0);
     setReaderBook(book);
   };
+
+  const handleDeleteUploadedBook = useCallback(async (bookId: number) => {
+    await deleteUploadedBook(bookId);
+    deleteCachedBook(bookId);
+    clearBookProgress(bookId);
+    setUploadedBooks((prev) => prev.filter((item) => item.id !== bookId));
+    setProgressMap((prev) => {
+      if (!(String(bookId) in prev)) return prev;
+      const next = { ...prev };
+      delete next[String(bookId)];
+      return next;
+    });
+    setLastRead((prev) => (prev?.bookId === bookId ? readLastProgress() : prev));
+    setDetailsBook((prev) => (prev?.id === bookId ? null : prev));
+    setReaderBook((prev) => (prev?.id === bookId ? null : prev));
+  }, []);
 
   const handleResetFilters = () => {
     setSearchQuery('');
@@ -307,6 +368,7 @@ export default function App() {
               (lastRead?.bookId === detailsBook.id ? lastRead : null)
             }
             onToggleSave={handleToggleSave}
+            onDeleteLocal={handleDeleteUploadedBook}
             onOpen3D={handleLaunch3D}
             onBack={() => setDetailsBook(null)}
           />
@@ -331,28 +393,84 @@ export default function App() {
               </div>
             )}
 
-            <FilterBar
-              selectedGenre={selectedGenre}
-              onSelectGenre={setSelectedGenre}
-              sortBy={sortBy}
-              onSortChange={setSortBy}
-            />
+            {filteredUploadedBooks.length > 0 &&
+              (activeSection === 'saved' || selectedGenre === 'All') && (
+                <section
+                  aria-label="Your uploaded editions"
+                  className="mx-auto max-w-7xl border-b border-[#EAE7E1] px-5 py-9 sm:px-8 dark:border-[#2A2825]"
+                >
+                  <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                      <p className="text-[10px] font-medium tracking-[0.18em] uppercase text-[#C85A32] dark:text-[#D9774A]">
+                        Saved in Browser
+                      </p>
+                      <h2 className="mt-1 font-display text-2xl font-normal text-[#141414] sm:text-3xl dark:text-[#F3F0EA]">
+                        Your Uploaded Editions
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsUploadOpen(true)}
+                      className="rounded-full border border-[#EAE7E1] px-3.5 py-1.5 text-xs font-medium text-[#141414] transition-colors hover:border-[#141414] dark:border-[#2A2825] dark:text-[#F3F0EA] dark:hover:border-[#9A958C]"
+                    >
+                      + Upload PDF / TXT
+                    </button>
+                  </div>
 
-            <CatalogGrid
-              books={filteredBooks}
-              emptyHeading={
-                activeSection === 'saved'
-                  ? 'Your reading list is empty'
-                  : 'No matching editions found'
-              }
-              emptyBody={
-                activeSection === 'saved'
-                  ? 'Open any book details page and select Save to Library to keep it here.'
-                  : 'Try adjusting your search or return to the full library.'
-              }
-              onSelectBook={handleOpenBookDetails}
-              onResetFilters={handleResetFilters}
-            />
+                  <div className="grid grid-cols-2 gap-x-8 gap-y-10 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                    {filteredUploadedBooks.map((item) => {
+                      const prog = progressMap[String(item.id)];
+                      const progressLabel =
+                        prog && prog.currentPage > 1
+                          ? `Page ${prog.currentPage} of ${prog.totalPages}`
+                          : undefined;
+                      return (
+                        <BookCard
+                          key={item.id}
+                          book={item.book}
+                          badge={item.kind.toUpperCase()}
+                          progressLabel={progressLabel}
+                          onSelect={handleOpenBookDetails}
+                          onRemove={(id) => {
+                            void handleDeleteUploadedBook(id);
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
+            {!(
+              activeSection === 'saved' &&
+              filteredBooks.length === 0 &&
+              filteredUploadedBooks.length > 0
+            ) && (
+              <>
+                <FilterBar
+                  selectedGenre={selectedGenre}
+                  onSelectGenre={setSelectedGenre}
+                  sortBy={sortBy}
+                  onSortChange={setSortBy}
+                />
+
+                <CatalogGrid
+                  books={filteredBooks}
+                  emptyHeading={
+                    activeSection === 'saved'
+                      ? 'Your reading list is empty'
+                      : 'No matching editions found'
+                  }
+                  emptyBody={
+                    activeSection === 'saved'
+                      ? 'Open any book details page and select Save to Library, or upload a PDF/TXT to keep it here.'
+                      : 'Try adjusting your search or return to the full library.'
+                  }
+                  onSelectBook={handleOpenBookDetails}
+                  onResetFilters={handleResetFilters}
+                />
+              </>
+            )}
           </>
         )}
       </main>

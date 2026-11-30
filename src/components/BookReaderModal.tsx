@@ -148,7 +148,7 @@ export function BookReaderModal({
   }, [totalSpreads]);
 
   useEffect(() => {
-    if (!onProgressChange || !loadedBook || book.id <= 0) return;
+    if (!onProgressChange || !loadedBook) return;
     const currentPage =
       currentSpread === 0 ? 1 : Math.min(loadedBook.pages.length, currentSpread * 2);
     onProgressChange({

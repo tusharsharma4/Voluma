@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
 import { FileText, Upload, X } from 'lucide-react';
-import { parseLocalTxtFile } from '../services/bookLoader';
+import { parseLocalTxtFile, setCachedBook } from '../services/bookLoader';
 import type { BookEntry, LoadedBook } from '../types/book';
 import { validateUploadedBookFile, type VerifiedBookFileKind } from '../utils/fileValidation';
+import { saveUploadedBook, type UploadedBookSummary } from '../utils/uploadedBooksStorage';
 
 interface UploadBookModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onLoaded: (book: BookEntry, loaded: LoadedBook) => void;
+  onLoaded: (book: BookEntry, loaded: LoadedBook, summary: UploadedBookSummary) => void;
 }
 
 const ACCENT_PRESETS = [
@@ -78,17 +79,55 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
     setError(null);
     try {
       const kind = verifiedKind ?? (await validateUploadedBookFile(selectedFile));
+      const createdAt = Date.now();
 
-      const result =
-        kind === 'pdf'
-          ? await (await import('../services/pdfLoader')).parseLocalPdfFile(selectedFile, {
-              title,
-              author,
-              accentColor,
-            })
-          : await parseLocalTxtFile(selectedFile, { title, author, accentColor });
+      if (kind === 'pdf') {
+        const { parseLocalPdfFile } = await import('../services/pdfLoader');
+        const result = await parseLocalPdfFile(selectedFile, {
+          title,
+          author,
+          accentColor,
+        });
+        setCachedBook(result.book.id, result.loaded);
+        await saveUploadedBook({
+          id: result.book.id,
+          kind: 'pdf',
+          fileName: selectedFile.name,
+          fileSize: selectedFile.size,
+          createdAt,
+          book: result.book,
+          pdfData: result.rawBuffer,
+        });
+        onLoaded(result.book, result.loaded, {
+          id: result.book.id,
+          kind: 'pdf',
+          fileName: selectedFile.name,
+          fileSize: selectedFile.size,
+          createdAt,
+          book: result.book,
+        });
+      } else {
+        const result = await parseLocalTxtFile(selectedFile, { title, author, accentColor });
+        setCachedBook(result.book.id, result.loaded);
+        await saveUploadedBook({
+          id: result.book.id,
+          kind: 'txt',
+          fileName: selectedFile.name,
+          fileSize: selectedFile.size,
+          createdAt,
+          book: result.book,
+          txtContent: result.rawText,
+        });
+        onLoaded(result.book, result.loaded, {
+          id: result.book.id,
+          kind: 'txt',
+          fileName: selectedFile.name,
+          fileSize: selectedFile.size,
+          createdAt,
+          book: result.book,
+        });
+      }
 
-      onLoaded(result.book, result.loaded);
       setSelectedFile(null);
       setVerifiedKind(null);
       setTitle('');
@@ -174,7 +213,7 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
                   Drop a .pdf or .txt file here, or browse
                 </p>
                 <p className="mt-0.5 text-xs text-[#73716C] dark:text-[#9A958C]">
-                  Rendered locally in browser memory inside the 3D reader
+                  Saved in your browser so you can reopen and read later in 3D
                 </p>
               </>
             )}
