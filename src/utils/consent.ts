@@ -132,6 +132,7 @@ export function clearFunctionalStorage(): void {
       'voluma:site-theme',
       'voluma:sound-muted',
       'voluma_saved_dynamic_books_v1',
+      'voluma_reading_archive_books_v1',
     ];
     for (const k of keysToRemove) {
       window.localStorage.removeItem(k);

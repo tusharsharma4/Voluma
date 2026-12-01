@@ -3,9 +3,10 @@ import Lenis from 'lenis';
 
 interface UseSmoothScrollOptions {
   isModalOpen: boolean;
+  resetScrollKey?: string;
 }
 
-export function useSmoothScroll({ isModalOpen }: UseSmoothScrollOptions) {
+export function useSmoothScroll({ isModalOpen, resetScrollKey }: UseSmoothScrollOptions) {
   const lenisRef = useRef<Lenis | null>(null);
   const isModalOpenRef = useRef(isModalOpen);
   isModalOpenRef.current = isModalOpen;
@@ -71,6 +72,15 @@ export function useSmoothScroll({ isModalOpen }: UseSmoothScrollOptions) {
       lenis.start();
     }
   }, [isModalOpen]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !resetScrollKey) return;
+    if (lenisRef.current) {
+      lenisRef.current.scrollTo(0, { immediate: true, force: true });
+    }
+    window.scrollTo(0, 0);
+    document.documentElement.scrollTop = 0;
+  }, [resetScrollKey]);
 
   const pauseScroll = useCallback(() => {
     lenisRef.current?.stop();

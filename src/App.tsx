@@ -15,6 +15,7 @@ import { BookDetailsView } from './components/BookDetailsView';
 import { BookshelfRow } from './components/BookshelfRow';
 import { CatalogGrid } from './components/CatalogGrid';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
+import { CurrentlyReadingShelf } from './components/CurrentlyReadingShelf';
 import { EditorialHero } from './components/EditorialHero';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FilterBar, type GenreFilter } from './components/FilterBar';
@@ -31,6 +32,7 @@ import {
   fetchArchiveBookById,
   getCachedArchiveBook,
   listSavedDynamicBooks,
+  persistReadingArchiveBook,
   persistSavedDynamicBook,
   searchGutendexArchive,
 } from './services/gutendexCatalog';
@@ -119,6 +121,9 @@ const ChangelogPage = lazy(() =>
 );
 const HtmlSitemapPage = lazy(() =>
   import('./pages/SupportPages').then((m) => ({ default: m.HtmlSitemapPage }))
+);
+const CurrentlyReadingPage = lazy(() =>
+  import('./pages/CurrentlyReadingPage').then((m) => ({ default: m.CurrentlyReadingPage }))
 );
 const NotFoundPage = lazy(() =>
   import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))
@@ -550,6 +555,9 @@ export default function App() {
 
   useSmoothScroll({
     isModalOpen: Boolean(isReadRoute || isUploadOpen || isQuickReadOpen || isPrivacyModalOpen),
+    resetScrollKey: !isReadRoute
+      ? `${location.pathname}:${activeNav}:${selectedGenre}:${selectedSubject}`
+      : undefined,
   });
 
   const [lastRead, setLastRead] = useState<LastReadProgress | null>(() => readLastProgress());
@@ -949,14 +957,43 @@ export default function App() {
 
   const savedSet = useMemo(() => new Set(savedIds), [savedIds]);
 
+  const [readingHydrationTick, setReadingHydrationTick] = useState(0);
+  const attemptedHydrationIdsRef = useRef(new Set<number>());
+
   const findBookById = useCallback(
     (id: number): BookEntry | null => {
+      void readingHydrationTick;
       const uploadedMatch = uploadedBooks.find((item) => item.id === id)?.book;
       if (uploadedMatch) return uploadedMatch;
       return TOP_100_BOOKS.find((b) => b.id === id) ?? getCachedArchiveBook(id);
     },
-    [uploadedBooks]
+    [uploadedBooks, readingHydrationTick]
   );
+
+  useEffect(() => {
+    const missingIds = Object.values(progressMap)
+      .filter((p) => p.currentPage > 1 && p.bookId > 0)
+      .map((p) => p.bookId)
+      .filter((id) => !findBookById(id) && !attemptedHydrationIdsRef.current.has(id));
+
+    if (missingIds.length === 0) return;
+
+    let cancelled = false;
+    for (const id of missingIds.slice(0, 12)) {
+      attemptedHydrationIdsRef.current.add(id);
+      void fetchArchiveBookById(id)
+        .then((fetched) => {
+          if (cancelled || !fetched) return;
+          persistReadingArchiveBook(fetched);
+          setReadingHydrationTick((n) => n + 1);
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [progressMap, findBookById]);
 
   const featuredBook = useMemo(() => {
     if (lastRead) {
@@ -1126,6 +1163,10 @@ export default function App() {
     (progress: LastReadProgress) => {
       setLastRead(progress);
       writeLastProgress(progress);
+      const trackedBook = findBookById(progress.bookId);
+      if (trackedBook && trackedBook.id > 0) {
+        persistReadingArchiveBook(trackedBook);
+      }
       setProgressMap((prev) => ({
         ...prev,
         [String(progress.bookId)]: progress,
@@ -1140,7 +1181,7 @@ export default function App() {
         }, 1500);
       }
     },
-    [user]
+    [user, findBookById]
   );
 
   const handleToggleSiteTheme = useCallback(
@@ -1223,7 +1264,7 @@ export default function App() {
     return list;
   }, [lastRead, findBookById]);
 
-  const currentlyReadingBooks = useMemo(() => {
+  const allCurrentlyReadingBooks = useMemo(() => {
     const entries = Object.values(progressMap)
       .filter((p) => p.currentPage > 1)
       .sort((a, b) => b.updatedAt - a.updatedAt);
@@ -1237,7 +1278,7 @@ export default function App() {
         books.push(b);
       }
     }
-    return books.slice(0, 6);
+    return books;
   }, [progressMap, findBookById]);
 
   const uploadedBadges = useMemo(() => {
@@ -1341,13 +1382,13 @@ export default function App() {
           />
 
           <div className="flex flex-col gap-14 pb-6">
-            {currentlyReadingBooks.length > 0 && (
-              <BookshelfRow
-                title="Currently Reading"
-                countBadge={`${currentlyReadingBooks.length} Active`}
-                books={currentlyReadingBooks}
-                badgeByBookId={uploadedBadges}
+            {allCurrentlyReadingBooks.length > 0 && (
+              <CurrentlyReadingShelf
+                books={allCurrentlyReadingBooks}
                 progressMap={progressMap}
+                badgeByBookId={uploadedBadges}
+                actionLabel={`All Books (${allCurrentlyReadingBooks.length})`}
+                onAction={() => navigate('/currently-reading')}
                 onSelectBook={(book) => cacheArchiveBook(book)}
               />
             )}
@@ -1355,8 +1396,6 @@ export default function App() {
             <BookshelfRow
               title="Essential Classics"
               subtitle="Masterpieces of literature preserved in archival format"
-              actionLabel={`Full shelf (${TOP_100_BOOKS.length})`}
-              onAction={() => updateLibraryParams({ tab: 'all-books', genre: 'All' })}
               books={essentialClassicsShelf}
               onSelectBook={(book) => cacheArchiveBook(book)}
             />
@@ -1821,6 +1860,17 @@ export default function App() {
             <Route path="/accessibility" element={<AccessibilityPage />} />
             <Route path="/changelog" element={<ChangelogPage />} />
             <Route path="/sitemap" element={<HtmlSitemapPage />} />
+            <Route
+              path="/currently-reading"
+              element={
+                <CurrentlyReadingPage
+                  books={allCurrentlyReadingBooks}
+                  progressMap={progressMap}
+                  badgeByBookId={uploadedBadges}
+                  onSelectBook={(book) => cacheArchiveBook(book)}
+                />
+              }
+            />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </Suspense>

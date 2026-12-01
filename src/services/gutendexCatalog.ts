@@ -52,6 +52,7 @@ const ARCHIVE_ACCENTS = [
 const TOP_BOOK_MAP = new Map<number, BookEntry>(TOP_100_BOOKS.map((b) => [b.id, b]));
 const DYNAMIC_CACHE_STORAGE_KEY = 'voluma_gutendex_books_v1';
 const SAVED_DYNAMIC_STORAGE_KEY = 'voluma_saved_dynamic_books_v1';
+const READING_DYNAMIC_STORAGE_KEY = 'voluma_reading_archive_books_v1';
 
 const dynamicBookMemory = new Map<number, BookEntry>();
 const inFlightBookLookups = new Map<number, Promise<BookEntry | null>>();
@@ -77,6 +78,7 @@ function hydrateMemoryFromStorage(): void {
   for (const mapObj of [
     loadStoredBookMap(window.sessionStorage, DYNAMIC_CACHE_STORAGE_KEY),
     loadStoredBookMap(window.localStorage, SAVED_DYNAMIC_STORAGE_KEY),
+    loadStoredBookMap(window.localStorage, READING_DYNAMIC_STORAGE_KEY),
   ]) {
     for (const entry of Object.values(mapObj)) {
       if (entry && typeof entry.id === 'number' && entry.id > 0) {
@@ -112,6 +114,20 @@ export function persistSavedDynamicBook(book: BookEntry, isSaved: boolean): void
       delete existing[String(book.id)];
     }
     window.localStorage.setItem(SAVED_DYNAMIC_STORAGE_KEY, JSON.stringify(existing));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function persistReadingArchiveBook(book: BookEntry): void {
+  if (typeof window === 'undefined' || book.id <= 0 || TOP_BOOK_MAP.has(book.id)) return;
+  try {
+    const existing = loadStoredBookMap(window.localStorage, READING_DYNAMIC_STORAGE_KEY);
+    existing[String(book.id)] = book;
+    const entries = Object.entries(existing);
+    const trimmed =
+      entries.length > 80 ? Object.fromEntries(entries.slice(entries.length - 80)) : existing;
+    window.localStorage.setItem(READING_DYNAMIC_STORAGE_KEY, JSON.stringify(trimmed));
   } catch {
     // Ignore storage quota errors
   }
