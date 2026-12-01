@@ -9,7 +9,6 @@ import {
   Moon,
   Search,
   Shield,
-  SlidersHorizontal,
   Sun,
   WifiOff,
   X,
@@ -27,7 +26,6 @@ interface AppShellProps {
   onOpenUpload: () => void;
   searchQuery: string;
   onSearchChange: (value: string) => void;
-  onOpenFilters: () => void;
   siteTheme: SiteTheme;
   onToggleSiteTheme: (event?: ReactMouseEvent<HTMLButtonElement>) => void;
   continueBook: BookEntry;
@@ -91,7 +89,6 @@ export function AppShell({
   onOpenUpload,
   searchQuery,
   onSearchChange,
-  onOpenFilters,
   siteTheme,
   onToggleSiteTheme,
   continueBook,
@@ -213,15 +210,6 @@ export function AppShell({
                 </button>
               );
             })}
-
-            <button
-              type="button"
-              onClick={onOpenUpload}
-              className="flex items-center gap-3 rounded-full px-3.5 py-2.5 text-left text-[13px] font-medium text-[#4d4540] transition-all hover:bg-[#f7f3ed] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:bg-[#221f1b] dark:hover:text-[#f4efe6]"
-            >
-              <FileUp className="h-[18px] w-[18px] shrink-0" />
-              <span>Upload PDF / TXT</span>
-            </button>
           </nav>
         </div>
 
@@ -395,7 +383,6 @@ export function AppShell({
               [
                 { id: 'home', label: 'Shelves' },
                 { id: 'all-books', label: 'All Books' },
-                { id: 'my-library', label: 'PDFs' },
               ] as const
             ).map((tab) => {
               const active = activeNav === tab.id;
@@ -404,7 +391,7 @@ export function AppShell({
                   key={tab.id}
                   type="button"
                   onClick={() => onSelectNav(tab.id)}
-                  className={`rounded-full px-3.5 py-1 text-[13px] transition-all ${
+                  className={`cursor-pointer rounded-full px-3.5 py-1 text-[13px] transition-all ${
                     active
                       ? 'bg-white font-semibold text-[#1c1c18] shadow-[0_2px_4px_rgba(28,25,23,0.06)] dark:bg-[#1c1a17] dark:text-[#f4efe6]'
                       : 'font-medium text-[#4d4540] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:text-[#f4efe6]'
@@ -414,6 +401,14 @@ export function AppShell({
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={onOpenUpload}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1 text-[13px] font-medium text-[#4d4540] transition-all hover:bg-white/70 hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:bg-[#1c1a17]/70 dark:hover:text-[#f4efe6]"
+            >
+              <FileUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Upload PDF / TXT</span>
+            </button>
           </div>
 
           {/* Search Pill + Filter + Mobile Controls */}
@@ -446,16 +441,6 @@ export function AppShell({
                 </span>
               )}
             </div>
-
-            <button
-              type="button"
-              onClick={onOpenFilters}
-              title="Filter shelves & genres"
-              aria-label="Filter shelves and genres"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#d0c4be]/50 bg-white text-[#4d4540] shadow-xs transition-colors hover:bg-[#f7f3ed] hover:text-[#1c1c18] dark:border-[#322d27] dark:bg-[#221f1b] dark:text-[#b5aba0] dark:hover:bg-[#28241f] dark:hover:text-[#f4efe6]"
-            >
-              <SlidersHorizontal className="h-4 w-4" />
-            </button>
 
             {/* Mobile/Tablet Theme & Auth Actions */}
             <button

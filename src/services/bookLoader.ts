@@ -1,7 +1,18 @@
-import type { BookEntry, BookPage, LoadedBook } from '../types/book';
+import { OL_BOOK_ID_OFFSET, type BookEntry, type BookPage, type LoadedBook } from '../types/book';
 import { createEditorialPlateDataUrl } from '../utils/editorialPlates';
 import { validateUploadedBookFile } from '../utils/fileValidation';
 import { createLocalBookId, getUploadedBookData } from '../utils/uploadedBooksStorage';
+import { fetchArchiveBookById } from './gutendexCatalog';
+
+function cleanInternetArchiveText(rawText: string): string {
+  return rawText
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\f+/g, '\n\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{4,}/g, '\n\n\n')
+    .trim();
+}
 
 const TARGET_WORDS_PER_PAGE = 220;
 const MIN_WORDS_PER_PAGE = 185;
@@ -734,6 +745,65 @@ async function resolveAndCacheBook(book: BookEntry): Promise<LoadedBook> {
 
     bookCache.set(book.id, loaded);
     return loaded;
+  }
+
+  // Handle Open Library / Internet Archive Open-Access books (ebook_access:public)
+  if (book.iaId || (book.iaIds && book.iaIds.length > 0) || book.id >= OL_BOOK_ID_OFFSET) {
+    let resolvedIaIds: string[] =
+      book.iaIds && book.iaIds.length > 0
+        ? [...book.iaIds]
+        : book.iaId
+          ? [book.iaId]
+          : [];
+    if (resolvedIaIds.length === 0 && book.id >= OL_BOOK_ID_OFFSET) {
+      const meta = await fetchArchiveBookById(book.id);
+      if (meta?.iaIds && meta.iaIds.length > 0) {
+        resolvedIaIds = [...meta.iaIds];
+      } else if (meta?.iaId) {
+        resolvedIaIds = [meta.iaId];
+      }
+    }
+
+    if (resolvedIaIds.length > 0) {
+      const params = new URLSearchParams({
+        iaIds: resolvedIaIds.slice(0, 5).join(','),
+        title: book.title,
+        author: book.author,
+      });
+      const iaRes = await fetchWithTimeout(`/api/gutenberg?${params.toString()}`, 22000);
+      if (iaRes.ok) {
+        const formatHeader = iaRes.headers.get('X-Voluma-Format');
+        const contentType = iaRes.headers.get('Content-Type') ?? '';
+        if (formatHeader === 'pdf' || contentType.includes('application/pdf')) {
+          const buffer = await iaRes.arrayBuffer();
+          const { loadPdfFromBuffer } = await import('./pdfLoader');
+          const loadedPdf = await loadPdfFromBuffer(buffer, book);
+          bookCache.set(book.id, loadedPdf);
+          return loadedPdf;
+        }
+
+        const rawText = await iaRes.text();
+        const cleaned = cleanInternetArchiveText(rawText);
+        if (cleaned.length >= 250) {
+          const pages = paginateText(cleaned, book);
+          const totalWords = pages.reduce((sum, page) => sum + countWords(page.text), 0);
+          const loaded: LoadedBook = {
+            bookId: book.id,
+            title: book.title,
+            author: book.author,
+            pages,
+            source: 'openlibrary',
+            totalWords,
+          };
+          bookCache.set(book.id, loaded);
+          return loaded;
+        }
+      }
+    }
+
+    throw new Error(
+      `No readable open-access full text could be extracted for "${book.title}".`
+    );
   }
 
   try {

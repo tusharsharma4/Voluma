@@ -23,8 +23,22 @@ import {
 import { Link } from 'react-router-dom';
 import { TOP_100_BOOKS } from '../data/top100Books';
 import { getCachedBook, loadBookPages } from '../services/bookLoader';
-import type { BookEntry, LastReadProgress, LoadedBook } from '../types/book';
+import { fetchOpenLibraryDetails } from '../services/gutendexCatalog';
+import type {
+  BookEntry,
+  LastReadProgress,
+  LoadedBook,
+  OpenLibraryWorkDetails,
+} from '../types/book';
 import { EditorialCover } from './EditorialCover';
+
+function formatOpenLibraryProse(raw: string): string {
+  return raw
+    .replace(/\r\n?/g, '\n')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
 
 interface BookDetailsViewProps {
   book: BookEntry;
@@ -36,6 +50,7 @@ interface BookDetailsViewProps {
   onQuickReadOpenChange?: (open: boolean) => void;
   onSelectBook?: (book: BookEntry) => void;
   onExploreGenre?: (genre: BookEntry['genre']) => void;
+  onExploreSubject?: (subject: string) => void;
   onBack: () => void;
 }
 
@@ -127,6 +142,7 @@ export function BookDetailsView({
   onQuickReadOpenChange,
   onSelectBook,
   onExploreGenre,
+  onExploreSubject,
   onBack,
 }: BookDetailsViewProps) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -134,6 +150,7 @@ export function BookDetailsView({
   const [prefetchedBook, setPrefetchedBook] = useState<LoadedBook | null>(
     () => getCachedBook(book.id) ?? null
   );
+  const [olDetails, setOlDetails] = useState<OpenLibraryWorkDetails | null>(null);
   const [isQuickReadOpen, setIsQuickReadOpen] = useState(false);
   const [quickReadError, setQuickReadError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'typography' | 'controls'>('overview');
@@ -170,6 +187,24 @@ export function BookDetailsView({
           );
         }
       });
+
+    return () => controller.abort();
+  }, [book]);
+
+  useEffect(() => {
+    if (book.id < 0) {
+      setOlDetails(null);
+      return;
+    }
+    setOlDetails(null);
+    const controller = new AbortController();
+    fetchOpenLibraryDetails(book, controller.signal)
+      .then((details) => {
+        if (!controller.signal.aborted) {
+          setOlDetails(details);
+        }
+      })
+      .catch(() => {});
 
     return () => controller.abort();
   }, [book]);
@@ -622,12 +657,53 @@ export function BookDetailsView({
             </div>
 
             {activeTab === 'overview' && (
-              <div className="flex flex-col gap-3 text-[15px] leading-relaxed text-[#1c1c18] dark:text-[#f4efe6]">
-                <p>{book.summary}</p>
+              <div className="flex flex-col gap-4 text-[15px] leading-relaxed text-[#1c1c18] dark:text-[#f4efe6]">
+                <p className="whitespace-pre-line">
+                  {olDetails?.description
+                    ? formatOpenLibraryProse(olDetails.description)
+                    : book.summary}
+                </p>
+
+                {olDetails?.author?.bio && (
+                  <div className="rounded-xl border border-[#d0c4be]/40 bg-[#f7f3ed]/80 p-4 dark:border-[#322d27] dark:bg-[#221f1b]/75">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <span className="text-[11px] font-bold tracking-wider uppercase text-[#7d562d] dark:text-[#f0bd8b]">
+                        About {olDetails.author.name}
+                      </span>
+                      {(olDetails.author.birthDate || olDetails.author.deathDate) && (
+                        <span className="text-[11px] text-[#7e7570] dark:text-[#a19589]">
+                          {olDetails.author.birthDate ?? '?'} – {olDetails.author.deathDate ?? ''}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1.5 line-clamp-4 text-xs leading-relaxed text-[#4d4540] dark:text-[#b5aba0]">
+                      {formatOpenLibraryProse(olDetails.author.bio)}
+                    </p>
+                  </div>
+                )}
+
+                {olDetails && olDetails.subjects.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-bold tracking-wider uppercase text-[#7e7570] dark:text-[#a19589]">
+                      Subjects:
+                    </span>
+                    {olDetails.subjects.slice(0, 7).map((subj) => (
+                      <button
+                        key={subj}
+                        type="button"
+                        onClick={() => onExploreSubject?.(subj)}
+                        className="cursor-pointer rounded-full border border-[#d0c4be]/55 bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#4d4540] transition hover:border-[#7d562d] hover:text-[#7d562d] dark:border-[#322d27] dark:bg-[#1c1a17] dark:text-[#b5aba0] dark:hover:border-[#f0bd8b] dark:hover:text-[#f0bd8b]"
+                      >
+                        {subj}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 <p className="text-sm text-[#4d4540] dark:text-[#b5aba0]">
                   Set across calibrated spread margins with natural paper grain, arched gutter
-                  curvature, and embedded vintage plates, this Voluma edition restores the calm
-                  physical rhythm of reading a linen-bound hardcover volume.
+                  curvature, and crisp archival layout, this Voluma edition restores the calm
+                  physical rhythm of reading a hardcover volume in 3D.
                 </p>
               </div>
             )}

@@ -26,6 +26,7 @@ import { useSmoothScroll } from './hooks/useSmoothScroll';
 import { logConsentedPageView } from './lib/firebase';
 import { deleteCachedBook, setCachedBook } from './services/bookLoader';
 import {
+  browseOpenLibrarySubject,
   cacheArchiveBook,
   fetchArchiveBookById,
   getCachedArchiveBook,
@@ -138,6 +139,19 @@ function pageToSpread(pageNumber: number): number {
   return Math.floor(pageNumber / 2);
 }
 
+const GENRE_TO_SUBJECT: Record<BookGenre, string> = {
+  Fiction: 'fiction',
+  'Sci-Fi': 'science fiction',
+  Fantasy: 'fantasy',
+  Mystery: 'mystery',
+  Philosophy: 'philosophy',
+  History: 'history',
+  Romance: 'romance',
+  Horror: 'horror',
+  Adventure: 'adventure',
+  Classics: 'classics',
+};
+
 function parseGenreParam(raw: string | null): GenreFilter {
   if (!raw || raw === 'All') return 'All';
   return BOOK_GENRES.includes(raw as BookGenre) ? (raw as BookGenre) : 'All';
@@ -161,6 +175,7 @@ interface BookRouteProps {
   onQuickReadOpenChange: (open: boolean) => void;
   onSelectBook: (book: BookEntry) => void;
   onExploreGenre: (genre: BookEntry['genre']) => void;
+  onExploreSubject?: (subject: string) => void;
   onProgressChange: (progress: LastReadProgress) => void;
 }
 
@@ -233,6 +248,7 @@ function BookDetailsRoute({
   onQuickReadOpenChange,
   onSelectBook,
   onExploreGenre,
+  onExploreSubject,
 }: Omit<BookRouteProps, 'prefetchedRef' | 'onProgressChange'>) {
   const navigate = useNavigate();
   const { bookId } = useParams<{ bookId: string }>();
@@ -320,6 +336,7 @@ function BookDetailsRoute({
       onQuickReadOpenChange={onQuickReadOpenChange}
       onSelectBook={onSelectBook}
       onExploreGenre={onExploreGenre}
+      onExploreSubject={onExploreSubject}
       onBack={() => {
         onQuickReadOpenChange(false);
         navigate('/');
@@ -508,6 +525,7 @@ export default function App() {
   }, [consent?.analytics, location.pathname, location.search]);
 
   const searchQuery = !isReadRoute && !isDetailsRoute ? searchParams.get('q') ?? '' : '';
+  const selectedSubject = !isReadRoute && !isDetailsRoute ? (searchParams.get('subject') ?? '').trim() : '';
   const selectedGenre: GenreFilter =
     !isReadRoute && !isDetailsRoute ? parseGenreParam(searchParams.get('genre')) : 'All';
   const sortBy: SortOption =
@@ -519,7 +537,11 @@ export default function App() {
       ? 'saved'
       : rawTab === 'my-library'
         ? 'my-library'
-        : rawTab === 'all-books' || selectedGenre !== 'All' || sortBy !== 'popular' || searchQuery.trim().length > 0
+        : rawTab === 'all-books' ||
+            selectedGenre !== 'All' ||
+            sortBy !== 'popular' ||
+            searchQuery.trim().length > 0 ||
+            selectedSubject.length > 0
           ? 'all-books'
           : 'home';
   const activeSection: LibrarySection = activeNav === 'saved' ? 'saved' : 'library';
@@ -550,14 +572,28 @@ export default function App() {
     (updates: {
       q?: string;
       genre?: GenreFilter;
+      subject?: string;
       sort?: SortOption;
       tab?: ShellNavKey | LibrarySection;
     }) => {
       const next = new URLSearchParams(location.pathname === '/' ? searchParams : undefined);
 
       if (updates.q !== undefined) {
-        if (updates.q.trim()) next.set('q', updates.q);
-        else next.delete('q');
+        if (updates.q.trim()) {
+          next.set('q', updates.q);
+          next.delete('subject');
+        } else {
+          next.delete('q');
+        }
+      }
+      if (updates.subject !== undefined) {
+        if (updates.subject.trim()) {
+          next.set('subject', updates.subject.trim());
+          next.set('tab', 'all-books');
+          next.delete('q');
+        } else {
+          next.delete('subject');
+        }
       }
       if (updates.genre !== undefined) {
         if (updates.genre !== 'All') next.set('genre', updates.genre);
@@ -572,6 +608,7 @@ export default function App() {
           next.set('tab', updates.tab);
         } else {
           next.delete('tab');
+          next.delete('subject');
         }
       }
 
@@ -723,7 +760,7 @@ export default function App() {
             nextPage: null,
             isLoading: false,
             isLoadingMore: false,
-            error: 'Unable to reach Project Gutenberg search right now.',
+            error: 'Unable to complete search right now. Please try again.',
           });
         });
     }, 450);
@@ -734,16 +771,152 @@ export default function App() {
     };
   }, [searchQuery, activeSection]);
 
-  const handleLoadMoreArchive = useCallback(() => {
-    const nextPage = archiveSearchState.nextPage;
+  const handleLoadMoreArchive = useCallback(async () => {
+    const startPage = archiveSearchState.nextPage;
     const currentQuery = archiveSearchState.query;
-    if (!nextPage || archiveSearchState.isLoadingMore) return;
+    if (!startPage || archiveSearchState.isLoadingMore) return;
 
     setArchiveSearchState((prev) => ({ ...prev, isLoadingMore: true, error: null }));
-    searchGutendexArchive(currentQuery, { page: nextPage })
+
+    try {
+      const existingIds = new Set(archiveSearchState.books.map((b) => b.id));
+      const collected: BookEntry[] = [];
+      let cursorPage: number | null = startPage;
+      let latestTotal = archiveSearchState.totalCount;
+      let hops = 0;
+
+      while (cursorPage && hops < 3) {
+        hops += 1;
+        const res = await searchGutendexArchive(currentQuery, { page: cursorPage });
+        latestTotal = res.totalCount;
+        for (const b of res.books) {
+          if (!existingIds.has(b.id)) {
+            existingIds.add(b.id);
+            collected.push(b);
+          }
+        }
+        cursorPage = res.nextPage;
+        if (collected.length > 0) break;
+      }
+
+      setArchiveSearchState((prev) => {
+        if (prev.query !== currentQuery) return prev;
+        return {
+          ...prev,
+          books: [...prev.books, ...collected],
+          totalCount: latestTotal,
+          nextPage: cursorPage,
+          isLoadingMore: false,
+          error: null,
+        };
+      });
+    } catch {
+      setArchiveSearchState((prev) => ({
+        ...prev,
+        isLoadingMore: false,
+        error: 'Could not load additional editions. Try clicking Load More again.',
+      }));
+    }
+  }, [
+    archiveSearchState.nextPage,
+    archiveSearchState.query,
+    archiveSearchState.isLoadingMore,
+    archiveSearchState.books,
+    archiveSearchState.totalCount,
+  ]);
+
+  const [subjectBrowseState, setSubjectBrowseState] = useState<{
+    subject: string;
+    books: BookEntry[];
+    totalCount: number;
+    nextPage: number | null;
+    isLoading: boolean;
+    isLoadingMore: boolean;
+    error: string | null;
+  }>({
+    subject: '',
+    books: [],
+    totalCount: 0,
+    nextPage: null,
+    isLoading: false,
+    isLoadingMore: false,
+    error: null,
+  });
+
+  const activeArchiveSubject =
+    activeSection === 'library' && searchQuery.trim() === ''
+      ? selectedSubject.length >= 2
+        ? selectedSubject
+        : selectedGenre !== 'All'
+          ? GENRE_TO_SUBJECT[selectedGenre]
+          : ''
+      : '';
+
+  useEffect(() => {
+    if (activeArchiveSubject.length < 2) {
+      setSubjectBrowseState({
+        subject: '',
+        books: [],
+        totalCount: 0,
+        nextPage: null,
+        isLoading: false,
+        isLoadingMore: false,
+        error: null,
+      });
+      return;
+    }
+
+    const controller = new AbortController();
+    setSubjectBrowseState({
+      subject: activeArchiveSubject,
+      books: [],
+      totalCount: 0,
+      nextPage: null,
+      isLoading: true,
+      isLoadingMore: false,
+      error: null,
+    });
+
+    browseOpenLibrarySubject(activeArchiveSubject, { page: 1, signal: controller.signal })
       .then((res) => {
-        setArchiveSearchState((prev) => {
-          if (prev.query !== currentQuery) return prev;
+        if (controller.signal.aborted) return;
+        setSubjectBrowseState({
+          subject: activeArchiveSubject,
+          books: res.books,
+          totalCount: res.totalCount,
+          nextPage: res.nextPage,
+          isLoading: false,
+          isLoadingMore: false,
+          error: null,
+        });
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setSubjectBrowseState({
+          subject: activeArchiveSubject,
+          books: [],
+          totalCount: 0,
+          nextPage: null,
+          isLoading: false,
+          isLoadingMore: false,
+          error: 'Unable to load archive books for this category right now.',
+        });
+      });
+
+    return () => controller.abort();
+  }, [activeArchiveSubject]);
+
+  const handleLoadMoreSubject = useCallback(() => {
+    const nextPage = subjectBrowseState.nextPage;
+    const currentSubject = subjectBrowseState.subject;
+    if (!nextPage || subjectBrowseState.isLoadingMore) return;
+
+    setSubjectBrowseState((prev) => ({ ...prev, isLoadingMore: true, error: null }));
+    browseOpenLibrarySubject(currentSubject, { page: nextPage })
+      .then((res) => {
+        setSubjectBrowseState((prev) => {
+          if (prev.subject !== currentSubject) return prev;
           const seen = new Set(prev.books.map((b) => b.id));
           const merged = [...prev.books];
           for (const b of res.books) {
@@ -762,13 +935,17 @@ export default function App() {
         });
       })
       .catch(() => {
-        setArchiveSearchState((prev) => ({
+        setSubjectBrowseState((prev) => ({
           ...prev,
           isLoadingMore: false,
-          error: 'Could not load additional editions.',
+          error: 'Could not load more Open Library editions.',
         }));
       });
-  }, [archiveSearchState.nextPage, archiveSearchState.query, archiveSearchState.isLoadingMore]);
+  }, [
+    subjectBrowseState.nextPage,
+    subjectBrowseState.subject,
+    subjectBrowseState.isLoadingMore,
+  ]);
 
   const savedSet = useMemo(() => new Set(savedIds), [savedIds]);
 
@@ -857,6 +1034,19 @@ export default function App() {
     const curatedIds = new Set(filteredBooks.map((b) => b.id));
     return archiveSearchState.books.filter((b) => !curatedIds.has(b.id));
   }, [activeSection, searchQuery, filteredBooks, archiveSearchState.books]);
+
+  const visibleGenreArchiveBooks = useMemo(() => {
+    if (!activeArchiveSubject) return [];
+    const curatedIds = new Set(filteredBooks.map((b) => b.id));
+    const list = subjectBrowseState.books.filter((b) => !curatedIds.has(b.id));
+    if (sortBy === 'title') {
+      return [...list].sort((a, b) => a.title.localeCompare(b.title));
+    }
+    if (sortBy === 'year') {
+      return [...list].sort((a, b) => a.year - b.year);
+    }
+    return list;
+  }, [activeArchiveSubject, filteredBooks, subjectBrowseState.books, sortBy]);
 
   const handleLaunch3D = useCallback(
     (book: BookEntry, prefetched?: LoadedBook | null, pageOverride?: number) => {
@@ -952,14 +1142,6 @@ export default function App() {
     },
     [user]
   );
-
-  const handleJumpToGenres = useCallback(() => {
-    updateLibraryParams({ tab: 'all-books' });
-    window.setTimeout(() => {
-      const el = document.getElementById('genre-bar');
-      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 60);
-  }, [updateLibraryParams]);
 
   const handleToggleSiteTheme = useCallback(
     (event?: MouseEvent<HTMLButtonElement>) => {
@@ -1105,10 +1287,14 @@ export default function App() {
   const homeSeoProps = {
     title: 'Voluma — Free Books Online | Interactive 3D Literary Library',
     description:
-      'Read free books online in Voluma’s interactive 3D book reader. Explore curated classics, search 70,000+ Project Gutenberg editions, or open private PDFs.',
+      'Read free books online in Voluma’s interactive 3D book reader. Explore curated classics, search Gutenberg & Open Library open-access editions, or open private PDFs.',
     canonicalPath: '/',
     ogType: 'website' as const,
-    noindex: activeNav === 'saved' || activeNav === 'my-library' || searchQuery.trim().length > 0,
+    noindex:
+      activeNav === 'saved' ||
+      activeNav === 'my-library' ||
+      searchQuery.trim().length > 0 ||
+      selectedSubject.length > 0,
     jsonLd: {
       '@context': 'https://schema.org',
       '@graph': [
@@ -1140,6 +1326,7 @@ export default function App() {
   const showShelvesHome =
     activeNav === 'home' &&
     searchQuery.trim() === '' &&
+    selectedSubject === '' &&
     selectedGenre === 'All' &&
     sortBy === 'popular';
 
@@ -1158,8 +1345,6 @@ export default function App() {
               <BookshelfRow
                 title="Currently Reading"
                 countBadge={`${currentlyReadingBooks.length} Active`}
-                actionLabel="View Reading Log"
-                onAction={() => updateLibraryParams({ tab: 'my-library' })}
                 books={currentlyReadingBooks}
                 badgeByBookId={uploadedBadges}
                 progressMap={progressMap}
@@ -1287,19 +1472,6 @@ export default function App() {
                     </button>
                   </div>
                 ) : null}
-
-                {activeNav === 'my-library' && currentlyReadingBooks.length > 0 && (
-                  <div className="mt-12">
-                    <BookshelfRow
-                      title="Reading Progress"
-                      countBadge={`${currentlyReadingBooks.length} Active`}
-                      books={currentlyReadingBooks}
-                      badgeByBookId={uploadedBadges}
-                      progressMap={progressMap}
-                      onSelectBook={(book) => cacheArchiveBook(book)}
-                    />
-                  </div>
-                )}
               </section>
             )}
 
@@ -1312,61 +1484,137 @@ export default function App() {
               <>
                 <FilterBar
                   selectedGenre={selectedGenre}
-                  onSelectGenre={(genre) => updateLibraryParams({ genre })}
+                  onSelectGenre={(genre) => updateLibraryParams({ genre, subject: '' })}
                   sortBy={sortBy}
                   onSortChange={(sort) => updateLibraryParams({ sort })}
                 />
 
-                <CatalogGrid
-                  books={filteredBooks}
-                  emptyHeading={
-                    activeSection === 'saved'
-                      ? 'Your reading list is empty'
-                      : 'No matching editions found'
-                  }
-                  emptyBody={
-                    activeSection === 'saved'
-                      ? 'Open any book details page and select Add to Shelf, or upload a PDF/TXT to keep it here.'
-                      : 'Try adjusting your search or explore another shelf.'
-                  }
-                  hideEmptyState={
-                    activeSection === 'library' &&
-                    searchQuery.trim().length >= 2 &&
-                    (archiveSearchState.isLoading ||
-                      visibleArchiveBooks.length > 0 ||
-                      Boolean(archiveSearchState.error))
-                  }
-                  onSelectBook={(book) => cacheArchiveBook(book)}
-                  onResetFilters={handleResetFilters}
-                />
+                {selectedSubject.length >= 2 && activeSection === 'library' && searchQuery.trim() === '' && (
+                  <div className="mb-5 flex items-center gap-2">
+                    <span className="rounded-full bg-[#7d562d]/12 px-3 py-1 text-xs font-medium text-[#7d562d] dark:bg-[#f0bd8b]/15 dark:text-[#f0bd8b]">
+                      Topic: {selectedSubject}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => updateLibraryParams({ subject: '' })}
+                      className="cursor-pointer text-xs font-medium text-[#7e7570] underline hover:text-[#1c1c18] dark:text-[#a19589] dark:hover:text-[#f4efe6]"
+                    >
+                      Clear topic
+                    </button>
+                  </div>
+                )}
 
-                {activeSection === 'library' &&
-                  searchQuery.trim().length >= 2 &&
-                  (archiveSearchState.isLoading ||
-                    Boolean(archiveSearchState.error) ||
-                    visibleArchiveBooks.length > 0) && (
+                {selectedSubject.length < 2 && (
+                  <CatalogGrid
+                    books={filteredBooks}
+                    emptyHeading={
+                      activeSection === 'saved'
+                        ? 'Your reading list is empty'
+                        : 'No matching editions found'
+                    }
+                    emptyBody={
+                      activeSection === 'saved'
+                        ? 'Open any book details page and select Add to Shelf, or upload a PDF/TXT to keep it here.'
+                        : 'Try adjusting your search or explore another shelf.'
+                    }
+                    hideEmptyState={
+                      activeSection === 'library' && searchQuery.trim().length >= 2
+                    }
+                    onSelectBook={(book) => cacheArchiveBook(book)}
+                    onResetFilters={handleResetFilters}
+                  />
+                )}
+
+                {activeArchiveSubject.length >= 2 && (
+                  <section
+                    aria-label={`${selectedSubject || selectedGenre} Archive Editions`}
+                    className={
+                      selectedSubject.length >= 2
+                        ? 'py-4'
+                        : 'mt-4 border-t border-[#d0c4be]/40 py-8 dark:border-[#322d27]'
+                    }
+                  >
+                    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+                      <div>
+                        <h2 className="font-editorial text-2xl font-semibold text-[#1c1c18] sm:text-3xl dark:text-[#f4efe6]">
+                          {selectedSubject
+                            ? `Topic: ${selectedSubject}`
+                            : `More in ${selectedGenre}`}
+                          {!subjectBrowseState.isLoading && subjectBrowseState.totalCount > 0 && (
+                            <span className="ml-2 text-base font-normal text-[#7e7570] dark:text-[#a19589]">
+                              ({subjectBrowseState.totalCount.toLocaleString()} editions)
+                            </span>
+                          )}
+                        </h2>
+                      </div>
+                    </div>
+
+                    {subjectBrowseState.isLoading && visibleGenreArchiveBooks.length === 0 ? (
+                      <p className="py-4 text-sm text-[#4d4540] dark:text-[#b5aba0]">
+                        Finding readable {selectedSubject || selectedGenre} editions…
+                      </p>
+                    ) : subjectBrowseState.error && visibleGenreArchiveBooks.length === 0 ? (
+                      <p className="py-4 text-sm text-[#ba1a1a] dark:text-[#ff8a80]">
+                        {subjectBrowseState.error}
+                      </p>
+                    ) : visibleGenreArchiveBooks.length > 0 ? (
+                      <>
+                        <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-10 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                          {visibleGenreArchiveBooks.map((book) => (
+                            <BookCard
+                              key={book.id}
+                              book={book}
+                              badge="3D Ready"
+                              onSelect={(selected) => cacheArchiveBook(selected)}
+                            />
+                          ))}
+                        </div>
+
+                        {subjectBrowseState.nextPage && (
+                          <div className="mt-10 flex justify-center">
+                            <button
+                              type="button"
+                              onClick={handleLoadMoreSubject}
+                              disabled={subjectBrowseState.isLoadingMore}
+                              className="cursor-pointer rounded-full bg-[#1c1c18] px-6 py-2.5 text-xs font-semibold text-[#fdf9f3] transition-colors hover:bg-[#2e2a27] disabled:opacity-50 dark:bg-[#f4efe6] dark:text-[#141210] dark:hover:bg-white"
+                            >
+                              {subjectBrowseState.isLoadingMore
+                                ? 'Loading more editions…'
+                                : 'Load more editions'}
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    ) : selectedSubject ? (
+                      <p className="py-4 text-sm text-[#4d4540] dark:text-[#b5aba0]">
+                        No readable editions found under “{selectedSubject}”.
+                      </p>
+                    ) : null}
+                  </section>
+                )}
+
+                {activeSection === 'library' && searchQuery.trim().length >= 2 && (
                     <section
-                      aria-label="Project Gutenberg Archive Search Results"
+                      aria-label="Library Search Results"
                       className="mt-4 border-t border-[#d0c4be]/40 py-8 dark:border-[#322d27]"
                     >
                       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
                         <div>
-                          <p className="text-[10px] font-bold tracking-[0.18em] uppercase text-[#7d562d] dark:text-[#f0bd8b]">
-                            Full Public-Domain Archive
-                          </p>
-                          <h2 className="font-editorial mt-1 text-2xl font-semibold text-[#1c1c18] sm:text-3xl dark:text-[#f4efe6]">
+                          <h2 className="font-editorial text-2xl font-semibold text-[#1c1c18] sm:text-3xl dark:text-[#f4efe6]">
                             {archiveSearchState.isLoading
-                              ? `Searching 70,000+ books for “${searchQuery.trim()}”…`
-                              : archiveSearchState.totalCount > 0
-                                ? `${archiveSearchState.totalCount.toLocaleString()} editions in Project Gutenberg`
-                                : 'Project Gutenberg Archive'}
+                              ? `Searching for “${searchQuery.trim()}”…`
+                              : visibleArchiveBooks.length > 0
+                                ? `Results for “${searchQuery.trim()}” (${visibleArchiveBooks.length}${
+                                    archiveSearchState.nextPage ? '+' : ''
+                                  })`
+                                : `No matching books for “${searchQuery.trim()}”`}
                           </h2>
                         </div>
                       </div>
 
                       {archiveSearchState.isLoading && visibleArchiveBooks.length === 0 ? (
                         <p className="py-4 text-sm text-[#4d4540] dark:text-[#b5aba0]">
-                          Querying the Project Gutenberg catalog…
+                          Finding readable editions ready for 3D view…
                         </p>
                       ) : archiveSearchState.error && visibleArchiveBooks.length === 0 ? (
                         <p className="py-4 text-sm text-[#ba1a1a] dark:text-[#ff8a80]">
@@ -1379,27 +1627,43 @@ export default function App() {
                               <BookCard
                                 key={book.id}
                                 book={book}
-                                badge="Archive"
+                                badge="3D Ready"
                                 onSelect={(selected) => cacheArchiveBook(selected)}
                               />
                             ))}
                           </div>
 
-                          {archiveSearchState.nextPage && (
-                            <div className="mt-10 flex justify-center">
+                          <div className="mt-10 flex flex-col items-center gap-3">
+                            {archiveSearchState.error && (
+                              <p className="text-xs text-[#ba1a1a] dark:text-[#ff8a80]">
+                                {archiveSearchState.error}
+                              </p>
+                            )}
+                            {archiveSearchState.nextPage ? (
                               <button
                                 type="button"
-                                onClick={handleLoadMoreArchive}
+                                onClick={() => void handleLoadMoreArchive()}
                                 disabled={archiveSearchState.isLoadingMore}
-                                className="rounded-full bg-[#1c1c18] px-6 py-2.5 text-xs font-semibold text-[#fdf9f3] transition-colors hover:bg-[#2e2a27] disabled:opacity-50 dark:bg-[#f4efe6] dark:text-[#141210] dark:hover:bg-white"
+                                className="cursor-pointer rounded-full bg-[#1c1c18] px-6 py-2.5 text-xs font-semibold text-[#fdf9f3] transition-colors hover:bg-[#2e2a27] disabled:opacity-50 dark:bg-[#f4efe6] dark:text-[#141210] dark:hover:bg-white"
                               >
                                 {archiveSearchState.isLoadingMore
                                   ? 'Loading more editions…'
-                                  : 'Load more from Archive'}
+                                  : 'Load more editions'}
                               </button>
-                            </div>
-                          )}
+                            ) : (
+                              <p className="text-xs text-[#7e7570] dark:text-[#a19589]">
+                                End of matching results ({visibleArchiveBooks.length} shown).
+                              </p>
+                            )}
+                          </div>
                         </>
+                      ) : filteredBooks.length === 0 ? (
+                        <div className="py-6 text-sm text-[#4d4540] dark:text-[#b5aba0]">
+                          <p>
+                            No readable editions matched “{searchQuery.trim()}”. Try another title,
+                            author name, or browse by subject above.
+                          </p>
+                        </div>
                       ) : null}
                     </section>
                   )}
@@ -1486,7 +1750,6 @@ export default function App() {
         onOpenUpload={() => setIsUploadOpen(true)}
         searchQuery={searchQuery}
         onSearchChange={(val) => updateLibraryParams({ q: val })}
-        onOpenFilters={handleJumpToGenres}
         siteTheme={siteTheme}
         onToggleSiteTheme={handleToggleSiteTheme}
         continueBook={featuredBook}
@@ -1532,8 +1795,9 @@ export default function App() {
                   onQuickReadOpenChange={setIsQuickReadOpen}
                   onSelectBook={(book) => cacheArchiveBook(book)}
                   onExploreGenre={(genre) =>
-                    updateLibraryParams({ tab: 'all-books', genre })
+                    updateLibraryParams({ tab: 'all-books', genre, subject: '' })
                   }
+                  onExploreSubject={(subject) => updateLibraryParams({ subject })}
                 />
               }
             />

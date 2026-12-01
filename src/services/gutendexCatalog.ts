@@ -1,5 +1,5 @@
 import { TOP_100_BOOKS } from '../data/top100Books';
-import type { BookEntry, BookGenre } from '../types/book';
+import type { BookEntry, BookGenre, OpenLibraryWorkDetails } from '../types/book';
 
 interface GutendexAuthorRaw {
   name?: string;
@@ -16,6 +16,11 @@ interface GutendexBookRaw {
   summaries?: string[];
   languages?: string[];
   formats?: Record<string, string>;
+  archiveSource?: 'gutenberg' | 'openlibrary';
+  openLibraryKey?: string;
+  iaId?: string;
+  iaIds?: string[];
+  firstPublishYear?: number;
 }
 
 interface GutendexListResponse {
@@ -51,6 +56,9 @@ const SAVED_DYNAMIC_STORAGE_KEY = 'voluma_saved_dynamic_books_v1';
 const dynamicBookMemory = new Map<number, BookEntry>();
 const inFlightBookLookups = new Map<number, Promise<BookEntry | null>>();
 const searchMemoryCache = new Map<string, ArchiveSearchResult>();
+const subjectMemoryCache = new Map<string, ArchiveSearchResult>();
+const workDetailsCache = new Map<string, OpenLibraryWorkDetails | null>();
+const inFlightWorkDetails = new Map<string, Promise<OpenLibraryWorkDetails | null>>();
 
 function loadStoredBookMap(storage: Storage | undefined, key: string): Record<string, BookEntry> {
   if (!storage) return {};
@@ -180,23 +188,32 @@ export function mapGutendexBookToEntry(raw: GutendexBookRaw): BookEntry | null {
   const subjects = Array.isArray(raw.subjects) ? raw.subjects : [];
   const bookshelves = Array.isArray(raw.bookshelves) ? raw.bookshelves : [];
   const genre = inferGenre(subjects, bookshelves);
-  const year = inferApproxYear(authors);
+  const year =
+    typeof raw.firstPublishYear === 'number' && Number.isFinite(raw.firstPublishYear)
+      ? raw.firstPublishYear
+      : inferApproxYear(authors);
   const accentColor = ARCHIVE_ACCENTS[raw.id % ARCHIVE_ACCENTS.length] ?? '#7c2d12';
 
   const coverUrl =
     raw.formats?.['image/jpeg'] ||
-    `https://www.gutenberg.org/cache/epub/${raw.id}/pg${raw.id}.cover.medium.jpg`;
+    (raw.iaId
+      ? `https://archive.org/services/img/${encodeURIComponent(raw.iaId)}`
+      : `https://www.gutenberg.org/cache/epub/${raw.id}/pg${raw.id}.cover.medium.jpg`);
 
   const rawSummary = raw.summaries?.find((s) => typeof s === 'string' && s.trim().length > 20);
   const cleanTags = [...subjects, ...bookshelves.map((b) => b.replace(/^Category:\s*/i, ''))]
     .map((t) => t.replace(/--/g, ' · ').trim())
     .filter(Boolean)
     .slice(0, 3);
+  const archiveLabel =
+    raw.archiveSource === 'openlibrary'
+      ? 'Open Library / Internet Archive'
+      : 'Project Gutenberg';
   const summary = rawSummary
     ? rawSummary.replace(/\s+/g, ' ').trim()
     : cleanTags.length > 0
-      ? `Public-domain edition from Project Gutenberg (${cleanTags.join('; ')}).`
-      : `Public-domain volume #${raw.id} from the Project Gutenberg literary archive.`;
+      ? `Open-access edition from ${archiveLabel} (${cleanTags.join('; ')}).`
+      : `Open-access volume #${raw.id} from the ${archiveLabel} archive.`;
 
   return {
     id: raw.id,
@@ -207,6 +224,10 @@ export function mapGutendexBookToEntry(raw: GutendexBookRaw): BookEntry | null {
     coverUrl,
     accentColor,
     summary,
+    archiveSource: raw.archiveSource,
+    openLibraryKey: raw.openLibraryKey,
+    iaId: raw.iaId,
+    iaIds: Array.isArray(raw.iaIds) ? raw.iaIds : raw.iaId ? [raw.iaId] : undefined,
   };
 }
 
@@ -230,7 +251,7 @@ export async function fetchArchiveBookById(
 
   let shared = inFlightBookLookups.get(id);
   if (!shared) {
-    shared = fetch(`/api/gutenberg?metaBookId=${id}&v=3`, { signal })
+    shared = fetch(`/api/gutenberg?metaBookId=${id}&v=5`, { signal })
       .then(async (res) => {
         if (!res.ok) return null;
         const data = (await res.json()) as GutendexBookRaw;
@@ -265,7 +286,7 @@ export async function searchGutendexArchive(
   if (cached) return cached;
 
   const res = await fetch(
-    `/api/gutenberg?search=${encodeURIComponent(trimmed)}&page=${page}&v=3`,
+    `/api/gutenberg?search=${encodeURIComponent(trimmed)}&page=${page}&v=6`,
     { signal: options?.signal }
   );
   if (!res.ok) {
@@ -302,4 +323,89 @@ export async function searchGutendexArchive(
   }
   searchMemoryCache.set(cacheKey, result);
   return result;
+}
+
+export async function browseOpenLibrarySubject(
+  subject: string,
+  options?: { page?: number; signal?: AbortSignal }
+): Promise<ArchiveSearchResult> {
+  const trimmed = subject.trim();
+  const page = options?.page && options.page >= 1 ? Math.floor(options.page) : 1;
+  if (trimmed.length < 2) {
+    return { books: [], totalCount: 0, nextPage: null };
+  }
+
+  const cacheKey = `${trimmed.toLowerCase()}::${page}`;
+  const cached = subjectMemoryCache.get(cacheKey);
+  if (cached) return cached;
+
+  const res = await fetch(
+    `/api/gutenberg?subject=${encodeURIComponent(trimmed)}&page=${page}&v=5`,
+    { signal: options?.signal }
+  );
+  if (!res.ok) {
+    throw new Error(`Open Library subject lookup failed (${res.status})`);
+  }
+
+  const data = (await res.json()) as GutendexListResponse;
+  const rawResults = Array.isArray(data.results) ? data.results : [];
+  const books: BookEntry[] = [];
+  for (const item of rawResults) {
+    const mapped = mapGutendexBookToEntry(item);
+    if (mapped) {
+      cacheArchiveBook(mapped);
+      books.push(mapped);
+    }
+  }
+
+  const result: ArchiveSearchResult = {
+    books,
+    totalCount: typeof data.count === 'number' ? data.count : books.length,
+    nextPage: typeof data.nextPage === 'number' ? data.nextPage : null,
+  };
+
+  if (subjectMemoryCache.size > 30) {
+    const firstKey = subjectMemoryCache.keys().next().value;
+    if (firstKey !== undefined) subjectMemoryCache.delete(firstKey);
+  }
+  subjectMemoryCache.set(cacheKey, result);
+  return result;
+}
+
+export async function fetchOpenLibraryDetails(
+  book: BookEntry,
+  signal?: AbortSignal
+): Promise<OpenLibraryWorkDetails | null> {
+  if (book.id < 0) return null;
+  const cacheKey = book.openLibraryKey || `${book.id}:${book.title}:${book.author}`;
+  if (workDetailsCache.has(cacheKey)) {
+    return workDetailsCache.get(cacheKey) ?? null;
+  }
+
+  let pending = inFlightWorkDetails.get(cacheKey);
+  if (!pending) {
+    const params = new URLSearchParams({ olDetails: '1' });
+    if (book.openLibraryKey) {
+      params.set('workKey', book.openLibraryKey);
+    } else {
+      params.set('title', book.title);
+      params.set('author', book.author);
+    }
+
+    pending = fetch(`/api/gutenberg?${params.toString()}`, { signal })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        const data = (await res.json()) as OpenLibraryWorkDetails;
+        if (!data || typeof data.workKey !== 'string') return null;
+        workDetailsCache.set(cacheKey, data);
+        return data;
+      })
+      .catch(() => null)
+      .finally(() => {
+        inFlightWorkDetails.delete(cacheKey);
+      });
+    inFlightWorkDetails.set(cacheKey, pending);
+  }
+
+  return pending;
 }

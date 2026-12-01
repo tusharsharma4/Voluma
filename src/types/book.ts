@@ -15,6 +15,8 @@ export const BOOK_GENRES = [
 
 export type BookGenre = (typeof BOOK_GENRES)[number];
 
+export const OL_BOOK_ID_OFFSET = 1_000_000_000;
+
 export interface BookEntry {
   id: number;
   title: string;
@@ -24,6 +26,25 @@ export interface BookEntry {
   coverUrl: string;
   accentColor: string;
   summary: string;
+  archiveSource?: 'gutenberg' | 'openlibrary';
+  openLibraryKey?: string;
+  iaId?: string;
+  iaIds?: readonly string[];
+}
+
+export interface OpenLibraryWorkDetails {
+  workKey: string;
+  description?: string;
+  firstSentence?: string;
+  subjects: string[];
+  subjectPlaces?: string[];
+  author?: {
+    name: string;
+    bio?: string;
+    birthDate?: string;
+    deathDate?: string;
+    wikipedia?: string;
+  };
 }
 
 export type BookPageKind = 'cover-page' | 'body' | 'colophon' | 'pdf';
@@ -38,7 +59,7 @@ export interface BookPage {
   illustrationCaption?: string;
 }
 
-export type BookTextSource = 'gutendex' | 'local' | 'pdf';
+export type BookTextSource = 'gutendex' | 'openlibrary' | 'local' | 'pdf';
 
 export interface LoadedBook {
   bookId: number;
