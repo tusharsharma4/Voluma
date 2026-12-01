@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">
+  <ShortName>Voluma</ShortName>
+  <Description>Search 70,000+ public-domain books to read free online in 3D on Voluma.</Description>
+  <InputEncoding>UTF-8</InputEncoding>
+  <Image width="32" height="32" type="image/svg+xml">https://volumalibrary.vercel.app/favicon.svg</Image>
+  <Url type="text/html" method="get" template="https://volumalibrary.vercel.app/?q={searchTerms}" />
+  <Query role="example" searchTerms="Pride and Prejudice" />
+</OpenSearchDescription>

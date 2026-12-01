@@ -1,3 +1,5 @@
+import { isFunctionalStorageAllowed } from './consent';
+
 const STORAGE_KEY = 'voluma:sound-muted';
 
 class PageRustleSynthesizer {
@@ -20,6 +22,7 @@ class PageRustleSynthesizer {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
+    if (!isFunctionalStorageAllowed()) return;
     try {
       window.localStorage.setItem(STORAGE_KEY, String(muted));
     } catch {

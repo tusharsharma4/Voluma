@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, Home } from 'lucide-react';
 
@@ -17,6 +17,8 @@ interface EditorialDocPageProps {
   metaLine: string;
   lead: string;
   sections: readonly DocSection[];
+  headerAction?: ReactNode;
+  afterArticle?: ReactNode;
 }
 
 export function EditorialDocPage({
@@ -25,6 +27,8 @@ export function EditorialDocPage({
   metaLine,
   lead,
   sections,
+  headerAction,
+  afterArticle,
 }: EditorialDocPageProps) {
   const [activeId, setActiveId] = useState<string>(sections[0]?.id ?? '');
 
@@ -125,6 +129,7 @@ export function EditorialDocPage({
             <p className="mt-5 text-base leading-relaxed text-[#2C2A27] dark:text-[#D9D4CB]">
               {lead}
             </p>
+            {headerAction && <div className="mt-5">{headerAction}</div>}
           </header>
 
           <div className="divide-y divide-[#EAE7E1] dark:divide-[#2A2825]">
@@ -179,6 +184,7 @@ export function EditorialDocPage({
               </section>
             ))}
           </div>
+          {afterArticle && <div className="mt-8 border-t border-[#EAE7E1] pt-8 dark:border-[#2A2825]">{afterArticle}</div>}
         </article>
       </div>
     </div>

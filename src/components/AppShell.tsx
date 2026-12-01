@@ -8,8 +8,10 @@ import {
   LogOut,
   Moon,
   Search,
+  Shield,
   SlidersHorizontal,
   Sun,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -32,6 +34,8 @@ interface AppShellProps {
   continueProgress: LastReadProgress | null;
   authNotice: string | null;
   onDismissAuthNotice: () => void;
+  isOffline?: boolean;
+  onOpenPrivacySettings?: () => void;
   footer: ReactNode;
   children: ReactNode;
 }
@@ -94,6 +98,8 @@ export function AppShell({
   continueProgress,
   authNotice,
   onDismissAuthNotice,
+  isOffline = false,
+  onOpenPrivacySettings,
   footer,
   children,
 }: AppShellProps) {
@@ -166,13 +172,20 @@ export function AppShell({
 
   return (
     <div className="min-h-screen bg-[#fdf9f3] text-[#1c1c18] dark:bg-[#141210] dark:text-[#f4efe6]">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:rounded-full focus:bg-[#1c1c18] focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-[#fdf9f3] focus:shadow-lg dark:focus:bg-[#f4efe6] dark:focus:text-[#141210]"
+      >
+        Skip to main content
+      </a>
+
       {/* Fixed Left Sidebar (Desktop >= 1024px) */}
       <aside className="fixed top-0 left-0 z-40 hidden h-screen w-60 flex-col justify-between border-r border-[#d0c4be]/45 bg-white p-5 lg:flex dark:border-[#322d27] dark:bg-[#1c1a17]">
         <div className="flex flex-col gap-6">
           <button
             type="button"
             onClick={() => onSelectNav('home')}
-            className="flex items-center gap-3 px-1 text-left focus:outline-none"
+            className="flex items-center gap-3 rounded-lg px-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7d562d]"
           >
             <VolumaMark className="h-8 w-8 shrink-0" />
             <span className="font-editorial text-[20px] font-semibold tracking-tight text-[#1c1c18] dark:text-[#f4efe6]">
@@ -269,7 +282,7 @@ export function AppShell({
                 <button
                   type="button"
                   onClick={() => setAccountMenuOpen((prev) => !prev)}
-                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left focus:outline-none"
+                  className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7d562d]"
                 >
                   {safePhotoUrl ? (
                     <img
@@ -305,6 +318,19 @@ export function AppShell({
                         </p>
                       )}
                     </div>
+                    {onOpenPrivacySettings && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          onOpenPrivacySettings();
+                        }}
+                        className="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs text-[#4d4540] hover:bg-[#f7f3ed] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:bg-[#28241f] dark:hover:text-[#f4efe6]"
+                      >
+                        <Shield className="h-3.5 w-3.5" />
+                        <span>Privacy &amp; Account Data</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -480,6 +506,20 @@ export function AppShell({
           </div>
         </header>
 
+        {isOffline && (
+          <div
+            role="status"
+            className="border-b border-[#d0c4be]/40 bg-[#ffdcbd]/45 px-4 py-2 text-xs text-[#2c1600] sm:px-8 dark:border-[#322d27] dark:bg-[#7d562d]/25 dark:text-[#ffdcbd]"
+          >
+            <div className="flex items-center gap-2">
+              <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                You appear offline. Locally cached books and uploaded PDF/TXT files remain readable.
+              </span>
+            </div>
+          </div>
+        )}
+
         {authNotice && (
           <div className="border-b border-[#d0c4be]/40 bg-white px-4 py-2.5 text-xs text-[#4d4540] sm:px-8 dark:border-[#322d27] dark:bg-[#1c1a17] dark:text-[#b5aba0]">
             <div className="flex items-center justify-between gap-4">
@@ -496,7 +536,13 @@ export function AppShell({
           </div>
         )}
 
-        <main className="flex-1 px-4 pt-6 pb-24 sm:px-8 sm:pt-8 lg:pb-12">{children}</main>
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex-1 px-4 pt-6 pb-24 focus:outline-none sm:px-8 sm:pt-8 lg:pb-12"
+        >
+          {children}
+        </main>
 
         <div className="pb-16 lg:pb-0">{footer}</div>
       </div>

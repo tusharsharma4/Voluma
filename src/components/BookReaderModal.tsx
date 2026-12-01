@@ -23,8 +23,22 @@ import {
 } from 'lucide-react';
 import { getCachedBook, loadBookPages } from '../services/bookLoader';
 import { Book3D } from '../three/Book3D';
+import { ErrorBoundary } from './ErrorBoundary';
 import type { BookEntry, LastReadProgress, LoadedBook, ReadingTheme } from '../types/book';
 import { pageRustleAudio } from '../utils/audioRustle';
+
+function hasWebGLSupport(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const canvas = document.createElement('canvas');
+    return Boolean(
+      window.WebGLRenderingContext &&
+        (canvas.getContext('webgl2') || canvas.getContext('webgl') || canvas.getContext('experimental-webgl'))
+    );
+  } catch {
+    return false;
+  }
+}
 
 interface BookReaderModalProps {
   book: BookEntry;
@@ -522,6 +536,37 @@ export function BookReaderModal({
   const accentInk = theme === 'night' ? 'text-[#E87A61]' : 'text-[#AA361E]';
   const folioNumberLabel = String(Math.abs(book.id)).slice(-4).padStart(2, '0');
   const isPdfBook = loadedBook?.source === 'pdf';
+  const webglAvailable = useMemo(() => hasWebGLSupport(), []);
+  const leftFallbackPage =
+    loadedBook && displayedSpread > 0 ? loadedBook.pages[displayedSpread * 2 - 1] ?? null : null;
+  const rightFallbackPage =
+    loadedBook ? loadedBook.pages[displayedSpread * 2] ?? null : null;
+
+  const fallback2DReader = (
+    <div className="mx-auto flex h-full max-w-5xl items-center justify-center px-4 pt-24 pb-28 sm:px-8">
+      <div className="grid max-h-full w-full grid-cols-1 gap-4 overflow-y-auto rounded-2xl border border-[#DFC69A]/40 bg-[#FBF7EE] p-6 text-[#1D1C16] shadow-2xl md:grid-cols-2 md:gap-8 md:p-8">
+        <div>
+          <p className="text-[11px] font-bold tracking-widest uppercase text-[#AA361E]">
+            {leftFallbackPage ? `Page ${leftFallbackPage.pageNumber}` : '2D Fallback Reader'}
+          </p>
+          <p className="mt-3 whitespace-pre-line font-serif text-sm leading-relaxed sm:text-base">
+            {leftFallbackPage?.text ||
+              (displayedSpread === 0
+                ? `${book.title}\nby ${book.author}\n\n3D WebGL acceleration is unavailable in this browser session, so pages are shown in clean 2D mode.`
+                : 'Endpaper leaf')}
+          </p>
+        </div>
+        <div className="border-t border-[#1D1C16]/10 pt-4 md:border-t-0 md:border-l md:pt-0 md:pl-8">
+          <p className="text-[11px] font-bold tracking-widest uppercase text-[#AA361E]">
+            {rightFallbackPage ? `Page ${rightFallbackPage.pageNumber}` : 'End of Volume'}
+          </p>
+          <p className="mt-3 whitespace-pre-line font-serif text-sm leading-relaxed sm:text-base">
+            {rightFallbackPage?.text || book.summary}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <div
@@ -889,28 +934,34 @@ export function BookReaderModal({
 
         {!isLoading && !loadError && loadedBook && (
           <>
-            <Book3D
-              book={book}
-              pages={loadedBook.pages}
-              pdfDocument={loadedBook.pdfDocument}
-              currentSpread={currentSpread}
-              totalSpreads={totalSpreads}
-              theme={theme}
-              fontScale={fontScale}
-              isClosedCover={isClosedCover}
-              isFullView={isFullView}
-              isViewLocked={isViewLocked}
-              interactionMode={interactionMode}
-              resetCameraNonce={resetCameraNonce}
-              jumpNonce={jumpNonce}
-              onFlipNext={handleFlipNext}
-              onFlipPrev={handleFlipPrev}
-              onMagnifyChange={setIsMagnified}
-              onOpenFromCover={() => {
-                setIsClosedCover(false);
-                pageRustleAudio.playFlip('forward');
-              }}
-            />
+            {webglAvailable ? (
+              <ErrorBoundary fallback={fallback2DReader}>
+                <Book3D
+                  book={book}
+                  pages={loadedBook.pages}
+                  pdfDocument={loadedBook.pdfDocument}
+                  currentSpread={currentSpread}
+                  totalSpreads={totalSpreads}
+                  theme={theme}
+                  fontScale={fontScale}
+                  isClosedCover={isClosedCover}
+                  isFullView={isFullView}
+                  isViewLocked={isViewLocked}
+                  interactionMode={interactionMode}
+                  resetCameraNonce={resetCameraNonce}
+                  jumpNonce={jumpNonce}
+                  onFlipNext={handleFlipNext}
+                  onFlipPrev={handleFlipPrev}
+                  onMagnifyChange={setIsMagnified}
+                  onOpenFromCover={() => {
+                    setIsClosedCover(false);
+                    pageRustleAudio.playFlip('forward');
+                  }}
+                />
+              </ErrorBoundary>
+            ) : (
+              fallback2DReader
+            )}
 
             {/* Left Floating Glass Turn Trigger */}
             {!isClosedCover && (

@@ -7,14 +7,17 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  deleteUser,
   getRedirectResult,
   onAuthStateChanged,
+  reauthenticateWithPopup,
   signInWithPopup,
   signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
 import { auth, googleProvider, isFirebaseConfigured } from '../lib/firebase';
+import { deleteCloudProfile } from '../services/userSync';
 
 interface AuthContextValue {
   user: User | null;
@@ -24,6 +27,7 @@ interface AuthContextValue {
   clearAuthNotice: () => void;
   signInWithGoogle: () => Promise<void>;
   signOutUser: () => Promise<void>;
+  deleteAccountAndCloudData: () => Promise<{ ok: boolean; message: string }>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -106,6 +110,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await signOut(auth);
   }, []);
 
+  const deleteAccountAndCloudData = useCallback(async (): Promise<{
+    ok: boolean;
+    message: string;
+  }> => {
+    if (!auth || !auth.currentUser) {
+      return { ok: false, message: 'No signed-in Google account found.' };
+    }
+
+    const currentUser = auth.currentUser;
+    try {
+      await deleteCloudProfile(currentUser.uid);
+      try {
+        await deleteUser(currentUser);
+      } catch (err) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code: unknown }).code)
+            : '';
+        if (code === 'auth/requires-recent-login' && googleProvider) {
+          await reauthenticateWithPopup(currentUser, googleProvider);
+          await deleteCloudProfile(currentUser.uid);
+          await deleteUser(currentUser);
+        } else {
+          throw err;
+        }
+      }
+      setUser(null);
+      return {
+        ok: true,
+        message: 'Your Voluma cloud reading profile and Firebase Auth account have been deleted.',
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message:
+          err instanceof Error
+            ? `Unable to delete account automatically: ${err.message}`
+            : 'Unable to complete account deletion right now.',
+      };
+    }
+  }, []);
+
   return (
     <AuthContext.Provider
       value={{
@@ -116,6 +162,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         clearAuthNotice,
         signInWithGoogle,
         signOutUser,
+        deleteAccountAndCloudData,
       }}
     >
       {children}

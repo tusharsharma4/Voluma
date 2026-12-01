@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
 
 const JSON_LD_ELEMENT_ID = 'voluma-seo-jsonld';
+export const DEFAULT_PRODUCTION_SITE_URL = 'https://volumalibrary.vercel.app';
 
 export function getSiteBaseUrl(): string {
   const raw = import.meta.env.VITE_SITE_URL?.trim();
-  return (raw && raw.length > 0 ? raw : 'https://voluma.app').replace(/\/+$/, '');
+  return (raw && raw.length > 0 ? raw : DEFAULT_PRODUCTION_SITE_URL).replace(/\/+$/, '');
 }
 
 export interface UseSEOOptions {
@@ -25,10 +26,6 @@ function upsertMeta(attr: 'name' | 'property', key: string, content: string): vo
     document.head.appendChild(el);
   }
   el.setAttribute('content', content);
-}
-
-function removeMeta(attr: 'name' | 'property', key: string): void {
-  document.head.querySelector(`meta[${attr}="${key}"]`)?.remove();
 }
 
 function upsertCanonical(href: string): void {
@@ -56,6 +53,7 @@ export function useSEO({
     const baseUrl = getSiteBaseUrl();
     const normalizedPath = canonicalPath.startsWith('/') ? canonicalPath : `/${canonicalPath}`;
     const canonicalUrl = `${baseUrl}${normalizedPath}`;
+    const resolvedOgImage = ogImage || `${baseUrl}/og-image.png`;
 
     document.title = title;
     upsertMeta('name', 'description', description);
@@ -67,18 +65,13 @@ export function useSEO({
     upsertMeta('property', 'og:title', title);
     upsertMeta('property', 'og:description', description);
     upsertMeta('property', 'og:url', canonicalUrl);
+    upsertMeta('property', 'og:image', resolvedOgImage);
+    upsertMeta('property', 'og:image:alt', `${title} preview card`);
 
     upsertMeta('name', 'twitter:card', 'summary_large_image');
     upsertMeta('name', 'twitter:title', title);
     upsertMeta('name', 'twitter:description', description);
-
-    if (ogImage) {
-      upsertMeta('property', 'og:image', ogImage);
-      upsertMeta('name', 'twitter:image', ogImage);
-    } else {
-      removeMeta('property', 'og:image');
-      removeMeta('name', 'twitter:image');
-    }
+    upsertMeta('name', 'twitter:image', resolvedOgImage);
 
     let scriptEl = document.getElementById(JSON_LD_ELEMENT_ID) as HTMLScriptElement | null;
     if (jsonLdSerialized) {

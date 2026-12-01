@@ -1,0 +1,35 @@
+# Voluma — Comprehensive Platform Reference
+
+> Voluma (https://volumalibrary.vercel.app/) is an open web application combining Project Gutenberg literary archives with an interactive Three.js 3D hardcover book reader and private client-side PDF/TXT reader.
+
+## 1. Library Scope & Attribution
+- Curates 100 landmark public-domain classics for instant discovery across 10 genres (`Fiction`, `Sci-Fi`, `Fantasy`, `Mystery`, `Philosophy`, `History`, `Romance`, `Horror`, `Adventure`, `Classics`).
+- Supports full-archive search across 70,000+ public-domain editions powered by Project Gutenberg mirrors, Gutendex, and Open Library metadata/covers.
+- Voluma is independently operated (`tusharsharmabs05@gmail.com`) and is not affiliated with Project Gutenberg, Gutendex, or the Internet Archive.
+
+## 2. 3D Reading Chamber & Controls
+- **Page Navigation:** Click/tap page edges, use floating side glass buttons, press `ArrowLeft`/`ArrowRight`, scrub the progress rail with chapter tick marks, or jump via `Go to [page]` and the Table of Contents drawer.
+- **Magnification & Camera:** Double-click either resting page to zoom in; toggle Orbit, Pan, Lock Angle, or Reset Position inside the Camera Stage menu.
+- **Reading Comfort:** Switch Paper, Sepia, and Night themes; scale body serif font (`A-` / `A+`); toggle synthesized paper-rustle sound effects; or enter Zen Full View (`F`).
+- **2D Fallback:** Automatically switches to an accessible two-column 2D spread viewer if WebGL is disabled or unavailable.
+
+## 3. Privacy, Storage & Consent Architecture
+- **Local Document Vault:** Uploaded `.pdf` (<= 50 MB) and `.txt` (<= 15 MB) files remain client-side inside IndexedDB (`voluma-local-library`).
+- **Consent Mode v2:** Google/Firebase Analytics (`analytics_storage`) is denied by default and initializes only upon explicit user consent. Users can withdraw consent, wipe local storage/IndexedDB uploads, or delete their Firebase Authentication + Firestore sync profile inside Cookie & Storage Settings.
+- **Excluded / Non-Indexable Routes:** `/read/:id`, `/api/*`, and private local document IDs (`id < 0`) are marked `noindex` / excluded from indexing.
+
+## 4. Public Routes Index
+- `/` — Library Home & Search
+- `/book/:id` — Public-Domain Edition Details & Metadata
+- `/about` — Platform Architecture & Mission
+- `/faq` — Frequently Asked Questions
+- `/help` — User Manual & Keyboard Shortcuts
+- `/contact` — Feedback & Support Channels
+- `/accessibility` — Accessibility Statement
+- `/privacy` — Privacy Policy
+- `/terms` — Terms & Conditions
+- `/cookies` — Cookie & Storage Policy
+- `/copyright` — Copyright & Takedown Policy
+- `/disclaimer` — Disclaimer
+- `/changelog` — Release Notes
+- `/sitemap` — HTML Sitemap

@@ -4,11 +4,14 @@ const ALLOWED_HOST_PATTERN =
   /^(?:[a-z0-9-]+\.)*(?:gutenberg\.org|mirrorservice\.org|ibiblio\.org|pglaf\.org|openlibrary\.org|archive\.org|gutendex\.com)$/i;
 
 const MAX_RESPONSE_BYTES = 15 * 1024 * 1024; // 15 MB safety cap
-const USER_AGENT = 'VolumaReader/1.0 (+https://voluma-gamma.vercel.app)';
+const USER_AGENT = 'VolumaReader/1.0 (+https://volumalibrary.vercel.app)';
 const CDN_CACHE_HEADER =
   'public, max-age=86400, s-maxage=2592000, stale-while-revalidate=86400';
 const SEARCH_CACHE_HEADER =
   'public, max-age=300, s-maxage=86400, stale-while-revalidate=3600';
+
+const ALLOWED_CORS_ORIGIN =
+  /^(?:https:\/\/volumalibrary\.vercel\.app|https:\/\/voluma-[a-z0-9-]+\.vercel\.app|http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?)$/i;
 
 interface ResolvedBookPayload {
   buffer: Buffer;
@@ -17,8 +20,14 @@ interface ResolvedBookPayload {
   resolvedUrl: string;
 }
 
-function setCorsHeaders(res: ServerResponse): void {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+function setSecurityAndCorsHeaders(req: IncomingMessage, res: ServerResponse): void {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  const origin = req.headers.origin;
+  if (origin && ALLOWED_CORS_ORIGIN.test(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
   res.setHeader('Access-Control-Expose-Headers', 'X-Voluma-Format, X-Voluma-Base-Url');
 }
@@ -560,7 +569,7 @@ export default async function handler(
   req: IncomingMessage,
   res: ServerResponse
 ): Promise<void> {
-  setCorsHeaders(res);
+  setSecurityAndCorsHeaders(req, res);
 
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;
@@ -579,6 +588,11 @@ export default async function handler(
     const rawSearch = requestUrl.searchParams.get('search');
     if (rawSearch !== null) {
       const trimmed = rawSearch.trim();
+      if (trimmed.length > 120) {
+        res.statusCode = 400;
+        res.end('Search query too long');
+        return;
+      }
       if (trimmed.length < 2) {
         res.statusCode = 200;
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -586,7 +600,7 @@ export default async function handler(
         return;
       }
       const rawPage = Number(requestUrl.searchParams.get('page') ?? '1');
-      const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : 1;
+      const page = Number.isInteger(rawPage) && rawPage >= 1 && rawPage <= 200 ? rawPage : 1;
       const result = await searchArchiveCatalog(trimmed, page);
       if (!result) {
         res.statusCode = 502;
@@ -655,6 +669,7 @@ export default async function handler(
 
       res.statusCode = 200;
       res.setHeader('Content-Type', resolved.contentType);
+      res.setHeader('Content-Security-Policy', "sandbox; default-src 'none';");
       res.setHeader('X-Voluma-Format', resolved.isHtml ? 'html' : 'text');
       res.setHeader('X-Voluma-Base-Url', resolved.resolvedUrl);
       res.setHeader('Cache-Control', CDN_CACHE_HEADER);
@@ -722,6 +737,7 @@ export default async function handler(
       res.statusCode = upstream.status;
       const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
       res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Security-Policy', "sandbox; default-src 'none';");
 
       if (upstream.ok) {
         res.setHeader('Cache-Control', CDN_CACHE_HEADER);

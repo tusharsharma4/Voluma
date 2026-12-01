@@ -1,4 +1,5 @@
 import type { LastReadProgress } from '../types/book';
+import { isFunctionalStorageAllowed } from './consent';
 
 const LAST_READ_KEY = 'voluma:last-read';
 const PROGRESS_MAP_KEY = 'voluma:reading-progress-map';
@@ -17,6 +18,7 @@ export function readSiteTheme(): SiteTheme {
 }
 
 export function writeSiteTheme(theme: SiteTheme): void {
+  if (!isFunctionalStorageAllowed()) return;
   try {
     window.localStorage.setItem(SITE_THEME_KEY, theme);
   } catch {
@@ -54,6 +56,7 @@ export function readProgressMap(): Record<string, LastReadProgress> {
 }
 
 export function writeProgressMap(map: Record<string, LastReadProgress>): void {
+  if (!isFunctionalStorageAllowed()) return;
   try {
     window.localStorage.setItem(PROGRESS_MAP_KEY, JSON.stringify(map));
   } catch {
@@ -87,6 +90,7 @@ export function readLastProgress(): LastReadProgress | null {
 }
 
 export function writeLastProgress(progress: LastReadProgress): void {
+  if (!isFunctionalStorageAllowed()) return;
   try {
     window.localStorage.setItem(LAST_READ_KEY, JSON.stringify(progress));
     const currentMap = readProgressMap();
@@ -110,6 +114,7 @@ export function readSavedBookIds(): number[] {
 }
 
 export function writeSavedBookIds(ids: readonly number[]): void {
+  if (!isFunctionalStorageAllowed()) return;
   try {
     window.localStorage.setItem(SAVED_BOOKS_KEY, JSON.stringify(ids));
   } catch {

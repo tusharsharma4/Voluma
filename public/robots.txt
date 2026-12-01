@@ -1,4 +1,36 @@
+# Voluma Robots Policy
 User-agent: *
 Allow: /
+Disallow: /api/
+Disallow: /read/
 
-Sitemap: https://voluma.app/sitemap.xml
+# Allow AI Search & User-Requested Retrieval Crawlers
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /api/
+Disallow: /read/
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /api/
+Disallow: /read/
+
+User-agent: ChatGPT-User
+Allow: /
+Disallow: /api/
+Disallow: /read/
+
+# Disallow AI Foundation Model Training Scrapers
+User-agent: GPTBot
+Disallow: /
+
+User-agent: ClaudeBot
+Disallow: /
+
+User-agent: Google-Extended
+Disallow: /
+
+User-agent: CCBot
+Disallow: /
+
+Sitemap: https://volumalibrary.vercel.app/sitemap.xml

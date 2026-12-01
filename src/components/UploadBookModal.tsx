@@ -177,6 +177,9 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           <div
+            role="button"
+            tabIndex={0}
+            aria-label="Drop or browse a PDF or TXT file to upload"
             onDragOver={(e) => {
               e.preventDefault();
               setIsDragging(true);
@@ -184,7 +187,13 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
             onDragLeave={() => setIsDragging(false)}
             onDrop={handleDrop}
             onClick={() => fileInputRef.current?.click()}
-            className={`flex cursor-pointer flex-col items-center justify-center border border-dashed px-4 py-8 text-center transition-colors ${
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
+            className={`flex cursor-pointer flex-col items-center justify-center border border-dashed px-4 py-8 text-center transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7d562d] ${
               isDragging
                 ? 'border-[#C85A32] bg-[#FAF9F6] dark:border-[#D9774A] dark:bg-[#121110]'
                 : 'border-[#D8D3C9] bg-[#FAF9F6] hover:border-[#141414] dark:border-[#2A2825] dark:bg-[#121110] dark:hover:border-[#9A958C]'
@@ -267,6 +276,8 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
                   type="button"
                   onClick={() => setAccentColor(preset.value)}
                   title={preset.label}
+                  aria-label={`Select ${preset.label} cover binding`}
+                  aria-pressed={accentColor === preset.value}
                   className={`h-6 w-6 rounded-full border transition ${
                     accentColor === preset.value
                       ? 'scale-110 border-[#141414] ring-2 ring-[#141414]/20 dark:border-[#F3F0EA] dark:ring-[#F3F0EA]/25'

@@ -5,7 +5,11 @@
       "destination": "/api/gutenberg?path=:path*"
     },
     {
-      "source": "/((?!api/|assets/|favicon\\.svg|robots\\.txt|sitemap\\.xml|site\\.webmanifest).*)",
+      "source": "/manifest.webmanifest",
+      "destination": "/site.webmanifest"
+    },
+    {
+      "source": "/((?!api/|assets/|\\.well-known/|favicon\\.svg|favicon\\.ico|apple-touch-icon\\.png|og-image\\.png|robots\\.txt|sitemap\\.xml|site\\.webmanifest|manifest\\.webmanifest|llms\\.txt|llms-full\\.txt|humans\\.txt|opensearch\\.xml).*)",
       "destination": "/index.html"
     }
   ],
@@ -20,6 +24,55 @@
       ]
     },
     {
+      "source": "/sitemap.xml",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/xml; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
+      "source": "/opensearch.xml",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/opensearchdescription+xml; charset=utf-8"
+        }
+      ]
+    },
+    {
+      "source": "/(robots\\.txt|llms\\.txt|llms-full\\.txt|humans\\.txt)",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain; charset=utf-8"
+        }
+      ]
+    },
+    {
+      "source": "/.well-known/security.txt",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain; charset=utf-8"
+        }
+      ]
+    },
+    {
+      "source": "/(site|manifest)\\.webmanifest",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/manifest+json; charset=utf-8"
+        }
+      ]
+    },
+    {
       "source": "/(.*)",
       "headers": [
         {
@@ -27,8 +80,24 @@
           "value": "nosniff"
         },
         {
+          "key": "X-Frame-Options",
+          "value": "SAMEORIGIN"
+        },
+        {
           "key": "Referrer-Policy",
           "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+        },
+        {
+          "key": "Strict-Transport-Security",
+          "value": "max-age=31536000; includeSubDomains"
+        },
+        {
+          "key": "Content-Security-Policy-Report-Only",
+          "value": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://covers.openlibrary.org https://www.gutenberg.org https://lh3.googleusercontent.com https://www.google-analytics.com; connect-src 'self' https://www.gutenberg.org https://gutendex.com https://covers.openlibrary.org https://*.googleapis.com https://*.firebaseio.com https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.google-analytics.com https://*.analytics.google.com; worker-src 'self' blob:; frame-src 'self' https://accounts.google.com https://*.firebaseapp.com;"
         }
       ]
     }

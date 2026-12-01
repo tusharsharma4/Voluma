@@ -1,0 +1,11 @@
+/* TEAM */
+Product & Engineering: Voluma
+Contact: tusharsharmabs05 [at] gmail.com
+Site: https://volumalibrary.vercel.app
+
+/* STACK */
+Frontend: React 19, TypeScript, Vite 6, Tailwind CSS v4
+3D Engine: Three.js, React Three Fiber, Drei
+Document Rendering: PDF.js, Custom HTML5 Canvas Typesetting
+Infrastructure: Vercel, Firebase Authentication & Cloud Firestore
+Literary Archives: Project Gutenberg, Gutendex, Open Library

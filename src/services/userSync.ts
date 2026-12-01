@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { deleteDoc, doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import type { LastReadProgress } from '../types/book';
 
@@ -145,4 +145,10 @@ export async function saveCloudReadingProgress(
     { readingProgress: { [String(progress.bookId)]: entry } },
     { merge: true }
   );
+}
+
+export async function deleteCloudProfile(uid: string): Promise<void> {
+  if (!db) return;
+  const userRef = doc(db, 'users', uid);
+  await deleteDoc(userRef);
 }

@@ -136,3 +136,20 @@ export async function deleteUploadedBook(bookId: number): Promise<void> {
     db?.close();
   }
 }
+
+export async function clearAllUploadedBooks(): Promise<void> {
+  let db: IDBDatabase | null = null;
+  try {
+    db = await openLibraryDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db!.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to clear local library.'));
+    });
+  } catch {
+    // Ignore storage cleanup errors
+  } finally {
+    db?.close();
+  }
+}

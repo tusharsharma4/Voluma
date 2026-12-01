@@ -1,0 +1,24 @@
+# Voluma
+
+> Voluma is a free interactive 3D public-domain literary library and client-side PDF/TXT book reader available at https://volumalibrary.vercel.app/.
+
+## Core Capabilities
+- **Curated Archive (100 Classics):** Instant access to 100 literary classics across Fiction, Sci-Fi, Fantasy, Mystery, Philosophy, History, Romance, Horror, Adventure, and Classics.
+- **Full Public-Domain Search (70,000+ Books):** Live catalog search across Project Gutenberg and Gutendex with detail pages (`/book/:id`).
+- **Interactive 3D Reading Chamber (`/read/:id`):** WebGL three-layer hardcover simulation with curved pages, Paper/Sepia/Night lighting, live `A-`/`A+` typography scaling, double-click page magnify, Table of Contents drawer, and automatic 2D reader fallback.
+- **Private Local PDF & TXT Reader:** Files uploaded by the reader stay strictly in browser IndexedDB (`voluma-local-library`) and are never uploaded to external servers.
+
+## Public Documentation & Policies
+- [Library Home](https://volumalibrary.vercel.app/): Browse shelves, genres, and search public-domain titles.
+- [About Voluma](https://volumalibrary.vercel.app/about): Architecture, 3D reading philosophy, and archive attribution.
+- [FAQ](https://volumalibrary.vercel.app/faq): Answers about reading controls, privacy, and local uploads.
+- [Help & Support](https://volumalibrary.vercel.app/help): Keyboard shortcuts (`Cmd/Ctrl+K`, arrows, `F`) and troubleshooting.
+- [Accessibility Statement](https://volumalibrary.vercel.app/accessibility): WCAG 2.2 AA practices, reduced-motion support, and WebGL notes.
+- [Privacy Policy](https://volumalibrary.vercel.app/privacy): Local storage, Consent Mode v2 analytics, and optional Firebase sync disclosures.
+- [Cookie Policy](https://volumalibrary.vercel.app/cookies): Storage categories and user preference controls.
+- [Copyright & Takedown Policy](https://volumalibrary.vercel.app/copyright): Attribution and rights holder takedown workflow.
+- [HTML Sitemap](https://volumalibrary.vercel.app/sitemap): Full index of pages, genres, and featured books.
+
+## Contact
+- Operator: Voluma
+- Email: mailto:tusharsharmabs05@gmail.com

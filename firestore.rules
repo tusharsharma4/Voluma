@@ -1,0 +1,25 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+
+      allow create, update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['savedBookIds', 'readingProgress'])
+        && (!('savedBookIds' in request.resource.data)
+            || (request.resource.data.savedBookIds is list
+                && request.resource.data.savedBookIds.size() <= 500))
+        && (!('readingProgress' in request.resource.data)
+            || (request.resource.data.readingProgress is map
+                && request.resource.data.readingProgress.keys().size() <= 500));
+
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

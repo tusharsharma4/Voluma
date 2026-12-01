@@ -1,8 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  Link,
-  Navigate,
   Route,
   Routes,
   useLocation,
@@ -16,13 +14,16 @@ import { AppShell, type ShellNavKey } from './components/AppShell';
 import { BookDetailsView } from './components/BookDetailsView';
 import { BookshelfRow } from './components/BookshelfRow';
 import { CatalogGrid } from './components/CatalogGrid';
+import { CookieConsentBanner } from './components/CookieConsentBanner';
 import { EditorialHero } from './components/EditorialHero';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { FilterBar, type GenreFilter } from './components/FilterBar';
+import { SiteFooter } from './components/SiteFooter';
 import { useAuth } from './context/AuthContext';
 import { TOP_100_BOOKS } from './data/top100Books';
 import { getSiteBaseUrl, useSEO } from './hooks/useSEO';
 import { useSmoothScroll } from './hooks/useSmoothScroll';
-import { AboutPage, PrivacyPage, TermsPage } from './pages/InfoPages';
+import { logConsentedPageView } from './lib/firebase';
 import { deleteCachedBook, setCachedBook } from './services/bookLoader';
 import {
   cacheArchiveBook,
@@ -60,6 +61,12 @@ import {
   type SiteTheme,
 } from './utils/readingStorage';
 import {
+  applyConsentPreferences,
+  readStoredConsent,
+  saveConsentPreferences,
+  type CookieConsentPreferences,
+} from './utils/consent';
+import {
   deleteUploadedBook,
   listUploadedBooks,
   type UploadedBookSummary,
@@ -70,6 +77,50 @@ const BookReaderModal = lazy(() =>
 );
 const UploadBookModal = lazy(() =>
   import('./components/UploadBookModal').then((m) => ({ default: m.UploadBookModal }))
+);
+const PrivacyPreferencesModal = lazy(() =>
+  import('./components/PrivacyPreferencesModal').then((m) => ({
+    default: m.PrivacyPreferencesModal,
+  }))
+);
+const AboutPage = lazy(() =>
+  import('./pages/InfoPages').then((m) => ({ default: m.AboutPage }))
+);
+const PrivacyPage = lazy(() =>
+  import('./pages/InfoPages').then((m) => ({ default: m.PrivacyPage }))
+);
+const TermsPage = lazy(() =>
+  import('./pages/InfoPages').then((m) => ({ default: m.TermsPage }))
+);
+const CookiePolicyPage = lazy(() =>
+  import('./pages/SupportPages').then((m) => ({ default: m.CookiePolicyPage }))
+);
+const FaqPage = lazy(() =>
+  import('./pages/SupportPages').then((m) => ({ default: m.FaqPage }))
+);
+const HelpPage = lazy(() =>
+  import('./pages/SupportPages').then((m) => ({ default: m.HelpPage }))
+);
+const ContactPage = lazy(() =>
+  import('./pages/SupportPages').then((m) => ({ default: m.ContactPage }))
+);
+const DisclaimerPage = lazy(() =>
+  import('./pages/SupportPages').then((m) => ({ default: m.DisclaimerPage }))
+);
+const CopyrightPolicyPage = lazy(() =>
+  import('./pages/SupportPages').then((m) => ({ default: m.CopyrightPolicyPage }))
+);
+const AccessibilityPage = lazy(() =>
+  import('./pages/SupportPages').then((m) => ({ default: m.AccessibilityPage }))
+);
+const ChangelogPage = lazy(() =>
+  import('./pages/SupportPages').then((m) => ({ default: m.ChangelogPage }))
+);
+const HtmlSitemapPage = lazy(() =>
+  import('./pages/SupportPages').then((m) => ({ default: m.HtmlSitemapPage }))
+);
+const NotFoundPage = lazy(() =>
+  import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))
 );
 
 function normalizeSearchText(input: string): string {
@@ -228,7 +279,14 @@ function BookDetailsRoute({
   });
 
   if (!bookId || !Number.isInteger(numericId)) {
-    return <Navigate to="/" replace />;
+    return (
+      <Suspense fallback={null}>
+        <NotFoundPage
+          title="Invalid Book Reference"
+          description="That archive link does not point to a valid book edition."
+        />
+      </Suspense>
+    );
   }
 
   if (!book) {
@@ -239,7 +297,14 @@ function BookDetailsRoute({
         </div>
       );
     }
-    return <Navigate to="/" replace />;
+    return (
+      <Suspense fallback={null}>
+        <NotFoundPage
+          title="Edition Not Found"
+          description="We could not locate that book in the curated catalog, Project Gutenberg archive, or your local browser vault."
+        />
+      </Suspense>
+    );
   }
 
   return (
@@ -320,18 +385,36 @@ function BookReaderRoute({
   );
 
   if (!bookId || !Number.isInteger(numericId)) {
-    return <Navigate to="/" replace />;
+    return (
+      <div className="min-h-screen bg-[#fdf9f3] text-[#1c1c18] dark:bg-[#141210] dark:text-[#f4efe6]">
+        <Suspense fallback={null}>
+          <NotFoundPage
+            title="Reader Edition Not Found"
+            description="No readable book corresponds to this URL."
+          />
+        </Suspense>
+      </div>
+    );
   }
 
   if (!book) {
     if (isResolving) {
       return (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#DDD6CA] text-sm text-[#141414]">
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#1c1b1c] text-sm text-[#FEF9F0]">
           Opening 3D reader…
         </div>
       );
     }
-    return <Navigate to="/" replace />;
+    return (
+      <div className="min-h-screen bg-[#fdf9f3] text-[#1c1c18] dark:bg-[#141210] dark:text-[#f4efe6]">
+        <Suspense fallback={null}>
+          <NotFoundPage
+            title="Reader Edition Unavailable"
+            description="We could not locate that edition in the archive or your local browser library."
+          />
+        </Suspense>
+      </div>
+    );
   }
 
   const rawPage = searchParams.get('page');
@@ -392,6 +475,37 @@ export default function App() {
   const [siteTheme, setSiteTheme] = useState<SiteTheme>(() => readSiteTheme());
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isQuickReadOpen, setIsQuickReadOpen] = useState(false);
+  const [consent, setConsent] = useState<CookieConsentPreferences | null>(() => readStoredConsent());
+  const [isPrivacyModalOpen, setIsPrivacyModalOpen] = useState(false);
+  const [isOffline, setIsOffline] = useState(
+    () => typeof window !== 'undefined' && window.navigator.onLine === false
+  );
+
+  useEffect(() => {
+    const existing = readStoredConsent();
+    if (existing) {
+      applyConsentPreferences(existing);
+    }
+  }, []);
+
+  useEffect(() => {
+    const handleOnline = () => setIsOffline(false);
+    const handleOffline = () => setIsOffline(true);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!consent?.analytics) return;
+    const timer = window.setTimeout(() => {
+      void logConsentedPageView(`${location.pathname}${location.search}`, document.title);
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [consent?.analytics, location.pathname, location.search]);
 
   const searchQuery = !isReadRoute && !isDetailsRoute ? searchParams.get('q') ?? '' : '';
   const selectedGenre: GenreFilter =
@@ -413,7 +527,7 @@ export default function App() {
   const [ideasShelfChip, setIdeasShelfChip] = useState<'All' | 'Sci-Fi' | 'Philosophy' | 'History' | 'Romance'>('All');
 
   useSmoothScroll({
-    isModalOpen: Boolean(isReadRoute || isUploadOpen || isQuickReadOpen),
+    isModalOpen: Boolean(isReadRoute || isUploadOpen || isQuickReadOpen || isPrivacyModalOpen),
   });
 
   const [lastRead, setLastRead] = useState<LastReadProgress | null>(() => readLastProgress());
@@ -970,12 +1084,12 @@ export default function App() {
     const pool =
       ideasShelfChip === 'All'
         ? TOP_100_BOOKS.filter(
-            (b) =>
-              b.genre === 'Sci-Fi' ||
-              b.genre === 'Philosophy' ||
-              b.genre === 'History' ||
-              b.genre === 'Romance'
-          )
+          (b) =>
+            b.genre === 'Sci-Fi' ||
+            b.genre === 'Philosophy' ||
+            b.genre === 'History' ||
+            b.genre === 'Romance'
+        )
         : TOP_100_BOOKS.filter((b) => b.genre === ideasShelfChip);
     return pool.slice(0, 6);
   }, [ideasShelfChip]);
@@ -989,22 +1103,37 @@ export default function App() {
   const siteBaseUrl = getSiteBaseUrl();
 
   const homeSeoProps = {
-    title: 'Voluma — Free Books Online | Interactive 3D Ebook Library',
+    title: 'Voluma — Free Books Online | Interactive 3D Literary Library',
     description:
-      'Read free books online in Voluma’s interactive 3D book reader. Explore the best books to read, classic books online across fiction, sci-fi, mystery, and philosophy, or upload your own PDFs.',
+      'Read free books online in Voluma’s interactive 3D book reader. Explore curated classics, search 70,000+ Project Gutenberg editions, or open private PDFs.',
     canonicalPath: '/',
     ogType: 'website' as const,
     noindex: activeNav === 'saved' || activeNav === 'my-library' || searchQuery.trim().length > 0,
     jsonLd: {
       '@context': 'https://schema.org',
-      '@type': 'WebSite',
-      name: 'Voluma',
-      url: `${siteBaseUrl}/`,
-      potentialAction: {
-        '@type': 'SearchAction',
-        target: `${siteBaseUrl}/?q={search_term_string}`,
-        'query-input': 'required name=search_term_string',
-      },
+      '@graph': [
+        {
+          '@type': 'Organization',
+          name: 'Voluma',
+          url: `${siteBaseUrl}/`,
+          logo: `${siteBaseUrl}/apple-touch-icon.png`,
+          contactPoint: {
+            '@type': 'ContactPoint',
+            email: 'tusharsharmabs05@gmail.com',
+            contactType: 'customer support',
+          },
+        },
+        {
+          '@type': 'WebSite',
+          name: 'Voluma',
+          url: `${siteBaseUrl}/`,
+          potentialAction: {
+            '@type': 'SearchAction',
+            target: `${siteBaseUrl}/?q={search_term_string}`,
+            'query-input': 'required name=search_term_string',
+          },
+        },
+      ],
     },
   };
 
@@ -1118,61 +1247,61 @@ export default function App() {
           {(activeNav === 'my-library' ||
             (filteredUploadedBooks.length > 0 &&
               (activeNav === 'saved' || selectedGenre === 'All'))) && (
-            <section aria-label="Your uploaded editions" className="mb-8">
-              {filteredUploadedBooks.length > 0 ? (
-                <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-10 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-                  {filteredUploadedBooks.map((item) => {
-                    const prog = progressMap[String(item.id)];
-                    const progressLabel =
-                      prog && prog.currentPage > 1
-                        ? `Page ${prog.currentPage} of ${prog.totalPages}`
-                        : undefined;
-                    return (
-                      <BookCard
-                        key={item.id}
-                        book={item.book}
-                        badge={item.kind.toUpperCase()}
-                        progressLabel={progressLabel}
-                        onRemove={(id) => {
-                          void handleDeleteUploadedBook(id);
-                        }}
-                      />
-                    );
-                  })}
-                </div>
-              ) : activeNav === 'my-library' ? (
-                <div className="flex flex-col items-center rounded-2xl border border-dashed border-[#d0c4be] bg-white px-6 py-12 text-center dark:border-[#322d27] dark:bg-[#1c1a17]">
-                  <h3 className="font-editorial text-2xl font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
-                    No local PDF or TXT editions yet
-                  </h3>
-                  <p className="mt-2 max-w-md text-sm text-[#4d4540] dark:text-[#b5aba0]">
-                    Drop any PDF or plain-text book to read it inside Voluma&apos;s interactive 3D
-                    volume viewer—saved privately in your browser.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setIsUploadOpen(true)}
-                    className="mt-6 rounded-full bg-[#1c1c18] px-6 py-2.5 text-xs font-semibold text-[#fdf9f3] hover:bg-[#2e2a27] dark:bg-[#f4efe6] dark:text-[#141210]"
-                  >
-                    Upload PDF / TXT
-                  </button>
-                </div>
-              ) : null}
+              <section aria-label="Your uploaded editions" className="mb-8">
+                {filteredUploadedBooks.length > 0 ? (
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-10 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                    {filteredUploadedBooks.map((item) => {
+                      const prog = progressMap[String(item.id)];
+                      const progressLabel =
+                        prog && prog.currentPage > 1
+                          ? `Page ${prog.currentPage} of ${prog.totalPages}`
+                          : undefined;
+                      return (
+                        <BookCard
+                          key={item.id}
+                          book={item.book}
+                          badge={item.kind.toUpperCase()}
+                          progressLabel={progressLabel}
+                          onRemove={(id) => {
+                            void handleDeleteUploadedBook(id);
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                ) : activeNav === 'my-library' ? (
+                  <div className="flex flex-col items-center rounded-2xl border border-dashed border-[#d0c4be] bg-white px-6 py-12 text-center dark:border-[#322d27] dark:bg-[#1c1a17]">
+                    <h3 className="font-editorial text-2xl font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
+                      No local PDF or TXT editions yet
+                    </h3>
+                    <p className="mt-2 max-w-md text-sm text-[#4d4540] dark:text-[#b5aba0]">
+                      Drop any PDF or plain-text book to read it inside Voluma&apos;s interactive 3D
+                      volume viewer—saved privately in your browser.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setIsUploadOpen(true)}
+                      className="mt-6 rounded-full bg-[#1c1c18] px-6 py-2.5 text-xs font-semibold text-[#fdf9f3] hover:bg-[#2e2a27] dark:bg-[#f4efe6] dark:text-[#141210]"
+                    >
+                      Upload PDF / TXT
+                    </button>
+                  </div>
+                ) : null}
 
-              {activeNav === 'my-library' && currentlyReadingBooks.length > 0 && (
-                <div className="mt-12">
-                  <BookshelfRow
-                    title="Reading Progress"
-                    countBadge={`${currentlyReadingBooks.length} Active`}
-                    books={currentlyReadingBooks}
-                    badgeByBookId={uploadedBadges}
-                    progressMap={progressMap}
-                    onSelectBook={(book) => cacheArchiveBook(book)}
-                  />
-                </div>
-              )}
-            </section>
-          )}
+                {activeNav === 'my-library' && currentlyReadingBooks.length > 0 && (
+                  <div className="mt-12">
+                    <BookshelfRow
+                      title="Reading Progress"
+                      countBadge={`${currentlyReadingBooks.length} Active`}
+                      books={currentlyReadingBooks}
+                      badgeByBookId={uploadedBadges}
+                      progressMap={progressMap}
+                      onSelectBook={(book) => cacheArchiveBook(book)}
+                    />
+                  </div>
+                )}
+              </section>
+            )}
 
           {activeNav !== 'my-library' &&
             !(
@@ -1281,55 +1410,66 @@ export default function App() {
     </div>
   );
 
+  const handleAcceptAllConsent = useCallback(() => {
+    setConsent(saveConsentPreferences({ functional: true, analytics: true }));
+  }, []);
+
+  const handleRejectNonEssentialConsent = useCallback(() => {
+    setConsent(saveConsentPreferences({ functional: false, analytics: false }));
+  }, []);
+
+  const handleSaveCustomConsent = useCallback(
+    (prefs: { functional: boolean; analytics: boolean }) => {
+      setConsent(saveConsentPreferences(prefs));
+    },
+    []
+  );
+
+  const handleLocalDataCleared = useCallback(() => {
+    setUploadedBooks([]);
+    setProgressMap({});
+    setSavedIds([]);
+    setLastRead(null);
+  }, []);
+
   const footerElement = (
-    <footer className="border-t border-[#d0c4be]/40 bg-[#fdf9f3] py-7 dark:border-[#322d27] dark:bg-[#141210]">
-      <div className="mx-auto flex max-w-[1440px] flex-col items-center justify-between gap-3 px-4 text-xs text-[#4d4540] sm:flex-row sm:px-8 dark:text-[#a19589]">
-        <span>
-          <span className="font-editorial text-base font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
-            Voluma<span className="text-[#7d562d] dark:text-[#f0bd8b]">.</span>
-          </span>{' '}
-          &mdash; Public Domain 3D Literary Archive
-        </span>
-        <nav aria-label="Footer navigation" className="flex flex-wrap items-center gap-5">
-          <Link to="/about" className="hover:text-[#1c1c18] dark:hover:text-[#f4efe6]">
-            About Us
-          </Link>
-          <Link to="/privacy" className="hover:text-[#1c1c18] dark:hover:text-[#f4efe6]">
-            Privacy Policy
-          </Link>
-          <Link to="/terms" className="hover:text-[#1c1c18] dark:hover:text-[#f4efe6]">
-            Terms &amp; Conditions
-          </Link>
-        </nav>
-      </div>
-    </footer>
+    <SiteFooter onOpenPrivacySettings={() => setIsPrivacyModalOpen(true)} />
   );
 
   if (isReadRoute) {
     return (
-      <Routes>
-        <Route
-          path="/read/:bookId"
-          element={
-            <BookReaderRoute
-              findBookById={findBookById}
-              uploadedBooksReady={uploadedBooksReady}
-              savedSet={savedSet}
-              progressMap={progressMap}
-              lastRead={lastRead}
-              prefetchedRef={prefetchedRef}
-              onToggleSave={handleToggleSave}
-              onProgressChange={handleProgressChange}
-            />
-          }
-        />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <ErrorBoundary>
+        <Routes>
+          <Route
+            path="/read/:bookId"
+            element={
+              <BookReaderRoute
+                findBookById={findBookById}
+                uploadedBooksReady={uploadedBooksReady}
+                savedSet={savedSet}
+                progressMap={progressMap}
+                lastRead={lastRead}
+                prefetchedRef={prefetchedRef}
+                onToggleSave={handleToggleSave}
+                onProgressChange={handleProgressChange}
+              />
+            }
+          />
+          <Route
+            path="*"
+            element={
+              <Suspense fallback={null}>
+                <NotFoundPage />
+              </Suspense>
+            }
+          />
+        </Routes>
+      </ErrorBoundary>
     );
   }
 
   return (
-    <>
+    <ErrorBoundary>
       <AppShell
         activeNav={activeNav}
         onSelectNav={(nav) => {
@@ -1356,44 +1496,92 @@ export default function App() {
         }
         authNotice={authNotice}
         onDismissAuthNotice={clearAuthNotice}
+        isOffline={isOffline}
+        onOpenPrivacySettings={() => setIsPrivacyModalOpen(true)}
         footer={footerElement}
       >
-        <Routes>
-          <Route
-            path="/"
-            element={
-              <>
-                <RouteSEO {...homeSeoProps} />
-                {libraryHomeElement}
-              </>
-            }
-          />
-          <Route
-            path="/book/:bookId"
-            element={
-              <BookDetailsRoute
-                findBookById={findBookById}
-                uploadedBooksReady={uploadedBooksReady}
-                savedSet={savedSet}
-                progressMap={progressMap}
-                lastRead={lastRead}
-                onToggleSave={handleToggleSave}
-                onDeleteLocal={handleDeleteUploadedBook}
-                onOpen3D={handleLaunch3D}
-                onQuickReadOpenChange={setIsQuickReadOpen}
-                onSelectBook={(book) => cacheArchiveBook(book)}
-                onExploreGenre={(genre) =>
-                  updateLibraryParams({ tab: 'all-books', genre })
-                }
-              />
-            }
-          />
-          <Route path="/about" element={<AboutPage />} />
-          <Route path="/privacy" element={<PrivacyPage />} />
-          <Route path="/terms" element={<TermsPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+        <Suspense
+          fallback={
+            <div className="mx-auto max-w-6xl px-4 py-16 text-xs text-[#73716C] dark:text-[#9A958C]">
+              Loading page…
+            </div>
+          }
+        >
+          <Routes>
+            <Route
+              path="/"
+              element={
+                <>
+                  <RouteSEO {...homeSeoProps} />
+                  {libraryHomeElement}
+                </>
+              }
+            />
+            <Route
+              path="/book/:bookId"
+              element={
+                <BookDetailsRoute
+                  findBookById={findBookById}
+                  uploadedBooksReady={uploadedBooksReady}
+                  savedSet={savedSet}
+                  progressMap={progressMap}
+                  lastRead={lastRead}
+                  onToggleSave={handleToggleSave}
+                  onDeleteLocal={handleDeleteUploadedBook}
+                  onOpen3D={handleLaunch3D}
+                  onQuickReadOpenChange={setIsQuickReadOpen}
+                  onSelectBook={(book) => cacheArchiveBook(book)}
+                  onExploreGenre={(genre) =>
+                    updateLibraryParams({ tab: 'all-books', genre })
+                  }
+                />
+              }
+            />
+            <Route path="/about" element={<AboutPage />} />
+            <Route
+              path="/privacy"
+              element={<PrivacyPage onOpenPrivacySettings={() => setIsPrivacyModalOpen(true)} />}
+            />
+            <Route path="/terms" element={<TermsPage />} />
+            <Route
+              path="/cookies"
+              element={
+                <CookiePolicyPage onOpenPrivacySettings={() => setIsPrivacyModalOpen(true)} />
+              }
+            />
+            <Route path="/faq" element={<FaqPage />} />
+            <Route path="/help" element={<HelpPage />} />
+            <Route path="/contact" element={<ContactPage />} />
+            <Route path="/disclaimer" element={<DisclaimerPage />} />
+            <Route path="/copyright" element={<CopyrightPolicyPage />} />
+            <Route path="/accessibility" element={<AccessibilityPage />} />
+            <Route path="/changelog" element={<ChangelogPage />} />
+            <Route path="/sitemap" element={<HtmlSitemapPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </Suspense>
       </AppShell>
+
+      <CookieConsentBanner
+        visible={consent === null && !isPrivacyModalOpen}
+        onAcceptAll={handleAcceptAllConsent}
+        onRejectAll={handleRejectNonEssentialConsent}
+        onOpenCustomise={() => setIsPrivacyModalOpen(true)}
+      />
+
+      {isPrivacyModalOpen && (
+        <Suspense fallback={null}>
+          <PrivacyPreferencesModal
+            isOpen={isPrivacyModalOpen}
+            currentConsent={consent}
+            onSave={handleSaveCustomConsent}
+            onAcceptAll={handleAcceptAllConsent}
+            onRejectAll={handleRejectNonEssentialConsent}
+            onLocalDataCleared={handleLocalDataCleared}
+            onClose={() => setIsPrivacyModalOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {isUploadOpen && (
         <Suspense fallback={null}>
@@ -1404,6 +1592,6 @@ export default function App() {
           />
         </Suspense>
       )}
-    </>
+    </ErrorBoundary>
   );
 }
