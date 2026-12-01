@@ -16,12 +16,13 @@ import {
 
 const PAGE_W = 2.08;
 const PAGE_H = 2.94;
-const COVER_OVERHANG = 0.036;
+const COVER_OVERHANG = 0.052;
 const COVER_W = PAGE_W + COVER_OVERHANG;
 const COVER_H = PAGE_H + COVER_OVERHANG * 2;
-const BOARD_T = 0.048;
+const BOARD_T = 0.044;
+const SPINE_GAP = 0.012;
 const SPINE_W = 0.28;
-const STACK_MAX_T = 0.2;
+const STACK_MAX_T = 0.18;
 const FLIP_DURATION_SEC = 0.5;
 const RIFFLE_SHEET_DURATION_SEC = 0.34;
 const MAX_RIFFLE_SHEETS = 5;
@@ -112,15 +113,15 @@ function createOuterCoverOverlayGeometry(variant: 'front' | 'back'): THREE.Buffe
   let br: [number, number, number];
 
   if (variant === 'front') {
-    const spineEdgeX = -0.02;
-    const outerEdgeX = -COVER_W - 0.02;
+    const spineEdgeX = -SPINE_GAP;
+    const outerEdgeX = -COVER_W - SPINE_GAP;
     tl = [spineEdgeX, y, -halfH];
     tr = [outerEdgeX, y, -halfH];
     bl = [spineEdgeX, y, halfH];
     br = [outerEdgeX, y, halfH];
   } else {
-    const outerEdgeX = COVER_W + 0.02;
-    const spineEdgeX = 0.02;
+    const outerEdgeX = COVER_W + SPINE_GAP;
+    const spineEdgeX = SPINE_GAP;
     tl = [outerEdgeX, y, -halfH];
     tr = [spineEdgeX, y, -halfH];
     bl = [outerEdgeX, y, halfH];
@@ -885,11 +886,15 @@ function BookScene({
     toSpread: currentSpread,
   });
 
+  const isPaperDesk = theme === 'paper' && cameraView === 'desk' && !isClosedCover;
+
   const getStackHeights = (spread: number) => {
     const ratio = totalSpreads > 1 ? spread / (totalSpreads - 1) : 0;
+    const maxT = isPaperDesk ? 0.036 : STACK_MAX_T;
+    const minT = isPaperDesk ? 0.014 : 0.022;
     const leftH =
-      spread === 0 ? 0.004 : Math.max(0.022, STACK_MAX_T * (0.12 + 0.88 * ratio));
-    const rightH = Math.max(0.022, STACK_MAX_T * (0.12 + 0.88 * (1 - ratio)));
+      spread === 0 ? (isPaperDesk ? 0.012 : 0.004) : Math.max(minT, maxT * (0.14 + 0.86 * ratio));
+    const rightH = Math.max(minT, maxT * (0.14 + 0.86 * (1 - ratio)));
     return { leftH, rightH };
   };
 
@@ -1807,8 +1812,7 @@ function BookScene({
   };
 
   const palette = THEME_PALETTES[theme];
-  const isPaperDesk = theme === 'paper' && cameraView === 'desk' && !isClosedCover;
-  const boardEdgeColor = isPaperDesk ? '#8E9299' : book.accentColor;
+  const boardEdgeColor = isPaperDesk ? '#8F9297' : book.accentColor;
 
   const frontBoardMaterials = useMemo(() => {
     const edgeMat = new THREE.MeshStandardMaterial({
@@ -1914,11 +1918,11 @@ function BookScene({
           }
         : {
             sky: '#ffffff',
-            ground: '#f5f6f8',
-            hemiInt: 2.68,
+            ground: '#edf0f4',
+            hemiInt: 2.24,
             keyColor: '#ffffff',
-            keyInt: 0.42,
-            fillInt: 0.38,
+            keyInt: 0.44,
+            fillInt: 0.36,
             spotColor: '#FFFFFF',
           };
 
@@ -1953,7 +1957,7 @@ function BookScene({
         {/* Hinged Front Hardcover Board */}
         <group ref={frontBoardGroupRef} position={[0, 0, 0]}>
           <mesh
-            position={[-(COVER_W / 2) - 0.02, -BOARD_T / 2, 0]}
+            position={[-(COVER_W / 2) - SPINE_GAP, -BOARD_T / 2, 0]}
             castShadow
             receiveShadow
             material={frontBoardMaterials}
@@ -1999,18 +2003,22 @@ function BookScene({
               >
                 <boxGeometry args={[PAGE_W, Math.max(0.004, leftStackH - 0.004), PAGE_H]} />
               </mesh>
-              <mesh
-                position={[-(PAGE_W / 2) - 0.004, Math.max(0.002, leftStackH - 0.006), 0]}
-                material={stackLedgeMaterials}
-              >
-                <boxGeometry args={[PAGE_W + 0.008, 0.003, PAGE_H + 0.004]} />
-              </mesh>
-              <mesh
-                position={[-(PAGE_W / 2) - 0.008, Math.max(0.001, leftStackH - 0.011), 0]}
-                material={stackLedgeMaterials}
-              >
-                <boxGeometry args={[PAGE_W + 0.016, 0.003, PAGE_H + 0.008]} />
-              </mesh>
+              {!isPaperDesk && (
+                <>
+                  <mesh
+                    position={[-(PAGE_W / 2) - 0.004, Math.max(0.002, leftStackH - 0.006), 0]}
+                    material={stackLedgeMaterials}
+                  >
+                    <boxGeometry args={[PAGE_W + 0.008, 0.003, PAGE_H + 0.004]} />
+                  </mesh>
+                  <mesh
+                    position={[-(PAGE_W / 2) - 0.008, Math.max(0.001, leftStackH - 0.011), 0]}
+                    material={stackLedgeMaterials}
+                  >
+                    <boxGeometry args={[PAGE_W + 0.016, 0.003, PAGE_H + 0.008]} />
+                  </mesh>
+                </>
+              )}
             </group>
           )}
 
@@ -2054,7 +2062,7 @@ function BookScene({
 
         {/* Stationary Back Hardcover Board */}
         <mesh
-          position={[COVER_W / 2 + 0.02, -BOARD_T / 2, 0]}
+          position={[COVER_W / 2 + SPINE_GAP, -BOARD_T / 2, 0]}
           castShadow
           receiveShadow
           material={backBoardMaterials}
@@ -2075,7 +2083,7 @@ function BookScene({
         {/* Spine */}
         {isClosedCover ? (
           <mesh
-            position={[0.02 - BOARD_T * 0.55, rightStackH / 2, 0]}
+            position={[SPINE_GAP - BOARD_T * 0.55, rightStackH / 2, 0]}
             rotation={[0, 0, Math.PI / 2]}
             castShadow
             receiveShadow
@@ -2102,11 +2110,24 @@ function BookScene({
           </mesh>
         )}
 
-        {!isClosedCover && (
+        {!isClosedCover && !isPaperDesk && (
           <mesh position={[0, (gutterBridgeH - 0.006) / 2 - 0.003, 0]} receiveShadow>
             <boxGeometry args={[0.028, Math.max(0.002, gutterBridgeH - 0.006), PAGE_H - 0.02]} />
             <meshStandardMaterial color={palette.paperEdge} roughness={0.95} metalness={0.0} />
           </mesh>
+        )}
+
+        {!isClosedCover && isPaperDesk && (
+          <>
+            <mesh position={[0, 0.002, -COVER_H / 2 + 0.014]}>
+              <boxGeometry args={[0.052, 0.018, 0.028]} />
+              <meshStandardMaterial color="#4D5157" roughness={0.85} metalness={0.05} />
+            </mesh>
+            <mesh position={[0, 0.002, COVER_H / 2 - 0.014]}>
+              <boxGeometry args={[0.052, 0.018, 0.028]} />
+              <meshStandardMaterial color="#4D5157" roughness={0.85} metalness={0.05} />
+            </mesh>
+          </>
         )}
 
         {!isClosedCover && !isPaperDesk && (
@@ -2139,7 +2160,7 @@ function BookScene({
         >
           <boxGeometry args={[PAGE_W, Math.max(0.004, rightStackH - 0.004), PAGE_H]} />
         </mesh>
-        {!isClosedCover && (
+        {!isClosedCover && !isPaperDesk && (
           <>
             <mesh
               position={[PAGE_W / 2 + 0.004, Math.max(0.002, rightStackH - 0.006), 0]}
@@ -2225,12 +2246,12 @@ function BookScene({
       </group>
 
       <ContactShadows
-        key={isClosedCover ? 'closed' : 'open'}
+        key={`${isClosedCover ? 'closed' : 'open'}:${isPaperDesk ? 'desk' : 'book'}`}
         frames={1}
         position={[0, -BOARD_T - 0.004, 0]}
-        opacity={theme === 'night' ? 0.68 : theme === 'sepia' ? 0.5 : 0.36}
-        scale={12}
-        blur={2.4}
+        opacity={theme === 'night' ? 0.68 : theme === 'sepia' ? 0.5 : 0.46}
+        scale={isPaperDesk ? 7.6 : 12}
+        blur={isPaperDesk ? 1.65 : 2.4}
         far={4.5}
       />
 

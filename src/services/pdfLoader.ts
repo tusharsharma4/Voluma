@@ -276,11 +276,11 @@ export async function renderPdfPageToCanvas(
 
   // Subtle inner spine gutter shadow so PDF blends naturally into 3D pages
   const gutterX0 = side === 'left' ? width : 0;
-  const gutterX1 = side === 'left' ? width - 72 : 72;
+  const gutterX1 = side === 'left' ? width - 96 : 96;
   const gutterGrad = ctx.createLinearGradient(gutterX0, 0, gutterX1, 0);
   gutterGrad.addColorStop(0, gutterColor);
-  gutterGrad.addColorStop(0.55, 'rgba(0,0,0,0.025)');
+  gutterGrad.addColorStop(0.45, 'rgba(0,0,0,0.05)');
   gutterGrad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = gutterGrad;
-  ctx.fillRect(side === 'left' ? width - 72 : 0, 0, 72, height);
+  ctx.fillRect(side === 'left' ? width - 96 : 0, 0, 96, height);
 }

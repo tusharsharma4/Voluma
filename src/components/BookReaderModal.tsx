@@ -33,7 +33,7 @@ function hasWebGLSupport(): boolean {
     const canvas = document.createElement('canvas');
     return Boolean(
       window.WebGLRenderingContext &&
-        (canvas.getContext('webgl2') || canvas.getContext('webgl') || canvas.getContext('experimental-webgl'))
+      (canvas.getContext('webgl2') || canvas.getContext('webgl') || canvas.getContext('experimental-webgl'))
     );
   } catch {
     return false;
@@ -164,7 +164,6 @@ export function BookReaderModal({
   const [interactionMode, setInteractionMode] = useState<'orbit' | 'pan'>('orbit');
   const [isMuted, setIsMuted] = useState(() => pageRustleAudio.isMuted());
   const [resetCameraNonce, setResetCameraNonce] = useState(0);
-  const [isMagnified, setIsMagnified] = useState(false);
   const [isTocOpen, setIsTocOpen] = useState(false);
   const [isStudioMenuOpen, setIsStudioMenuOpen] = useState(false);
   const [goToPageValue, setGoToPageValue] = useState('1');
@@ -196,7 +195,6 @@ export function BookReaderModal({
     setIsViewLocked(false);
     setInteractionMode('orbit');
     setSliderPreviewSpread(null);
-    setIsMagnified(false);
     setIsTocOpen(false);
     setIsStudioMenuOpen(false);
     sliderPreviewRef.current = null;
@@ -576,9 +574,8 @@ export function BookReaderModal({
     >
       {/* Floating Frosted Parchment Top Bar */}
       <header
-        className={`pointer-events-none fixed inset-x-0 top-3 z-30 flex justify-center px-3 transition-all duration-500 sm:top-5 sm:px-6 ${
-          isFullView ? '-translate-y-28 opacity-0' : 'translate-y-0 opacity-100'
-        }`}
+        className={`pointer-events-none fixed inset-x-0 top-3 z-30 flex justify-center px-3 transition-all duration-500 sm:top-5 sm:px-6 ${isFullView ? '-translate-y-28 opacity-0' : 'translate-y-0 opacity-100'
+          }`}
       >
         <div
           className={`pointer-events-auto flex w-full max-w-[1360px] items-center justify-between gap-2 rounded-2xl border px-3 py-2 shadow-[0_20px_50px_rgba(0,0,0,0.45)] backdrop-blur-xl transition-colors duration-300 sm:gap-3 sm:rounded-full sm:px-4 sm:py-2 ${hudSurface}`}
@@ -597,9 +594,8 @@ export function BookReaderModal({
 
             <span
               aria-hidden="true"
-              className={`hidden h-4 w-px xl:block ${
-                isNight ? 'bg-white/15' : 'bg-[#1D1C16]/12'
-              }`}
+              className={`hidden h-4 w-px xl:block ${isNight ? 'bg-white/15' : 'bg-[#1D1C16]/12'
+                }`}
             />
 
             <div
@@ -635,11 +631,10 @@ export function BookReaderModal({
             <div
               role="group"
               aria-label="Reading theme"
-              className={`hidden items-center rounded-full border p-0.5 md:flex ${
-                isNight
-                  ? 'border-white/10 bg-white/6'
-                  : 'border-[#1D1C16]/10 bg-[#ECE5D8]/85'
-              }`}
+              className={`hidden items-center rounded-full border p-0.5 md:flex ${isNight
+                ? 'border-white/10 bg-white/6'
+                : 'border-[#1D1C16]/10 bg-[#ECE5D8]/85'
+                }`}
             >
               {THEMES.map((item) => {
                 const active = theme === item.id;
@@ -648,13 +643,12 @@ export function BookReaderModal({
                     key={item.id}
                     type="button"
                     onClick={() => setTheme(item.id)}
-                    className={`cursor-pointer rounded-full px-2.5 py-1 text-[10.5px] font-bold uppercase tracking-[0.1em] transition-all ${
-                      active
-                        ? isNight
-                          ? 'bg-[#FEF9F0] text-[#1D1C16] shadow-xs'
-                          : 'bg-[#1D1C16] text-[#FEF9F0] shadow-xs'
-                        : `${mutedInk} hover:opacity-100`
-                    }`}
+                    className={`cursor-pointer rounded-full px-2.5 py-1 text-[10.5px] font-bold uppercase tracking-[0.1em] transition-all ${active
+                      ? isNight
+                        ? 'bg-[#FEF9F0] text-[#1D1C16] shadow-xs'
+                        : 'bg-[#1D1C16] text-[#FEF9F0] shadow-xs'
+                      : `${mutedInk} hover:opacity-100`
+                      }`}
                   >
                     {item.label}
                   </button>
@@ -685,11 +679,10 @@ export function BookReaderModal({
 
             {/* Typography Scale (A- / A+) */}
             <div
-              className={`flex items-center rounded-full border p-0.5 ${
-                isNight
-                  ? 'border-white/12 bg-white/6'
-                  : 'border-[#1D1C16]/10 bg-white/75'
-              }`}
+              className={`flex items-center rounded-full border p-0.5 ${isNight
+                ? 'border-white/12 bg-white/6'
+                : 'border-[#1D1C16]/10 bg-white/75'
+                }`}
               title={
                 isPdfBook
                   ? 'Typography scale unavailable for scanned PDF pages'
@@ -700,9 +693,8 @@ export function BookReaderModal({
                 type="button"
                 onClick={() => handleAdjustFontScale(-FONT_SCALE_STEP)}
                 disabled={!isPdfBook && fontScale <= MIN_FONT_SCALE + 0.001}
-                className={`cursor-pointer rounded-full px-2 py-1 font-serif text-xs font-medium transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${
-                  isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
-                }`}
+                className={`cursor-pointer rounded-full px-2 py-1 font-serif text-xs font-medium transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
+                  }`}
                 aria-label="Decrease typography size"
               >
                 A-
@@ -711,9 +703,8 @@ export function BookReaderModal({
                 type="button"
                 onClick={() => handleAdjustFontScale(FONT_SCALE_STEP)}
                 disabled={!isPdfBook && fontScale >= MAX_FONT_SCALE - 0.001}
-                className={`cursor-pointer rounded-full px-2 py-1 font-serif text-sm font-medium transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${
-                  isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
-                }`}
+                className={`cursor-pointer rounded-full px-2 py-1 font-serif text-sm font-medium transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
+                  }`}
                 aria-label="Increase typography size"
               >
                 A+
@@ -740,11 +731,10 @@ export function BookReaderModal({
               <button
                 type="button"
                 onClick={() => setIsStudioMenuOpen((o) => !o)}
-                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${
-                  isViewLocked
-                    ? 'border-[#AA361E]/40 bg-[#AA361E]/15 text-[#AA361E]'
-                    : pillControlSurface
-                }`}
+                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${isViewLocked
+                  ? 'border-[#AA361E]/40 bg-[#AA361E]/15 text-[#AA361E]'
+                  : pillControlSurface
+                  }`}
                 aria-label="Camera and studio controls"
                 title="Camera & view controls"
               >
@@ -771,13 +761,12 @@ export function BookReaderModal({
                         setCameraView('desk');
                         setIsStudioMenuOpen(false);
                       }}
-                      className={`flex cursor-pointer items-center justify-center rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${
-                        cameraView === 'desk'
-                          ? isNight
-                            ? 'bg-[#FEF9F0] text-[#1D1C16]'
-                            : 'bg-[#1D1C16] text-[#FEF9F0]'
-                          : pillControlSurface
-                      }`}
+                      className={`flex cursor-pointer items-center justify-center rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${cameraView === 'desk'
+                        ? isNight
+                          ? 'bg-[#FEF9F0] text-[#1D1C16]'
+                          : 'bg-[#1D1C16] text-[#FEF9F0]'
+                        : pillControlSurface
+                        }`}
                     >
                       Desk Flat
                     </button>
@@ -787,13 +776,12 @@ export function BookReaderModal({
                         setCameraView('angled');
                         setIsStudioMenuOpen(false);
                       }}
-                      className={`flex cursor-pointer items-center justify-center rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${
-                        cameraView === 'angled'
-                          ? isNight
-                            ? 'bg-[#FEF9F0] text-[#1D1C16]'
-                            : 'bg-[#1D1C16] text-[#FEF9F0]'
-                          : pillControlSurface
-                      }`}
+                      className={`flex cursor-pointer items-center justify-center rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${cameraView === 'angled'
+                        ? isNight
+                          ? 'bg-[#FEF9F0] text-[#1D1C16]'
+                          : 'bg-[#1D1C16] text-[#FEF9F0]'
+                        : pillControlSurface
+                        }`}
                     >
                       3D Tilt
                     </button>
@@ -811,13 +799,12 @@ export function BookReaderModal({
                         setInteractionMode('orbit');
                         setIsStudioMenuOpen(false);
                       }}
-                      className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${
-                        interactionMode === 'orbit'
-                          ? isNight
-                            ? 'bg-[#FEF9F0] text-[#1D1C16]'
-                            : 'bg-[#1D1C16] text-[#FEF9F0]'
-                          : pillControlSurface
-                      }`}
+                      className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${interactionMode === 'orbit'
+                        ? isNight
+                          ? 'bg-[#FEF9F0] text-[#1D1C16]'
+                          : 'bg-[#1D1C16] text-[#FEF9F0]'
+                        : pillControlSurface
+                        }`}
                     >
                       <BookOpen className="h-3.5 w-3.5" />
                       <span>Orbit</span>
@@ -828,13 +815,12 @@ export function BookReaderModal({
                         setInteractionMode('pan');
                         setIsStudioMenuOpen(false);
                       }}
-                      className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${
-                        interactionMode === 'pan'
-                          ? isNight
-                            ? 'bg-[#FEF9F0] text-[#1D1C16]'
-                            : 'bg-[#1D1C16] text-[#FEF9F0]'
-                          : pillControlSurface
-                      }`}
+                      className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${interactionMode === 'pan'
+                        ? isNight
+                          ? 'bg-[#FEF9F0] text-[#1D1C16]'
+                          : 'bg-[#1D1C16] text-[#FEF9F0]'
+                        : pillControlSurface
+                        }`}
                     >
                       <Move className="h-3.5 w-3.5" />
                       <span>Pan</span>
@@ -870,7 +856,6 @@ export function BookReaderModal({
                       type="button"
                       onClick={() => {
                         setResetCameraNonce((n) => n + 1);
-                        setIsMagnified(false);
                         setIsStudioMenuOpen(false);
                         showToast('Camera angle restored');
                       }}
@@ -891,11 +876,10 @@ export function BookReaderModal({
                 setIsClosedCover((c) => !c);
                 pageRustleAudio.playFlip(isClosedCover ? 'forward' : 'backward');
               }}
-              className={`hidden cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all sm:inline-flex ${
-                isClosedCover
-                  ? 'border-[#AA361E] bg-[#AA361E] text-white'
-                  : pillControlSurface
-              }`}
+              className={`hidden cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all sm:inline-flex ${isClosedCover
+                ? 'border-[#AA361E] bg-[#AA361E] text-white'
+                : pillControlSurface
+                }`}
               title={isClosedCover ? 'Open Folio' : 'Close Cover'}
             >
               <BookOpen className="h-3.5 w-3.5" />
@@ -920,11 +904,10 @@ export function BookReaderModal({
       <button
         type="button"
         onClick={() => setIsFullView(false)}
-        className={`fixed right-5 top-5 z-40 inline-flex cursor-pointer items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold shadow-2xl backdrop-blur-xl transition-all duration-300 ${hudSurface} ${
-          isFullView
-            ? 'pointer-events-auto translate-y-0 opacity-100'
-            : 'pointer-events-none -translate-y-4 opacity-0'
-        }`}
+        className={`fixed right-5 top-5 z-40 inline-flex cursor-pointer items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold shadow-2xl backdrop-blur-xl transition-all duration-300 ${hudSurface} ${isFullView
+          ? 'pointer-events-auto translate-y-0 opacity-100'
+          : 'pointer-events-none -translate-y-4 opacity-0'
+          }`}
         aria-label="Exit Full View"
       >
         <Minimize2 className="h-3.5 w-3.5" />
@@ -936,16 +919,14 @@ export function BookReaderModal({
       <main className="relative h-full w-full flex-1 overflow-hidden">
         {isLoading && (
           <div
-            className={`flex h-full w-full flex-col items-center justify-center px-6 text-center ${
-              isPaper ? 'text-[#1D1C16]' : 'text-[#FEF9F0]'
-            }`}
+            className={`flex h-full w-full flex-col items-center justify-center px-6 text-center ${isPaper ? 'text-[#1D1C16]' : 'text-[#FEF9F0]'
+              }`}
           >
             <div
-              className={`h-12 w-12 animate-spin rounded-full border-2 ${
-                isPaper
-                  ? 'border-[#1D1C16]/15 border-t-[#AA361E]'
-                  : 'border-[#FEF9F0]/20 border-t-[#DFC69A]'
-              }`}
+              className={`h-12 w-12 animate-spin rounded-full border-2 ${isPaper
+                ? 'border-[#1D1C16]/15 border-t-[#AA361E]'
+                : 'border-[#FEF9F0]/20 border-t-[#DFC69A]'
+                }`}
             />
             <p className="mt-5 font-serif text-2xl">Preparing Archival Folio</p>
             <p className={`mt-1.5 text-sm ${isPaper ? 'text-[#5A544A]' : 'text-[#CEC4B3]'}`}>
@@ -957,9 +938,8 @@ export function BookReaderModal({
 
         {!isLoading && loadError && (
           <div
-            className={`flex h-full w-full flex-col items-center justify-center px-6 text-center ${
-              isPaper ? 'text-[#1D1C16]' : 'text-[#FEF9F0]'
-            }`}
+            className={`flex h-full w-full flex-col items-center justify-center px-6 text-center ${isPaper ? 'text-[#1D1C16]' : 'text-[#FEF9F0]'
+              }`}
           >
             <p className="font-serif text-2xl">Unable to open folio</p>
             <p className={`mt-2 max-w-md text-sm ${isPaper ? 'text-[#5A544A]' : 'text-[#CEC4B3]'}`}>
@@ -976,11 +956,10 @@ export function BookReaderModal({
               <button
                 type="button"
                 onClick={onClose}
-                className={`cursor-pointer rounded-full border px-5 py-2.5 text-sm font-medium transition ${
-                  isPaper
-                    ? 'border-[#1D1C16]/20 text-[#1D1C16] hover:bg-black/5'
-                    : 'border-white/20 text-[#FEF9F0] hover:bg-white/10'
-                }`}
+                className={`cursor-pointer rounded-full border px-5 py-2.5 text-sm font-medium transition ${isPaper
+                  ? 'border-[#1D1C16]/20 text-[#1D1C16] hover:bg-black/5'
+                  : 'border-white/20 text-[#FEF9F0] hover:bg-white/10'
+                  }`}
               >
                 Return to Library
               </button>
@@ -1009,7 +988,6 @@ export function BookReaderModal({
                   jumpNonce={jumpNonce}
                   onFlipNext={handleFlipNext}
                   onFlipPrev={handleFlipPrev}
-                  onMagnifyChange={setIsMagnified}
                   onCloseToCover={() => {
                     setIsClosedCover(true);
                     pageRustleAudio.playFlip('backward');
@@ -1031,18 +1009,16 @@ export function BookReaderModal({
                   type="button"
                   onClick={handleFlipPrev}
                   aria-label={displayedSpread <= 0 ? 'Close front cover' : 'Previous spread'}
-                  className={`pointer-events-auto group flex h-20 w-10 cursor-pointer items-center justify-center rounded-2xl border shadow-xl backdrop-blur-md transition-all duration-300 hover:scale-105 active:scale-95 sm:h-28 sm:w-12 ${
-                    isPaper
-                      ? 'border-black/10 bg-white/70 text-[#1D1C16]/80 hover:bg-white hover:text-[#1D1C16]'
-                      : 'border-white/12 bg-black/35 text-white/80 hover:bg-black/60 hover:text-white'
-                  }`}
+                  className={`pointer-events-auto group flex h-20 w-10 cursor-pointer items-center justify-center rounded-2xl border shadow-xl backdrop-blur-md transition-all duration-300 hover:scale-105 active:scale-95 sm:h-28 sm:w-12 ${isPaper
+                    ? 'border-black/10 bg-white/70 text-[#1D1C16]/80 hover:bg-white hover:text-[#1D1C16]'
+                    : 'border-white/12 bg-black/35 text-white/80 hover:bg-black/60 hover:text-white'
+                    }`}
                 >
                   <ChevronLeft className="h-6 w-6 transition-transform group-hover:-translate-x-0.5" />
                 </button>
                 <span
-                  className={`hidden font-sans text-[9.5px] font-semibold uppercase tracking-[0.18em] sm:block ${
-                    isPaper ? 'text-[#1D1C16]/45' : 'text-white/35'
-                  }`}
+                  className={`hidden font-sans text-[9.5px] font-semibold uppercase tracking-[0.18em] sm:block ${isPaper ? 'text-[#1D1C16]/45' : 'text-white/35'
+                    }`}
                 >
                   [ ← KEY ]
                 </span>
@@ -1056,36 +1032,28 @@ export function BookReaderModal({
                 onClick={handleFlipNext}
                 disabled={!isClosedCover && displayedSpread >= totalSpreads - 1}
                 aria-label={isClosedCover ? 'Open cover' : 'Next spread'}
-                className={`pointer-events-auto group flex h-20 w-10 cursor-pointer items-center justify-center rounded-2xl border shadow-xl backdrop-blur-md transition-all duration-300 hover:scale-105 active:scale-95 disabled:pointer-events-none disabled:opacity-25 sm:h-28 sm:w-12 ${
-                  isPaper
-                    ? 'border-black/10 bg-white/70 text-[#1D1C16]/80 hover:bg-white hover:text-[#1D1C16]'
-                    : 'border-white/12 bg-black/35 text-white/80 hover:bg-black/60 hover:text-white'
-                }`}
+                className={`pointer-events-auto group flex h-20 w-10 cursor-pointer items-center justify-center rounded-2xl border shadow-xl backdrop-blur-md transition-all duration-300 hover:scale-105 active:scale-95 disabled:pointer-events-none disabled:opacity-25 sm:h-28 sm:w-12 ${isPaper
+                  ? 'border-black/10 bg-white/70 text-[#1D1C16]/80 hover:bg-white hover:text-[#1D1C16]'
+                  : 'border-white/12 bg-black/35 text-white/80 hover:bg-black/60 hover:text-white'
+                  }`}
               >
                 <ChevronRight className="h-6 w-6 transition-transform group-hover:translate-x-0.5" />
               </button>
               <span
-                className={`hidden font-sans text-[9.5px] font-semibold uppercase tracking-[0.18em] sm:block ${
-                  isPaper ? 'text-[#1D1C16]/45' : 'text-white/35'
-                }`}
+                className={`hidden font-sans text-[9.5px] font-semibold uppercase tracking-[0.18em] sm:block ${isPaper ? 'text-[#1D1C16]/45' : 'text-white/35'
+                  }`}
               >
                 [ KEY → ]
               </span>
             </div>
 
-            {/* Subtle Tactile Interaction Hint */}
-            {!isFullView && (
+            {/* Subtle Tactile Interaction Hint (Closed Cover Only) */}
+            {!isFullView && isClosedCover && (
               <div className="pointer-events-none fixed inset-x-0 top-22 z-10 flex justify-center sm:top-24 sm:justify-end sm:pr-12 lg:pr-24">
                 <span
-                  className={`font-sans text-[9.5px] font-medium uppercase tracking-[0.2em] ${
-                    isPaper ? 'text-[#1D1C16]/45' : 'text-white/38'
-                  }`}
+                  className={`font-sans text-[9.5px] font-medium uppercase tracking-[0.2em] ${isPaper ? 'text-[#1D1C16]/45' : 'text-white/38'
+                    }`}
                 >
-                  {isClosedCover
-                    ? 'Click cover to open folio'
-                    : isMagnified
-                      ? 'Double click page to reset zoom'
-                      : 'Drag corners to peel · Double click to magnify'}
                 </span>
               </div>
             )}
@@ -1107,9 +1075,8 @@ export function BookReaderModal({
       {/* Floating Frosted Parchment Bottom Reading HUD */}
       {!isLoading && !loadError && loadedBook && (
         <footer
-          className={`pointer-events-none fixed inset-x-0 bottom-3.5 z-30 flex justify-center px-3 transition-all duration-500 sm:bottom-5 sm:px-6 ${
-            isFullView ? 'translate-y-28 opacity-0' : 'translate-y-0 opacity-100'
-          }`}
+          className={`pointer-events-none fixed inset-x-0 bottom-3.5 z-30 flex justify-center px-3 transition-all duration-500 sm:bottom-5 sm:px-6 ${isFullView ? 'translate-y-28 opacity-0' : 'translate-y-0 opacity-100'
+            }`}
         >
           <div
             className={`pointer-events-auto flex w-full max-w-[980px] flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl border px-4 py-2.5 shadow-[0_24px_60px_rgba(0,0,0,0.52)] backdrop-blur-xl transition-colors duration-300 md:flex-nowrap md:rounded-full md:px-5 md:py-2.5 ${hudSurface}`}
@@ -1119,11 +1086,10 @@ export function BookReaderModal({
               <button
                 type="button"
                 onClick={handleBookmarkClick}
-                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all ${
-                  isSaved
-                    ? 'border-[#AA361E] bg-[#AA361E] text-white shadow-xs'
-                    : pillControlSurface
-                }`}
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all ${isSaved
+                  ? 'border-[#AA361E] bg-[#AA361E] text-white shadow-xs'
+                  : pillControlSurface
+                  }`}
                 aria-pressed={isSaved}
                 aria-label={isSaved ? 'Bookmarked in archive' : 'Bookmark book'}
               >
@@ -1156,11 +1122,10 @@ export function BookReaderModal({
               </div>
               <p className={`hidden text-[10.5px] sm:block ${mutedInk}`}>
                 {activeChapter
-                  ? `~${minsRemainingInChapter} min left in ${
-                      activeChapter.title.length > 26
-                        ? `${activeChapter.title.slice(0, 24)}…`
-                        : activeChapter.title
-                    }`
+                  ? `~${minsRemainingInChapter} min left in ${activeChapter.title.length > 26
+                    ? `${activeChapter.title.slice(0, 24)}…`
+                    : activeChapter.title
+                  }`
                   : `${book.genre} Folio`}
               </p>
             </div>
@@ -1169,9 +1134,8 @@ export function BookReaderModal({
             <div className="relative order-last flex h-7 w-full items-center md:order-none md:min-w-[180px] md:flex-1">
               <div
                 aria-hidden="true"
-                className={`relative h-1.5 w-full rounded-full ${
-                  isNight ? 'bg-white/12' : 'bg-[#D6CFC3]'
-                }`}
+                className={`relative h-1.5 w-full rounded-full ${isNight ? 'bg-white/12' : 'bg-[#D6CFC3]'
+                  }`}
               >
                 <div
                   className="h-full rounded-full bg-[#AA361E] transition-[width] duration-75"
@@ -1187,9 +1151,8 @@ export function BookReaderModal({
                       <span
                         key={ch.id}
                         title={`${ch.title} (P. ${ch.startPage})`}
-                        className={`pointer-events-none absolute top-1/2 h-2 w-0.5 -translate-y-1/2 rounded-full ${
-                          isNight ? 'bg-white/35' : 'bg-[#1D1C16]/25'
-                        }`}
+                        className={`pointer-events-none absolute top-1/2 h-2 w-0.5 -translate-y-1/2 rounded-full ${isNight ? 'bg-white/35' : 'bg-[#1D1C16]/25'
+                          }`}
                         style={{ left: `${tickPct}%` }}
                       />
                     );
@@ -1253,11 +1216,10 @@ export function BookReaderModal({
                     }
                   }}
                   aria-label="Jump to page number"
-                  className={`w-12 rounded-full border px-2 py-1 text-center font-mono text-xs font-semibold outline-none transition focus:border-[#AA361E] ${
-                    isNight
-                      ? 'border-white/15 bg-white/8 text-white'
-                      : 'border-[#1D1C16]/15 bg-white text-[#1D1C16]'
-                  }`}
+                  className={`w-12 rounded-full border px-2 py-1 text-center font-mono text-xs font-semibold outline-none transition focus:border-[#AA361E] ${isNight
+                    ? 'border-white/15 bg-white/8 text-white'
+                    : 'border-[#1D1C16]/15 bg-white text-[#1D1C16]'
+                    }`}
                 />
                 <span className={`font-mono text-[11px] ${mutedInk}`}>
                   / {totalPages}
@@ -1285,20 +1247,18 @@ export function BookReaderModal({
           onClick={() => setIsTocOpen(false)}
         >
           <aside
-            className={`flex h-full w-full max-w-[390px] flex-col border-l shadow-2xl ${
-              isNight
-                ? 'border-white/10 bg-[#181716] text-[#F4EFE6]'
-                : theme === 'sepia'
-                  ? 'border-[#DFC69A]/70 bg-[#F5E9D3] text-[#2A1D12]'
-                  : 'border-[#1D1C16]/10 bg-[#FEF9F0] text-[#1D1C16]'
-            }`}
+            className={`flex h-full w-full max-w-[390px] flex-col border-l shadow-2xl ${isNight
+              ? 'border-white/10 bg-[#181716] text-[#F4EFE6]'
+              : theme === 'sepia'
+                ? 'border-[#DFC69A]/70 bg-[#F5E9D3] text-[#2A1D12]'
+                : 'border-[#1D1C16]/10 bg-[#FEF9F0] text-[#1D1C16]'
+              }`}
             onClick={(e) => e.stopPropagation()}
             aria-label="Folio Table of Contents"
           >
             <div
-              className={`flex items-start justify-between border-b px-6 py-5 ${
-                isNight ? 'border-white/10' : 'border-[#1D1C16]/10'
-              }`}
+              className={`flex items-start justify-between border-b px-6 py-5 ${isNight ? 'border-white/10' : 'border-[#1D1C16]/10'
+                }`}
             >
               <div>
                 <p
@@ -1342,22 +1302,20 @@ export function BookReaderModal({
                             setIsTocOpen(false);
                             showToast(`Jumped to ${ch.title}`);
                           }}
-                          className={`group flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-all ${
-                            isActive
-                              ? isNight
-                                ? 'border-[#E87A61]/50 bg-[#E87A61]/14 text-white'
-                                : 'border-[#AA361E]/35 bg-[#AA361E]/10 text-[#1D1C16]'
-                              : isNight
-                                ? 'border-transparent hover:border-white/10 hover:bg-white/6'
-                                : 'border-transparent hover:border-[#1D1C16]/10 hover:bg-white/75'
-                          }`}
+                          className={`group flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-all ${isActive
+                            ? isNight
+                              ? 'border-[#E87A61]/50 bg-[#E87A61]/14 text-white'
+                              : 'border-[#AA361E]/35 bg-[#AA361E]/10 text-[#1D1C16]'
+                            : isNight
+                              ? 'border-transparent hover:border-white/10 hover:bg-white/6'
+                              : 'border-transparent hover:border-[#1D1C16]/10 hover:bg-white/75'
+                            }`}
                         >
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2">
                               <span
-                                className={`font-mono text-[10px] font-bold uppercase ${
-                                  isActive ? accentInk : mutedInk
-                                }`}
+                                className={`font-mono text-[10px] font-bold uppercase ${isActive ? accentInk : mutedInk
+                                  }`}
                               >
                                 {String(idx + 1).padStart(2, '0')}
                               </span>
@@ -1367,9 +1325,8 @@ export function BookReaderModal({
                             </div>
                           </div>
                           <span
-                            className={`shrink-0 font-mono text-[11px] tabular-nums ${
-                              isActive ? `${accentInk} font-semibold` : mutedInk
-                            }`}
+                            className={`shrink-0 font-mono text-[11px] tabular-nums ${isActive ? `${accentInk} font-semibold` : mutedInk
+                              }`}
                           >
                             P. {ch.startPage}
                           </span>

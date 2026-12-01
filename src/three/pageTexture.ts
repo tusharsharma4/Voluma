@@ -20,13 +20,13 @@ interface ThemePalette {
 
 export const THEME_PALETTES: Record<ReadingTheme, ThemePalette> = {
   paper: {
-    paper: '#FFFFFF',
-    paperEdge: '#EBEDF0',
+    paper: '#FCFCFC',
+    paperEdge: '#DCDFE4',
     ink: '#111111',
     mutedInk: '#555555',
     rule: '#DCDFE4',
     accentInk: '#9C3E1D',
-    gutterColor: 'rgba(15, 20, 30, 0.16)',
+    gutterColor: 'rgba(15, 20, 30, 0.22)',
   },
   sepia: {
     paper: '#F1E6CE',
@@ -150,7 +150,7 @@ function paintPaperGrain(
   ctx.fillStyle = palette.paper;
   ctx.fillRect(0, 0, width, height);
 
-  if (palette.paper === '#FFFFFF') {
+  if (palette.paper === '#FCFCFC') {
     return;
   }
 
