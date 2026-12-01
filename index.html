@@ -1,53 +1,44 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#fdf9f3" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-    <link rel="manifest" href="/site.webmanifest" />
-    <link
-      rel="search"
-      type="application/opensearchdescription+xml"
-      title="Voluma Literary Library"
-      href="/opensearch.xml"
-    />
 
-    <title>Voluma — Free Books Online | Interactive 3D Literary Library</title>
-    <meta
-      name="description"
-      content="Read public-domain classics and 70,000+ Project Gutenberg editions free online in a realistic 3D page-flipping reader, or open private PDF & TXT files."
-    />
-    <meta name="robots" content="index, follow" />
-    <link rel="canonical" href="https://volumalibrary.vercel.app/" />
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#fdf9f3" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+  <link rel="manifest" href="/site.webmanifest" />
+  <link rel="search" type="application/opensearchdescription+xml" title="Voluma Literary Library"
+    href="/opensearch.xml" />
 
-    <!-- Open Graph -->
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Voluma" />
-    <meta property="og:title" content="Voluma — Free Books Online | Interactive 3D Literary Library" />
-    <meta
-      property="og:description"
-      content="Read public-domain classics and 70,000+ Project Gutenberg editions free online in a realistic 3D page-flipping reader, or open private PDF & TXT files."
-    />
-    <meta property="og:url" content="https://volumalibrary.vercel.app/" />
-    <meta property="og:image" content="https://volumalibrary.vercel.app/og-image.png" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Voluma — Interactive 3D Literary Library" />
+  <title>Voluma — Free Books Online | Interactive 3D Literary Library</title>
+  <meta name="description"
+    content="Read public-domain classics and 70,000+ Project Gutenberg editions free online in a realistic 3D page-flipping reader, or open private PDF & TXT files." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://volumalibrary.vercel.app/" />
 
-    <!-- Twitter Cards -->
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Voluma — Free Books Online | Interactive 3D Literary Library" />
-    <meta
-      name="twitter:description"
-      content="Read public-domain classics and 70,000+ Project Gutenberg editions free online in a realistic 3D page-flipping reader, or open private PDF & TXT files."
-    />
-    <meta name="twitter:image" content="https://volumalibrary.vercel.app/og-image.png" />
+  <!-- Open Graph -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Voluma" />
+  <meta property="og:title" content="Voluma — Free Books Online | Interactive 3D Literary Library" />
+  <meta property="og:description"
+    content="Read public-domain classics and 70,000+ Project Gutenberg editions free online in a realistic 3D page-flipping reader, or open private PDF & TXT files." />
+  <meta property="og:url" content="https://volumalibrary.vercel.app/" />
+  <meta property="og:image" content="https://volumalibrary.vercel.app/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Voluma — Interactive 3D Literary Library" />
 
-    <!-- WebSite & Organization Structured Data -->
-    <script id="voluma-seo-jsonld" type="application/ld+json">
+  <!-- Twitter Cards -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Voluma — Free Books Online | Interactive 3D Literary Library" />
+  <meta name="twitter:description"
+    content="Read public-domain classics and 70,000+ Project Gutenberg editions free online in a realistic 3D page-flipping reader, or open private PDF & TXT files." />
+  <meta name="twitter:image" content="https://volumalibrary.vercel.app/og-image.png" />
+
+  <!-- WebSite & Organization Structured Data -->
+  <script id="voluma-seo-jsonld" type="application/ld+json">
       {
         "@context": "https://schema.org",
         "@graph": [
@@ -76,56 +67,58 @@
       }
     </script>
 
-    <!-- Google Consent Mode v2 Defaults (Runs Before Any Telemetry) -->
-    <script>
-      window.dataLayer = window.dataLayer || [];
-      window.gtag = function gtag() {
-        window.dataLayer.push(arguments);
-      };
-      (function () {
-        var analyticsState = 'denied';
-        var functionalState = 'granted';
-        try {
-          var rawConsent = localStorage.getItem('voluma:cookie-consent');
-          if (rawConsent) {
-            var parsed = JSON.parse(rawConsent);
-            var isFresh =
-              typeof parsed.updatedAt === 'number' &&
-              Date.now() - parsed.updatedAt < 15552000000;
-            if (parsed && parsed.version === 1 && isFresh) {
-              analyticsState = parsed.analytics === true ? 'granted' : 'denied';
-              functionalState = parsed.functional === false ? 'denied' : 'granted';
-            }
+  <!-- Google Consent Mode v2 Defaults (Runs Before Any Telemetry) -->
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = function gtag() {
+      window.dataLayer.push(arguments);
+    };
+    (function () {
+      var analyticsState = 'denied';
+      var functionalState = 'granted';
+      try {
+        var rawConsent = localStorage.getItem('voluma:cookie-consent');
+        if (rawConsent) {
+          var parsed = JSON.parse(rawConsent);
+          var isFresh =
+            typeof parsed.updatedAt === 'number' &&
+            Date.now() - parsed.updatedAt < 15552000000;
+          if (parsed && parsed.version === 1 && isFresh) {
+            analyticsState = parsed.analytics === true ? 'granted' : 'denied';
+            functionalState = parsed.functional === false ? 'denied' : 'granted';
           }
-        } catch (e) {}
+        }
+      } catch (e) { }
 
-        window.gtag('consent', 'default', {
-          analytics_storage: analyticsState,
-          functionality_storage: functionalState,
-          personalization_storage: functionalState,
-          security_storage: 'granted',
-          ad_storage: 'denied',
-          ad_user_data: 'denied',
-          ad_personalization: 'denied',
-          wait_for_update: 500
-        });
+      window.gtag('consent', 'default', {
+        analytics_storage: analyticsState,
+        functionality_storage: functionalState,
+        personalization_storage: functionalState,
+        security_storage: 'granted',
+        ad_storage: 'denied',
+        ad_user_data: 'denied',
+        ad_personalization: 'denied',
+        wait_for_update: 500
+      });
 
-        try {
-          if (localStorage.getItem('voluma:site-theme') === 'dark') {
-            document.documentElement.classList.add('dark');
-          }
-        } catch (e) {}
-      })();
-    </script>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
-  </head>
-  <body class="bg-[#fdf9f3] text-[#1c1c18] antialiased selection:bg-[#7d562d]/15 selection:text-[#1c1c18] dark:bg-[#141210] dark:text-[#f4efe6] dark:selection:bg-[#f0bd8b]/25 dark:selection:text-[#f4efe6]">
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
+      try {
+        if (localStorage.getItem('voluma:site-theme') === 'dark') {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) { }
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet" />
+</head>
+
+<body
+  class="bg-[#fdf9f3] text-[#1c1c18] antialiased selection:bg-[#7d562d]/15 selection:text-[#1c1c18] dark:bg-[#141210] dark:text-[#f4efe6] dark:selection:bg-[#f0bd8b]/25 dark:selection:text-[#f4efe6]">
+  <div id="root"></div>
+  <script type="module" src="/src/main.tsx"></script>
+</body>
+
 </html>

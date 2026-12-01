@@ -103,6 +103,9 @@ export function AppShell({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [sidebarHovered, setSidebarHovered] = useState(false);
+
+  const isSidebarExpanded = sidebarHovered;
 
   const { user, loading: authLoading, signInWithGoogle, signOutUser } = useAuth();
 
@@ -146,11 +149,11 @@ export function AppShell({
     label: string;
     Icon: typeof BookOpen;
   }> = [
-    { id: 'home', label: 'Home', Icon: BookOpen },
-    { id: 'my-library', label: 'My Library', Icon: Library },
-    { id: 'all-books', label: 'All Books', Icon: BookText },
-    { id: 'saved', label: 'Saved', Icon: Bookmark },
-  ];
+      { id: 'home', label: 'Home', Icon: BookOpen },
+      { id: 'my-library', label: 'My Library', Icon: Library },
+      { id: 'all-books', label: 'All Books', Icon: BookText },
+      { id: 'saved', label: 'Saved', Icon: Bookmark },
+    ];
 
   const continuePct =
     continueProgress && continueProgress.totalPages > 0
@@ -176,37 +179,60 @@ export function AppShell({
         Skip to main content
       </a>
 
-      {/* Fixed Left Sidebar (Desktop >= 1024px) */}
-      <aside className="fixed top-0 left-0 z-40 hidden h-screen w-60 flex-col justify-between border-r border-[#d0c4be]/45 bg-white p-5 lg:flex dark:border-[#322d27] dark:bg-[#1c1a17]">
+      {/* Collapsible Left Sidebar (Desktop >= 1024px: closed icon rail by default, opens on hover) */}
+      <aside
+        onMouseEnter={() => setSidebarHovered(true)}
+        onMouseLeave={() => setSidebarHovered(false)}
+        onFocus={() => setSidebarHovered(true)}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+            setSidebarHovered(false);
+          }
+        }}
+        className={`fixed top-0 left-0 z-40 hidden h-screen flex-col justify-between overflow-x-hidden border-r border-[#d0c4be]/45 bg-white px-3 py-5 transition-[width,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:flex dark:border-[#322d27] dark:bg-[#1c1a17] ${isSidebarExpanded
+          ? 'w-60 shadow-[12px_0_36px_-10px_rgba(28,25,23,0.14)] dark:shadow-[12px_0_36px_-10px_rgba(0,0,0,0.65)]'
+          : 'w-[72px]'
+          }`}
+      >
         <div className="flex flex-col gap-6">
           <button
             type="button"
             onClick={() => onSelectNav('home')}
-            className="flex items-center gap-3 rounded-lg px-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7d562d]"
+            title={isSidebarExpanded ? undefined : 'Voluma Home'}
+            className="flex items-center gap-3 rounded-lg pl-[8px] text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7d562d]"
           >
             <VolumaMark className="h-8 w-8 shrink-0" />
-            <span className="font-editorial text-[20px] font-semibold tracking-tight text-[#1c1c18] dark:text-[#f4efe6]">
+            <span
+              className={`font-editorial text-[20px] font-semibold tracking-tight whitespace-nowrap text-[#1c1c18] transition-all duration-200 dark:text-[#f4efe6] ${isSidebarExpanded ? 'w-auto opacity-100' : 'w-0 overflow-hidden opacity-0'
+                }`}
+            >
               Voluma<span className="text-[#7d562d] dark:text-[#f0bd8b]">.</span>
             </span>
           </button>
 
-          <nav aria-label="Primary sidebar navigation" className="flex flex-col gap-1">
+          <nav aria-label="Primary sidebar navigation" className="flex flex-col gap-1.5">
             {navItems.map(({ id, label, Icon }) => {
               const active = activeNav === id;
               return (
                 <button
                   key={id}
                   type="button"
+                  title={isSidebarExpanded ? undefined : label}
+                  aria-label={label}
                   aria-current={active ? 'page' : undefined}
                   onClick={() => onSelectNav(id)}
-                  className={`flex items-center gap-3 rounded-full px-3.5 py-2.5 text-left text-[13px] transition-all ${
-                    active
-                      ? 'bg-[#f1ede7] font-semibold text-[#1c1c18] shadow-[0_1px_3px_rgba(28,25,23,0.06)] dark:bg-[#28241f] dark:text-[#f4efe6]'
-                      : 'font-medium text-[#4d4540] hover:bg-[#f7f3ed] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:bg-[#221f1b] dark:hover:text-[#f4efe6]'
-                  }`}
+                  className={`flex h-11 cursor-pointer items-center gap-3 rounded-full pl-[15px] pr-3 text-left text-[13px] transition-all ${active
+                    ? 'bg-[#f1ede7] font-semibold text-[#1c1c18] shadow-[0_1px_3px_rgba(28,25,23,0.06)] dark:bg-[#28241f] dark:text-[#f4efe6]'
+                    : 'font-medium text-[#4d4540] hover:bg-[#f7f3ed] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:bg-[#221f1b] dark:hover:text-[#f4efe6]'
+                    }`}
                 >
                   <Icon className="h-[18px] w-[18px] shrink-0" />
-                  <span>{label}</span>
+                  <span
+                    className={`whitespace-nowrap transition-opacity duration-200 ${isSidebarExpanded ? 'opacity-100' : 'pointer-events-none w-0 overflow-hidden opacity-0'
+                      }`}
+                  >
+                    {label}
+                  </span>
                 </button>
               );
             })}
@@ -214,12 +240,18 @@ export function AppShell({
         </div>
 
         {/* Bottom Dock: Continue Reading + Account & Theme */}
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-3">
           <Link
             to={continueHref}
-            className="block rounded-xl border border-[#d0c4be]/35 bg-[#f7f3ed] p-3 shadow-[0_2px_8px_rgba(28,25,23,0.04)] transition-colors hover:bg-[#f1ede7] dark:border-[#322d27] dark:bg-[#221f1b] dark:hover:bg-[#28241f]"
+            title={
+              isSidebarExpanded
+                ? undefined
+                : `${continueProgress ? 'Continue' : 'Featured'}: ${continueBook.title}`
+            }
+            className={`block rounded-xl border border-[#d0c4be]/35 bg-[#f7f3ed] shadow-[0_2px_8px_rgba(28,25,23,0.04)] transition-colors hover:bg-[#f1ede7] dark:border-[#322d27] dark:bg-[#221f1b] dark:hover:bg-[#28241f] ${isSidebarExpanded ? 'p-3' : 'p-2'
+              }`}
           >
-            <div className="mb-2.5 flex items-center gap-2.5">
+            <div className={`flex items-center ${isSidebarExpanded ? 'mb-2.5 gap-2.5' : 'justify-center'}`}>
               <div
                 className="flex h-10 w-7 shrink-0 items-center justify-center overflow-hidden rounded-xs shadow-xs"
                 style={{ backgroundColor: continueBook.accentColor || '#ffdcbd' }}
@@ -234,135 +266,44 @@ export function AppShell({
                   <BookOpen className="h-3.5 w-3.5 text-white" />
                 )}
               </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-[10px] font-bold tracking-widest uppercase text-[#7d562d] dark:text-[#f0bd8b]">
-                  {continueProgress ? 'Continue' : 'Featured'}
-                </p>
-                <p className="truncate text-[13px] font-medium text-[#1c1c18] dark:text-[#f4efe6]">
-                  {continueBook.title}
-                </p>
-              </div>
+              {isSidebarExpanded && (
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] font-bold tracking-widest uppercase text-[#7d562d] dark:text-[#f0bd8b]">
+                    {continueProgress ? 'Continue' : 'Featured'}
+                  </p>
+                  <p className="truncate text-[13px] font-medium text-[#1c1c18] dark:text-[#f4efe6]">
+                    {continueBook.title}
+                  </p>
+                </div>
+              )}
             </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#e6e2dc] dark:bg-[#322d27]">
+            <div
+              className={`h-1.5 w-full overflow-hidden rounded-full bg-[#e6e2dc] dark:bg-[#322d27] ${isSidebarExpanded ? '' : 'mt-2'
+                }`}
+            >
               <div
                 className="h-full rounded-full bg-[#7d562d] transition-all dark:bg-[#f0bd8b]"
                 style={{ width: `${Math.max(continueProgress ? 6 : 0, continuePct)}%` }}
               />
             </div>
-            <div className="mt-1.5 flex items-center justify-between text-[11px] font-medium text-[#4d4540] dark:text-[#b5aba0]">
-              <span>
-                {continueProgress
-                  ? `Page ${continueProgress.currentPage} of ${continueProgress.totalPages}`
-                  : 'Open in 3D'}
-              </span>
-              <span className="font-semibold text-[#7d562d] dark:text-[#f0bd8b]">
-                {continueProgress ? `${continuePct}%` : 'Start'}
-              </span>
-            </div>
-          </Link>
-
-          <div
-            ref={accountMenuRef}
-            className="relative flex items-center justify-between border-t border-[#d0c4be]/35 px-1 pt-2.5 dark:border-[#322d27]"
-          >
-            {!authLoading && user ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setAccountMenuOpen((prev) => !prev)}
-                  className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7d562d]"
-                >
-                  {safePhotoUrl ? (
-                    <img
-                      src={safePhotoUrl}
-                      alt={user.displayName ?? 'Profile'}
-                      referrerPolicy="no-referrer"
-                      className="h-8 w-8 shrink-0 rounded-full object-cover shadow-xs"
-                    />
-                  ) : (
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#ffdcbd] text-xs font-semibold text-[#2c1600]">
-                      {userInitial}
-                    </span>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] font-semibold leading-tight text-[#1c1c18] dark:text-[#f4efe6]">
-                      {user.displayName ?? 'Reader'}
-                    </p>
-                    <p className="truncate text-[11px] leading-tight text-[#4d4540] dark:text-[#b5aba0]">
-                      Synced Library
-                    </p>
-                  </div>
-                </button>
-
-                {accountMenuOpen && (
-                  <div className="absolute bottom-12 left-0 z-50 w-52 rounded-xl border border-[#d0c4be]/50 bg-white py-1.5 shadow-xl dark:border-[#322d27] dark:bg-[#221f1b]">
-                    <div className="border-b border-[#d0c4be]/30 px-3.5 py-2 dark:border-[#322d27]">
-                      <p className="truncate text-xs font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
-                        {user.displayName ?? 'Reader'}
-                      </p>
-                      {user.email && (
-                        <p className="truncate text-[11px] text-[#7e7570] dark:text-[#b5aba0]">
-                          {user.email}
-                        </p>
-                      )}
-                    </div>
-                    {onOpenPrivacySettings && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAccountMenuOpen(false);
-                          onOpenPrivacySettings();
-                        }}
-                        className="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs text-[#4d4540] hover:bg-[#f7f3ed] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:bg-[#28241f] dark:hover:text-[#f4efe6]"
-                      >
-                        <Shield className="h-3.5 w-3.5" />
-                        <span>Privacy &amp; Account Data</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAccountMenuOpen(false);
-                        void signOutUser();
-                      }}
-                      className="flex w-full items-center gap-2 px-3.5 py-2 text-left text-xs text-[#4d4540] hover:bg-[#f7f3ed] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:bg-[#28241f] dark:hover:text-[#f4efe6]"
-                    >
-                      <LogOut className="h-3.5 w-3.5" />
-                      <span>Sign out</span>
-                    </button>
-                  </div>
-                )}
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void signInWithGoogle()}
-                className="inline-flex items-center gap-2 rounded-full border border-[#d0c4be]/60 bg-[#f7f3ed] px-3 py-1.5 text-xs font-medium text-[#1c1c18] transition-colors hover:bg-[#f1ede7] dark:border-[#322d27] dark:bg-[#221f1b] dark:text-[#f4efe6] dark:hover:bg-[#28241f]"
-              >
-                <GoogleMark />
-                <span>Sign in</span>
-              </button>
+            {isSidebarExpanded && (
+              <div className="mt-1.5 flex items-center justify-between text-[11px] font-medium text-[#4d4540] dark:text-[#b5aba0]">
+                <span>
+                  {continueProgress
+                    ? `Page ${continueProgress.currentPage} of ${continueProgress.totalPages}`
+                    : 'Open in 3D'}
+                </span>
+                <span className="font-semibold text-[#7d562d] dark:text-[#f0bd8b]">
+                  {continueProgress ? `${continuePct}%` : 'Start'}
+                </span>
+              </div>
             )}
-
-            <button
-              type="button"
-              onClick={onToggleSiteTheme}
-              title={siteTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              aria-label={siteTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#4d4540] transition-colors hover:bg-[#f1ede7] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:bg-[#28241f] dark:hover:text-[#f4efe6]"
-            >
-              {siteTheme === 'dark' ? (
-                <Sun className="h-[17px] w-[17px]" />
-              ) : (
-                <Moon className="h-[17px] w-[17px]" />
-              )}
-            </button>
-          </div>
+          </Link>
         </div>
       </aside>
 
       {/* Main Content Wrapper */}
-      <div className="flex min-h-screen flex-col lg:pl-60">
+      <div className="flex min-h-screen flex-col lg:pl-[72px]">
         {/* Top Fixed Utility Header */}
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-[#d0c4be]/35 bg-[#f7f3ed]/90 px-4 backdrop-blur-xl sm:px-8 dark:border-[#322d27] dark:bg-[#1c1a17]/90">
           {/* Mobile Brand Mark */}
@@ -391,11 +332,10 @@ export function AppShell({
                   key={tab.id}
                   type="button"
                   onClick={() => onSelectNav(tab.id)}
-                  className={`cursor-pointer rounded-full px-3.5 py-1 text-[13px] transition-all ${
-                    active
-                      ? 'bg-white font-semibold text-[#1c1c18] shadow-[0_2px_4px_rgba(28,25,23,0.06)] dark:bg-[#1c1a17] dark:text-[#f4efe6]'
-                      : 'font-medium text-[#4d4540] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:text-[#f4efe6]'
-                  }`}
+                  className={`cursor-pointer rounded-full px-3.5 py-1 text-[13px] transition-all ${active
+                    ? 'bg-white font-semibold text-[#1c1c18] shadow-[0_2px_4px_rgba(28,25,23,0.06)] dark:bg-[#1c1a17] dark:text-[#f4efe6]'
+                    : 'font-medium text-[#4d4540] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:text-[#f4efe6]'
+                    }`}
                 >
                   {tab.label}
                 </button>
@@ -411,8 +351,8 @@ export function AppShell({
             </button>
           </div>
 
-          {/* Search Pill + Filter + Mobile Controls */}
-          <div className="flex flex-1 items-center justify-end gap-2 sm:max-w-md sm:gap-2.5">
+          {/* Search Pill + Theme Toggle & Google Sign-In Controls */}
+          <div className="flex flex-1 items-center justify-end gap-2 sm:max-w-lg sm:gap-2.5">
             <div className="relative max-w-xs flex-1">
               <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#7e7570] dark:text-[#a19589]" />
               <input
@@ -442,13 +382,13 @@ export function AppShell({
               )}
             </div>
 
-            {/* Mobile/Tablet Theme & Auth Actions */}
+            {/* Top Navbar Theme Toggle & Google Account Controls */}
             <button
               type="button"
               onClick={onToggleSiteTheme}
               title={siteTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              aria-label="Toggle theme"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#d0c4be]/50 bg-white text-[#4d4540] shadow-xs lg:hidden dark:border-[#322d27] dark:bg-[#221f1b] dark:text-[#b5aba0]"
+              aria-label={siteTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#d0c4be]/55 bg-white text-[#4d4540] shadow-xs transition-colors hover:bg-[#f1ede7] hover:text-[#1c1c18] dark:border-[#322d27] dark:bg-[#221f1b] dark:text-[#b5aba0] dark:hover:bg-[#28241f] dark:hover:text-[#f4efe6]"
             >
               {siteTheme === 'dark' ? (
                 <Sun className="h-4 w-4" />
@@ -457,37 +397,86 @@ export function AppShell({
               )}
             </button>
 
-            {!authLoading &&
-              (user ? (
-                <button
-                  type="button"
-                  onClick={() => void signOutUser()}
-                  title="Sign out"
-                  aria-label="Sign out"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#d0c4be]/50 bg-white lg:hidden dark:border-[#322d27] dark:bg-[#221f1b]"
-                >
-                  {safePhotoUrl ? (
-                    <img
-                      src={safePhotoUrl}
-                      alt={user.displayName ?? 'Profile'}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <span className="text-xs font-semibold">{userInitial}</span>
-                  )}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void signInWithGoogle()}
-                  title="Sign in with Google"
-                  aria-label="Sign in with Google"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#d0c4be]/50 bg-white shadow-xs lg:hidden dark:border-[#322d27] dark:bg-[#221f1b]"
-                >
-                  <GoogleMark />
-                </button>
-              ))}
+            <div ref={accountMenuRef} className="relative flex shrink-0 items-center">
+              {!authLoading &&
+                (user ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setAccountMenuOpen((prev) => !prev)}
+                      title={user.displayName ?? 'Reader account'}
+                      aria-label="Open reader account menu"
+                      className="flex h-8 cursor-pointer items-center gap-2 rounded-full border border-[#d0c4be]/55 bg-white pr-1 pl-1 shadow-xs transition-colors hover:bg-[#f7f3ed] sm:pr-3 dark:border-[#322d27] dark:bg-[#221f1b] dark:hover:bg-[#28241f]"
+                    >
+                      {safePhotoUrl ? (
+                        <img
+                          src={safePhotoUrl}
+                          alt={user.displayName ?? 'Profile'}
+                          referrerPolicy="no-referrer"
+                          className="h-6 w-6 shrink-0 rounded-full object-cover"
+                        />
+                      ) : (
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#ffdcbd] text-[11px] font-semibold text-[#2c1600]">
+                          {userInitial}
+                        </span>
+                      )}
+                      <span className="hidden max-w-[110px] truncate text-xs font-medium text-[#1c1c18] sm:inline dark:text-[#f4efe6]">
+                        {user.displayName ?? 'Reader'}
+                      </span>
+                    </button>
+
+                    {accountMenuOpen && (
+                      <div className="absolute top-10 right-0 z-50 w-52 rounded-xl border border-[#d0c4be]/50 bg-white py-1.5 shadow-xl dark:border-[#322d27] dark:bg-[#221f1b]">
+                        <div className="border-b border-[#d0c4be]/30 px-3.5 py-2 dark:border-[#322d27]">
+                          <p className="truncate text-xs font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
+                            {user.displayName ?? 'Reader'}
+                          </p>
+                          {user.email && (
+                            <p className="truncate text-[11px] text-[#7e7570] dark:text-[#b5aba0]">
+                              {user.email}
+                            </p>
+                          )}
+                        </div>
+                        {onOpenPrivacySettings && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAccountMenuOpen(false);
+                              onOpenPrivacySettings();
+                            }}
+                            className="flex w-full cursor-pointer items-center gap-2 px-3.5 py-2 text-left text-xs text-[#4d4540] hover:bg-[#f7f3ed] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:bg-[#28241f] dark:hover:text-[#f4efe6]"
+                          >
+                            <Shield className="h-3.5 w-3.5" />
+                            <span>Privacy &amp; Account Data</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            void signOutUser();
+                          }}
+                          className="flex w-full cursor-pointer items-center gap-2 px-3.5 py-2 text-left text-xs text-[#4d4540] hover:bg-[#f7f3ed] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:bg-[#28241f] dark:hover:text-[#f4efe6]"
+                        >
+                          <LogOut className="h-3.5 w-3.5" />
+                          <span>Sign out</span>
+                        </button>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void signInWithGoogle()}
+                    title="Sign in with Google"
+                    aria-label="Sign in with Google"
+                    className="inline-flex h-8 cursor-pointer items-center justify-center gap-2 rounded-full border border-[#d0c4be]/60 bg-white px-2.5 text-xs font-medium text-[#1c1c18] shadow-xs transition-colors hover:bg-[#f7f3ed] sm:px-3 dark:border-[#322d27] dark:bg-[#221f1b] dark:text-[#f4efe6] dark:hover:bg-[#28241f]"
+                  >
+                    <GoogleMark />
+                    <span className="hidden whitespace-nowrap sm:inline">Sign in</span>
+                  </button>
+                ))}
+            </div>
           </div>
         </header>
 
@@ -544,11 +533,10 @@ export function AppShell({
               key={id}
               type="button"
               onClick={() => onSelectNav(id)}
-              className={`flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-[10px] font-medium transition-colors ${
-                active
-                  ? 'text-[#7d562d] dark:text-[#f0bd8b]'
-                  : 'text-[#4d4540] dark:text-[#b5aba0]'
-              }`}
+              className={`flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-[10px] font-medium transition-colors ${active
+                ? 'text-[#7d562d] dark:text-[#f0bd8b]'
+                : 'text-[#4d4540] dark:text-[#b5aba0]'
+                }`}
             >
               <Icon className="h-4 w-4" />
               <span>{label}</span>

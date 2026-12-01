@@ -32,11 +32,10 @@ export function FilterBar({
                 key={genre}
                 type="button"
                 onClick={() => onSelectGenre(genre)}
-                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold tracking-tight whitespace-nowrap transition-all ${
-                  active
-                    ? 'bg-white text-[#1c1c18] shadow-[0_1px_3px_rgba(28,25,23,0.08)] dark:bg-[#1c1a17] dark:text-[#f4efe6]'
-                    : 'text-[#4d4540] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:text-[#f4efe6]'
-                }`}
+                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold tracking-tight whitespace-nowrap transition-all ${active
+                  ? 'bg-white text-[#1c1c18] shadow-[0_1px_3px_rgba(28,25,23,0.08)] dark:bg-[#1c1a17] dark:text-[#f4efe6]'
+                  : 'text-[#4d4540] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:text-[#f4efe6]'
+                  }`}
               >
                 {genre}
               </button>

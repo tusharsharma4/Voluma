@@ -10,7 +10,12 @@ interface ShelfBookCardProps {
   onSelectBook?: (book: BookEntry) => void;
 }
 
-function ShelfBookItem({ book, badge, onSelectBook }: ShelfBookCardProps) {
+function ShelfBookItem({
+  book,
+  badge,
+  compact = false,
+  onSelectBook,
+}: ShelfBookCardProps & { compact?: boolean }) {
   const [coverFailed, setCoverFailed] = useState(false);
   const showImage = Boolean(book.coverUrl) && !coverFailed;
 
@@ -18,7 +23,7 @@ function ShelfBookItem({ book, badge, onSelectBook }: ShelfBookCardProps) {
     <Link
       to={`/book/${book.id}`}
       onClick={() => onSelectBook?.(book)}
-      className="group flex flex-col focus:outline-none"
+      className={`group flex flex-col focus:outline-none ${compact ? 'mx-auto w-full max-w-[144px]' : ''}`}
     >
       <div className="relative aspect-[1/1.5] w-full overflow-hidden rounded-xs bg-[#f1ede7] shadow-[0_8px_16px_rgba(28,25,23,0.18)] transition-all duration-300 ease-out group-hover:-translate-y-2 group-hover:shadow-[0_16px_28px_rgba(28,25,23,0.26)] dark:bg-[#221f1b] dark:shadow-[0_10px_20px_rgba(0,0,0,0.45)]">
         {showImage ? (
@@ -80,6 +85,7 @@ interface BookshelfRowProps {
   books: readonly BookEntry[];
   badgeByBookId?: Readonly<Record<number, string>>;
   progressMap?: Readonly<Record<string, LastReadProgress>>;
+  compact?: boolean;
   onSelectBook?: (book: BookEntry) => void;
 }
 
@@ -95,13 +101,14 @@ export function BookshelfRow({
   books,
   badgeByBookId,
   progressMap,
+  compact = false,
   onSelectBook,
 }: BookshelfRowProps) {
   if (books.length === 0) return null;
 
   return (
     <section className="w-full">
-      <div className="mb-7 flex flex-col justify-between gap-3 md:flex-row md:items-baseline">
+      <div className={`${compact ? 'mb-5' : 'mb-7'} flex flex-col justify-between gap-3 md:flex-row md:items-baseline`}>
         <div>
           <div className="flex flex-wrap items-center gap-3">
             <h2 className="font-editorial text-2xl font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
@@ -156,12 +163,17 @@ export function BookshelfRow({
 
       {/* Standing Books + Physical Light Oak Ledge */}
       <div className="relative pt-1">
-        <div className="relative z-10 grid grid-cols-2 gap-5 px-3 sm:grid-cols-3 sm:gap-6 sm:px-6 md:grid-cols-4 lg:grid-cols-6 lg:px-8">
+        <div
+          className={`relative z-10 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 ${
+            compact ? 'gap-4 px-2 sm:gap-5 sm:px-4 lg:px-6' : 'gap-5 px-3 sm:gap-6 sm:px-6 lg:px-8'
+          }`}
+        >
           {books.map((book) => (
             <ShelfBookItem
               key={book.id}
               book={book}
               badge={badgeByBookId?.[book.id] ?? (book.id > 0 ? '3D' : undefined)}
+              compact={compact}
               onSelectBook={onSelectBook}
             />
           ))}
@@ -172,7 +184,11 @@ export function BookshelfRow({
           <div className="h-1 w-full bg-gradient-to-r from-[#F7EFE3] via-[#F2E5D3] to-[#F7EFE3] dark:from-[#3d3124] dark:via-[#493a2b] dark:to-[#3d3124]" />
           <div
             className={`w-full bg-gradient-to-b from-[#E7D6C0] to-[#D5C0A5] dark:from-[#5c452f] dark:to-[#443121] ${
-              progressMap ? 'flex min-h-[22px] items-center px-3 py-1 sm:px-6 lg:px-8' : 'h-4'
+              progressMap
+                ? 'flex min-h-[22px] items-center px-3 py-1 sm:px-6 lg:px-8'
+                : compact
+                  ? 'h-3'
+                  : 'h-4'
             }`}
           >
             {progressMap && (
@@ -200,7 +216,7 @@ export function BookshelfRow({
               </div>
             )}
           </div>
-          <div className="h-6 w-full bg-gradient-to-b from-black/15 to-transparent dark:from-black/45" />
+          <div className={`${compact ? 'h-4' : 'h-6'} w-full bg-gradient-to-b from-black/15 to-transparent dark:from-black/45`} />
         </div>
       </div>
     </section>

@@ -19,6 +19,7 @@ import { CurrentlyReadingShelf } from './components/CurrentlyReadingShelf';
 import { EditorialHero } from './components/EditorialHero';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FilterBar, type GenreFilter } from './components/FilterBar';
+import { HomeFaqSection } from './components/HomeFaqSection';
 import { SiteFooter } from './components/SiteFooter';
 import { useAuth } from './context/AuthContext';
 import { TOP_100_BOOKS } from './data/top100Books';
@@ -543,10 +544,10 @@ export default function App() {
       : rawTab === 'my-library'
         ? 'my-library'
         : rawTab === 'all-books' ||
-            selectedGenre !== 'All' ||
-            sortBy !== 'popular' ||
-            searchQuery.trim().length > 0 ||
-            selectedSubject.length > 0
+          selectedGenre !== 'All' ||
+          sortBy !== 'popular' ||
+          searchQuery.trim().length > 0 ||
+          selectedSubject.length > 0
           ? 'all-books'
           : 'home';
   const activeSection: LibrarySection = activeNav === 'saved' ? 'saved' : 'library';
@@ -987,7 +988,7 @@ export default function App() {
           persistReadingArchiveBook(fetched);
           setReadingHydrationTick((n) => n + 1);
         })
-        .catch(() => {});
+        .catch(() => { });
     }
 
     return () => {
@@ -1237,13 +1238,13 @@ export default function App() {
   );
 
   const spotlightBooks = useMemo(() => {
-    const curatedHeroIds = [64317, 1342, 84, 11, 2701];
+    const curatedHeroIds = [64317, 1342, 84, 11, 2701, 174, 1400, 345, 1661];
     const list: BookEntry[] = [];
     const seen = new Set<number>();
 
-    if (lastRead) {
+    if (lastRead && lastRead.bookId > 0) {
       const lastBook = findBookById(lastRead.bookId);
-      if (lastBook) {
+      if (lastBook && lastBook.id > 0) {
         seen.add(lastBook.id);
         list.push(lastBook);
       }
@@ -1381,7 +1382,7 @@ export default function App() {
             onOpenBook={(book) => cacheArchiveBook(book)}
           />
 
-          <div className="flex flex-col gap-14 pb-6">
+          <div className="flex flex-col gap-10 pb-6">
             {allCurrentlyReadingBooks.length > 0 && (
               <CurrentlyReadingShelf
                 books={allCurrentlyReadingBooks}
@@ -1397,6 +1398,7 @@ export default function App() {
               title="Essential Classics"
               subtitle="Masterpieces of literature preserved in archival format"
               books={essentialClassicsShelf}
+              compact
               onSelectBook={(book) => cacheArchiveBook(book)}
             />
 
@@ -1406,6 +1408,7 @@ export default function App() {
               actionLabel="Explore Mystery"
               onAction={() => updateLibraryParams({ tab: 'all-books', genre: 'Mystery' })}
               books={mysteryThrillsShelf}
+              compact
               onSelectBook={(book) => cacheArchiveBook(book)}
             />
 
@@ -1418,6 +1421,7 @@ export default function App() {
                 setIdeasShelfChip(chip as 'All' | 'Sci-Fi' | 'Philosophy' | 'History' | 'Romance')
               }
               books={ideasPhilosophyShelf}
+              compact
               onSelectBook={(book) => cacheArchiveBook(book)}
             />
 
@@ -1427,8 +1431,11 @@ export default function App() {
               actionLabel="Explore Adventure"
               onAction={() => updateLibraryParams({ tab: 'all-books', genre: 'Adventure' })}
               books={adventureFantasyShelf}
+              compact
               onSelectBook={(book) => cacheArchiveBook(book)}
             />
+
+            <HomeFaqSection />
           </div>
         </>
       ) : (
@@ -1633,79 +1640,78 @@ export default function App() {
                 )}
 
                 {activeSection === 'library' && searchQuery.trim().length >= 2 && (
-                    <section
-                      aria-label="Library Search Results"
-                      className="mt-4 border-t border-[#d0c4be]/40 py-8 dark:border-[#322d27]"
-                    >
-                      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-                        <div>
-                          <h2 className="font-editorial text-2xl font-semibold text-[#1c1c18] sm:text-3xl dark:text-[#f4efe6]">
-                            {archiveSearchState.isLoading
-                              ? `Searching for “${searchQuery.trim()}”…`
-                              : visibleArchiveBooks.length > 0
-                                ? `Results for “${searchQuery.trim()}” (${visibleArchiveBooks.length}${
-                                    archiveSearchState.nextPage ? '+' : ''
-                                  })`
-                                : `No matching books for “${searchQuery.trim()}”`}
-                          </h2>
-                        </div>
+                  <section
+                    aria-label="Library Search Results"
+                    className="mt-4 border-t border-[#d0c4be]/40 py-8 dark:border-[#322d27]"
+                  >
+                    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+                      <div>
+                        <h2 className="font-editorial text-2xl font-semibold text-[#1c1c18] sm:text-3xl dark:text-[#f4efe6]">
+                          {archiveSearchState.isLoading
+                            ? `Searching for “${searchQuery.trim()}”…`
+                            : visibleArchiveBooks.length > 0
+                              ? `Results for “${searchQuery.trim()}” (${visibleArchiveBooks.length}${archiveSearchState.nextPage ? '+' : ''
+                              })`
+                              : `No matching books for “${searchQuery.trim()}”`}
+                        </h2>
                       </div>
+                    </div>
 
-                      {archiveSearchState.isLoading && visibleArchiveBooks.length === 0 ? (
-                        <p className="py-4 text-sm text-[#4d4540] dark:text-[#b5aba0]">
-                          Finding readable editions ready for 3D view…
-                        </p>
-                      ) : archiveSearchState.error && visibleArchiveBooks.length === 0 ? (
-                        <p className="py-4 text-sm text-[#ba1a1a] dark:text-[#ff8a80]">
-                          {archiveSearchState.error}
-                        </p>
-                      ) : visibleArchiveBooks.length > 0 ? (
-                        <>
-                          <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-10 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-                            {visibleArchiveBooks.map((book) => (
-                              <BookCard
-                                key={book.id}
-                                book={book}
-                                badge="3D Ready"
-                                onSelect={(selected) => cacheArchiveBook(selected)}
-                              />
-                            ))}
-                          </div>
-
-                          <div className="mt-10 flex flex-col items-center gap-3">
-                            {archiveSearchState.error && (
-                              <p className="text-xs text-[#ba1a1a] dark:text-[#ff8a80]">
-                                {archiveSearchState.error}
-                              </p>
-                            )}
-                            {archiveSearchState.nextPage ? (
-                              <button
-                                type="button"
-                                onClick={() => void handleLoadMoreArchive()}
-                                disabled={archiveSearchState.isLoadingMore}
-                                className="cursor-pointer rounded-full bg-[#1c1c18] px-6 py-2.5 text-xs font-semibold text-[#fdf9f3] transition-colors hover:bg-[#2e2a27] disabled:opacity-50 dark:bg-[#f4efe6] dark:text-[#141210] dark:hover:bg-white"
-                              >
-                                {archiveSearchState.isLoadingMore
-                                  ? 'Loading more editions…'
-                                  : 'Load more editions'}
-                              </button>
-                            ) : (
-                              <p className="text-xs text-[#7e7570] dark:text-[#a19589]">
-                                End of matching results ({visibleArchiveBooks.length} shown).
-                              </p>
-                            )}
-                          </div>
-                        </>
-                      ) : filteredBooks.length === 0 ? (
-                        <div className="py-6 text-sm text-[#4d4540] dark:text-[#b5aba0]">
-                          <p>
-                            No readable editions matched “{searchQuery.trim()}”. Try another title,
-                            author name, or browse by subject above.
-                          </p>
+                    {archiveSearchState.isLoading && visibleArchiveBooks.length === 0 ? (
+                      <p className="py-4 text-sm text-[#4d4540] dark:text-[#b5aba0]">
+                        Finding readable editions ready for 3D view…
+                      </p>
+                    ) : archiveSearchState.error && visibleArchiveBooks.length === 0 ? (
+                      <p className="py-4 text-sm text-[#ba1a1a] dark:text-[#ff8a80]">
+                        {archiveSearchState.error}
+                      </p>
+                    ) : visibleArchiveBooks.length > 0 ? (
+                      <>
+                        <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-10 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+                          {visibleArchiveBooks.map((book) => (
+                            <BookCard
+                              key={book.id}
+                              book={book}
+                              badge="3D Ready"
+                              onSelect={(selected) => cacheArchiveBook(selected)}
+                            />
+                          ))}
                         </div>
-                      ) : null}
-                    </section>
-                  )}
+
+                        <div className="mt-10 flex flex-col items-center gap-3">
+                          {archiveSearchState.error && (
+                            <p className="text-xs text-[#ba1a1a] dark:text-[#ff8a80]">
+                              {archiveSearchState.error}
+                            </p>
+                          )}
+                          {archiveSearchState.nextPage ? (
+                            <button
+                              type="button"
+                              onClick={() => void handleLoadMoreArchive()}
+                              disabled={archiveSearchState.isLoadingMore}
+                              className="cursor-pointer rounded-full bg-[#1c1c18] px-6 py-2.5 text-xs font-semibold text-[#fdf9f3] transition-colors hover:bg-[#2e2a27] disabled:opacity-50 dark:bg-[#f4efe6] dark:text-[#141210] dark:hover:bg-white"
+                            >
+                              {archiveSearchState.isLoadingMore
+                                ? 'Loading more editions…'
+                                : 'Load more editions'}
+                            </button>
+                          ) : (
+                            <p className="text-xs text-[#7e7570] dark:text-[#a19589]">
+                              End of matching results ({visibleArchiveBooks.length} shown).
+                            </p>
+                          )}
+                        </div>
+                      </>
+                    ) : filteredBooks.length === 0 ? (
+                      <div className="py-6 text-sm text-[#4d4540] dark:text-[#b5aba0]">
+                        <p>
+                          No readable editions matched “{searchQuery.trim()}”. Try another title,
+                          author name, or browse by subject above.
+                        </p>
+                      </div>
+                    ) : null}
+                  </section>
+                )}
               </>
             )}
         </>

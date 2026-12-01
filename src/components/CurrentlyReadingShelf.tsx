@@ -29,9 +29,9 @@ const SPINE_THEMES = [
 
 function getBookDimensions(book: BookEntry, progress?: LastReadProgress) {
   const hash = Math.abs(book.id * 2654435761) % 97;
-  const heightPx = 248 + (hash % 44);
+  const heightPx = 192 + (hash % 34);
   const pages = progress?.totalPages ?? 220;
-  const spineWidthPx = Math.max(38, Math.min(54, Math.round(36 + pages / 32)));
+  const spineWidthPx = Math.max(32, Math.min(44, Math.round(32 + pages / 40)));
   const palette = SPINE_THEMES[Math.abs(book.id) % SPINE_THEMES.length]!;
   return { heightPx, spineWidthPx, palette };
 }
@@ -82,8 +82,8 @@ function SpineShelfBookCard({
       onFocus={onActivate}
       className="group relative flex shrink-0 items-end transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
       style={{
-        width: isExpanded ? 396 : spineWidthPx,
-        height: 298,
+        width: isExpanded ? 336 : spineWidthPx,
+        height: 234,
       }}
     >
       <button
@@ -97,11 +97,10 @@ function SpineShelfBookCard({
         {/* Standing Book Spine */}
         <div
           aria-hidden={isExpanded}
-          className={`relative flex shrink-0 flex-col items-center justify-between overflow-hidden rounded-t-[3px] border border-black/15 px-1 py-3 shadow-[inset_-4px_0_8px_rgba(0,0,0,0.18),2px_0_8px_rgba(28,25,23,0.16)] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            isExpanded
-              ? 'pointer-events-none w-0 -translate-x-2 opacity-0 [transform:rotateY(-85deg)]'
-              : 'w-full opacity-100 [transform:rotateY(0deg)]'
-          }`}
+          className={`relative flex shrink-0 flex-col items-center justify-between overflow-hidden rounded-t-[3px] border border-black/15 px-1 py-2.5 shadow-[inset_-4px_0_8px_rgba(0,0,0,0.18),2px_0_8px_rgba(28,25,23,0.16)] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${isExpanded
+            ? 'pointer-events-none w-0 -translate-x-2 opacity-0 [transform:rotateY(-85deg)]'
+            : 'w-full opacity-100 [transform:rotateY(0deg)]'
+            }`}
           style={{
             height: heightPx,
             backgroundColor: palette.bg,
@@ -115,7 +114,7 @@ function SpineShelfBookCard({
           />
 
           <span
-            className="font-editorial my-2 line-clamp-1 max-h-[176px] overflow-hidden text-[12px] font-semibold tracking-wide"
+            className="font-editorial my-1.5 line-clamp-1 max-h-[126px] overflow-hidden text-[11px] font-semibold tracking-wide"
             style={{
               writingMode: 'vertical-rl',
               textOrientation: 'mixed',
@@ -124,11 +123,11 @@ function SpineShelfBookCard({
             {book.title}
           </span>
 
-          <div className="flex flex-col items-center gap-1.5">
+          <div className="flex flex-col items-center gap-1">
             {progress && (
               <span
                 title={`${pct}% read`}
-                className="text-[9px] font-bold tabular-nums opacity-90"
+                className="text-[8.5px] font-bold tabular-nums opacity-90"
                 style={{ color: palette.accent }}
               >
                 {pct}%
@@ -144,13 +143,12 @@ function SpineShelfBookCard({
 
         {/* Flipped-Out Front Cover + Reading Details on Hover */}
         <div
-          className={`flex h-full items-end gap-4 overflow-hidden transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            isExpanded
-              ? 'w-[396px] translate-x-0 opacity-100 [transform:rotateY(0deg)]'
-              : 'pointer-events-none w-0 opacity-0 [transform:rotateY(72deg)]'
-          }`}
+          className={`flex h-full items-end gap-3.5 overflow-hidden transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${isExpanded
+            ? 'w-[336px] translate-x-0 opacity-100 [transform:rotateY(0deg)]'
+            : 'pointer-events-none w-0 opacity-0 [transform:rotateY(72deg)]'
+            }`}
         >
-          <div className="relative aspect-[1/1.5] w-[178px] shrink-0 overflow-hidden rounded-r-[4px] rounded-l-[2px] bg-[#f1ede7] shadow-[0_18px_36px_-10px_rgba(28,25,23,0.38)] dark:bg-[#221f1b] dark:shadow-[0_18px_36px_-10px_rgba(0,0,0,0.65)]">
+          <div className="relative aspect-[1/1.5] w-[144px] shrink-0 overflow-hidden rounded-r-[4px] rounded-l-[2px] bg-[#f1ede7] shadow-[0_18px_36px_-10px_rgba(28,25,23,0.38)] dark:bg-[#221f1b] dark:shadow-[0_18px_36px_-10px_rgba(0,0,0,0.65)]">
             {showImage ? (
               <img
                 src={book.coverUrl}
@@ -178,12 +176,12 @@ function SpineShelfBookCard({
             )}
           </div>
 
-          <div className="flex h-[267px] min-w-[196px] flex-1 flex-col justify-between py-1 pr-2">
+          <div className="flex h-[216px] min-w-[168px] flex-1 flex-col justify-between py-0.5 pr-1">
             <div>
-              <h3 className="font-editorial line-clamp-2 text-[18px] leading-snug font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
+              <h3 className="font-editorial line-clamp-2 text-[16px] leading-snug font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
                 {book.title}
               </h3>
-              <p className="mt-2 line-clamp-3 text-[11px] leading-relaxed text-[#4d4540] dark:text-[#b5aba0]">
+              <p className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-[#4d4540] dark:text-[#b5aba0]">
                 {book.summary}
               </p>
             </div>
@@ -263,7 +261,7 @@ export function CurrentlyReadingShelf({
   return (
     <section className="w-full" aria-label={title}>
       {showHeader && (
-        <div className="mb-6 flex flex-wrap items-baseline justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-3">
               <h2 className="font-editorial text-2xl font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
