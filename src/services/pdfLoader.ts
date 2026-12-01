@@ -108,21 +108,26 @@ export async function renderPdfCoverToCanvas(
   const renderCanvas = document.createElement('canvas');
   renderCanvas.width = Math.max(1, Math.ceil(viewport.width));
   renderCanvas.height = Math.max(1, Math.ceil(viewport.height));
-  const renderCtx = renderCanvas.getContext('2d');
+  const renderCtx = renderCanvas.getContext('2d', { alpha: false });
   if (!renderCtx) return;
 
-  renderCtx.fillStyle = '#F7F5F0';
+  renderCtx.fillStyle = '#FFFFFF';
   renderCtx.fillRect(0, 0, renderCanvas.width, renderCanvas.height);
 
   await page.render({
     canvasContext: renderCtx,
     viewport,
     canvas: renderCanvas,
+    intent: 'display',
   }).promise;
 
-  ctx.fillStyle = '#F7F5F0';
+  ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, width, height);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(renderCanvas, offsetX, offsetY);
+  renderCanvas.width = 0;
+  renderCanvas.height = 0;
 }
 
 function hasVisiblePdfContent(sourceCanvas: HTMLCanvasElement): boolean {
@@ -235,34 +240,51 @@ export async function renderPdfPageToCanvas(
   let renderedOk = false;
   let hasInk = false;
   if (unscaled.width > 0 && unscaled.height > 0) {
-    const padX = 8;
-    const padY = 10;
-    const availW = width - padX * 2;
-    const availH = height - padY * 2;
-    const scale = Math.min(availW / unscaled.width, availH / unscaled.height);
-    const viewport = page.getViewport({ scale });
+    const fitScale = Math.min(width / unscaled.width, height / unscaled.height);
+    const clampedScale = Math.min(3.2, Math.max(fitScale, 1));
+    const viewport = page.getViewport({ scale: clampedScale });
 
-    const offsetX = Math.floor((width - viewport.width) / 2);
-    const offsetY = Math.floor((height - viewport.height) / 2);
+    const fitRatio = Math.min(width / viewport.width, height / viewport.height);
+    const destW = Math.round(viewport.width * fitRatio);
+    const destH = Math.round(viewport.height * fitRatio);
+    const offsetX = Math.floor((width - destW) / 2);
+    const offsetY = Math.floor((height - destH) / 2);
 
     const renderCanvas = document.createElement('canvas');
     renderCanvas.width = Math.max(1, Math.ceil(viewport.width));
     renderCanvas.height = Math.max(1, Math.ceil(viewport.height));
-    const renderCtx = renderCanvas.getContext('2d');
+    const renderCtx = renderCanvas.getContext('2d', { alpha: false });
     if (renderCtx) {
       try {
+        renderCtx.fillStyle = '#FFFFFF';
+        renderCtx.fillRect(0, 0, renderCanvas.width, renderCanvas.height);
+
         await page.render({
           canvasContext: renderCtx,
           viewport,
           canvas: renderCanvas,
+          intent: 'display',
         }).promise;
 
         hasInk = hasVisiblePdfContent(renderCanvas);
         if (hasInk) {
           ctx.fillStyle = paperColor;
           ctx.fillRect(0, 0, width, height);
-          ctx.drawImage(renderCanvas, offsetX, offsetY);
+          ctx.save();
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          if (paperColor.toUpperCase() === '#F1E6CE') {
+            ctx.globalCompositeOperation = 'multiply';
+          }
+          if (destW === renderCanvas.width && destH === renderCanvas.height) {
+            ctx.drawImage(renderCanvas, offsetX, offsetY);
+          } else {
+            ctx.drawImage(renderCanvas, offsetX, offsetY, destW, destH);
+          }
+          ctx.restore();
         }
+        renderCanvas.width = 0;
+        renderCanvas.height = 0;
         renderedOk = true;
       } catch (err) {
         console.warn(`PDF.js canvas render failed on page ${pdfPageNumber}:`, err);
@@ -274,13 +296,19 @@ export async function renderPdfPageToCanvas(
     await renderPdfTextFallback(page, ctx, pdfPageNumber, width, height, paperColor, !renderedOk);
   }
 
-  // Subtle inner spine gutter shadow so PDF blends naturally into 3D pages
+  // Tight, realistic center spine fold concentrated in the innermost 6% + crisp binding seam
+  const gutterW = Math.round(width * 0.06);
   const gutterX0 = side === 'left' ? width : 0;
-  const gutterX1 = side === 'left' ? width - 96 : 96;
+  const gutterX1 = side === 'left' ? width - gutterW : gutterW;
   const gutterGrad = ctx.createLinearGradient(gutterX0, 0, gutterX1, 0);
   gutterGrad.addColorStop(0, gutterColor);
-  gutterGrad.addColorStop(0.45, 'rgba(0,0,0,0.05)');
-  gutterGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  gutterGrad.addColorStop(0.16, 'rgba(15, 18, 24, 0.22)');
+  gutterGrad.addColorStop(0.45, 'rgba(15, 18, 24, 0.08)');
+  gutterGrad.addColorStop(0.78, 'rgba(0, 0, 0, 0.018)');
+  gutterGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = gutterGrad;
-  ctx.fillRect(side === 'left' ? width - 96 : 0, 0, 96, height);
+  ctx.fillRect(side === 'left' ? width - gutterW : 0, 0, gutterW, height);
+
+  ctx.fillStyle = gutterColor;
+  ctx.fillRect(side === 'left' ? width - 2 : 0, 0, 2, height);
 }

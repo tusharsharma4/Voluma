@@ -26,7 +26,13 @@ function resolveSiteUrl() {
 
 const siteUrl = resolveSiteUrl();
 const booksSource = readFileSync(resolve(rootDir, 'src/data/top100Books.ts'), 'utf8');
-const bookIds = [...booksSource.matchAll(/^\s*id:\s*(\d+)\s*,/gm)].map((m) => Number(m[1]));
+let customBooksSource = '';
+try {
+  customBooksSource = readFileSync(resolve(rootDir, 'src/data/customBooks.ts'), 'utf8');
+} catch {
+  // Optional custom books catalog not present
+}
+const bookIds = [...`${booksSource}\n${customBooksSource}`.matchAll(/^\s*id:\s*(\d+)\s*,/gm)].map((m) => Number(m[1]));
 const uniqueIds = [...new Set(bookIds)].filter((id) => Number.isInteger(id) && id > 0);
 
 const today = new Date().toISOString().slice(0, 10);

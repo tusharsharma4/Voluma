@@ -22,6 +22,7 @@ import { FilterBar, type GenreFilter } from './components/FilterBar';
 import { HomeFaqSection } from './components/HomeFaqSection';
 import { SiteFooter } from './components/SiteFooter';
 import { useAuth } from './context/AuthContext';
+import { CUSTOM_BOOKS } from './data/customBooks';
 import { TOP_100_BOOKS } from './data/top100Books';
 import { getSiteBaseUrl, useSEO } from './hooks/useSEO';
 import { useSmoothScroll } from './hooks/useSmoothScroll';
@@ -1238,32 +1239,26 @@ export default function App() {
   );
 
   const spotlightBooks = useMemo(() => {
-    const curatedHeroIds = [64317, 1342, 84, 11, 2701, 174, 1400, 345, 1661];
+    const customIds = new Set(CUSTOM_BOOKS.map((b) => b.id));
     const list: BookEntry[] = [];
     const seen = new Set<number>();
 
-    if (lastRead && lastRead.bookId > 0) {
-      const lastBook = findBookById(lastRead.bookId);
-      if (lastBook && lastBook.id > 0) {
+    if (lastRead && customIds.has(lastRead.bookId)) {
+      const lastBook = CUSTOM_BOOKS.find((b) => b.id === lastRead.bookId);
+      if (lastBook) {
         seen.add(lastBook.id);
         list.push(lastBook);
       }
     }
 
-    for (const id of curatedHeroIds) {
-      if (seen.has(id)) continue;
-      const b = TOP_100_BOOKS.find((item) => item.id === id);
-      if (b) {
-        seen.add(b.id);
-        list.push(b);
-      }
+    for (const b of CUSTOM_BOOKS) {
+      if (seen.has(b.id)) continue;
+      seen.add(b.id);
+      list.push(b);
     }
 
-    if (list.length === 0 && TOP_100_BOOKS[0]) {
-      list.push(TOP_100_BOOKS[0]);
-    }
     return list;
-  }, [lastRead, findBookById]);
+  }, [lastRead]);
 
   const allCurrentlyReadingBooks = useMemo(() => {
     const entries = Object.values(progressMap)

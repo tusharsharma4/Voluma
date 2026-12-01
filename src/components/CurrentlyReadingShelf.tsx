@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { EditorialCover } from './EditorialCover';
@@ -246,20 +246,61 @@ export function CurrentlyReadingShelf({
   const navigate = useNavigate();
   // By default NO book starts flipped open; books stand cleanly side-by-side until hovered
   const [hoveredBookId, setHoveredBookId] = useState<number | null>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+  const [containerWidth, setContainerWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? Math.min(1440, Math.max(320, window.innerWidth - 32)) : 1280
+  );
+
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el) return;
+
+    const updateWidth = () => {
+      const next = el.clientWidth;
+      if (next > 0) setContainerWidth(next);
+    };
+    updateWidth();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(updateWidth);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+
+    window.addEventListener('resize', updateWidth);
+    return () => window.removeEventListener('resize', updateWidth);
+  }, [books.length]);
 
   const shelfRows = useMemo(() => {
-    const perRow = 16;
+    const gapPx = 6; // gap-1.5
+    const padX = containerWidth >= 1024 ? 64 : containerWidth >= 640 ? 48 : 24;
+    const maxRowWidth = Math.max(220, containerWidth - padX);
     const chunks: BookEntry[][] = [];
-    for (let i = 0; i < books.length; i += perRow) {
-      chunks.push(books.slice(i, i + perRow));
+    let currentRow: BookEntry[] = [];
+    let usedWidth = 0;
+
+    for (const book of books) {
+      const { spineWidthPx } = getBookDimensions(book, progressMap[String(book.id)]);
+      const nextWidth = currentRow.length === 0 ? spineWidthPx : usedWidth + gapPx + spineWidthPx;
+      if (currentRow.length > 0 && nextWidth > maxRowWidth) {
+        chunks.push(currentRow);
+        currentRow = [book];
+        usedWidth = spineWidthPx;
+      } else {
+        currentRow.push(book);
+        usedWidth = nextWidth;
+      }
+    }
+    if (currentRow.length > 0) {
+      chunks.push(currentRow);
     }
     return chunks;
-  }, [books]);
+  }, [books, progressMap, containerWidth]);
 
   if (books.length === 0) return null;
 
   return (
-    <section className="w-full" aria-label={title}>
+    <section ref={sectionRef} className="w-full" aria-label={title}>
       {showHeader && (
         <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
           <div>

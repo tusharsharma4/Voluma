@@ -26,10 +26,12 @@ export interface BookEntry {
   coverUrl: string;
   accentColor: string;
   summary: string;
-  archiveSource?: 'gutenberg' | 'openlibrary';
+  archiveSource?: 'gutenberg' | 'openlibrary' | 'cloudinary';
   openLibraryKey?: string;
   iaId?: string;
   iaIds?: readonly string[];
+  contentUrl?: string;
+  contentType?: 'pdf' | 'txt' | 'epub';
 }
 
 export interface OpenLibraryWorkDetails {
@@ -59,7 +61,7 @@ export interface BookPage {
   illustrationCaption?: string;
 }
 
-export type BookTextSource = 'gutendex' | 'openlibrary' | 'local' | 'pdf';
+export type BookTextSource = 'gutendex' | 'openlibrary' | 'local' | 'pdf' | 'cloudinary';
 
 export interface LoadedBook {
   bookId: number;

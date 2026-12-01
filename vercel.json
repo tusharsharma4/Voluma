@@ -9,7 +9,7 @@
       "destination": "/site.webmanifest"
     },
     {
-      "source": "/((?!api/|assets/|\\.well-known/|favicon\\.svg|favicon\\.ico|apple-touch-icon\\.png|og-image\\.png|robots\\.txt|sitemap\\.xml|site\\.webmanifest|manifest\\.webmanifest|llms\\.txt|llms-full\\.txt|humans\\.txt|opensearch\\.xml).*)",
+      "source": "/((?!api/|assets/|covers/|pdfjs/|\\.well-known/|favicon\\.svg|favicon\\.ico|apple-touch-icon\\.png|og-image\\.png|robots\\.txt|sitemap\\.xml|site\\.webmanifest|manifest\\.webmanifest|llms\\.txt|llms-full\\.txt|humans\\.txt|opensearch\\.xml).*)",
       "destination": "/index.html"
     }
   ],

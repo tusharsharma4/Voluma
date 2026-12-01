@@ -508,6 +508,13 @@ export function BookReaderModal({
         ? 'bg-[#211912] text-[#2A1D12]'
         : 'bg-[#E5E5E5] text-[#1D1C16]';
 
+  const modalBackdrop =
+    theme === 'night'
+      ? 'radial-gradient(circle at 50% 48%, #181920 0%, #0D0E12 64%, #07080B 100%)'
+      : theme === 'sepia'
+        ? 'radial-gradient(circle at 50% 48%, #362A1F 0%, #211912 60%, #130E09 100%)'
+        : 'radial-gradient(circle at 50% 48%, #EBEBEB 0%, #E5E5E5 65%, #DEDEDE 100%)';
+
   const hudSurface =
     theme === 'night'
       ? 'bg-[#1A1917]/92 border-white/12 text-[#F4EFE6]'
@@ -568,6 +575,7 @@ export function BookReaderModal({
     <div
       data-lenis-prevent
       className={`fixed inset-0 z-40 flex h-[100dvh] w-screen flex-col overflow-hidden select-none transition-colors duration-500 ${chamberBg}`}
+      style={{ background: modalBackdrop }}
       role="dialog"
       aria-modal="true"
       aria-label={`Reading ${book.title}`}
@@ -916,7 +924,9 @@ export function BookReaderModal({
       </button>
 
       {/* Main 3D Exhibition Stage */}
-      <main className="relative h-full w-full flex-1 overflow-hidden">
+      <main
+        className={`relative h-full w-full flex-1 overflow-hidden ${isFullView ? 'pt-0 pb-0' : 'pt-[70px] pb-[64px]'}`}
+      >
         {isLoading && (
           <div
             className={`flex h-full w-full flex-col items-center justify-center px-6 text-center ${isPaper ? 'text-[#1D1C16]' : 'text-[#FEF9F0]'

@@ -3,10 +3,13 @@ import * as THREE from 'three';
 import type { BookEntry, BookPage, ReadingTheme } from '../types/book';
 import { createEditorialPlateDataUrl } from '../utils/editorialPlates';
 
-export const PAGE_TEX_WIDTH = 1024;
-export const PAGE_TEX_HEIGHT = 1440;
+export const PAGE_LOGICAL_WIDTH = 1024;
+export const PAGE_LOGICAL_HEIGHT = 1440;
+export const PAGE_TEX_WIDTH = 1536;
+export const PAGE_TEX_HEIGHT = 2160;
 export const PDF_TEX_WIDTH = 1600;
 export const PDF_TEX_HEIGHT = 2250;
+const MAX_CACHED_PAGE_TEXTURES = 6;
 
 interface ThemePalette {
   paper: string;
@@ -20,31 +23,31 @@ interface ThemePalette {
 
 export const THEME_PALETTES: Record<ReadingTheme, ThemePalette> = {
   paper: {
-    paper: '#FCFCFC',
-    paperEdge: '#DCDFE4',
+    paper: '#FFFFFF',
+    paperEdge: '#F2F3F5',
     ink: '#111111',
-    mutedInk: '#555555',
-    rule: '#DCDFE4',
+    mutedInk: '#4A4D52',
+    rule: '#D8DCE2',
     accentInk: '#9C3E1D',
-    gutterColor: 'rgba(15, 20, 30, 0.22)',
+    gutterColor: 'rgba(12, 16, 24, 0.42)',
   },
   sepia: {
     paper: '#F1E6CE',
-    paperEdge: '#D8C39E',
-    ink: '#2F2014',
+    paperEdge: '#E2CFAF',
+    ink: '#2A1B10',
     mutedInk: '#72563B',
     rule: '#C8B088',
     accentInk: '#7A3015',
-    gutterColor: 'rgba(46, 26, 8, 0.34)',
+    gutterColor: 'rgba(40, 22, 6, 0.46)',
   },
   night: {
     paper: '#1E1D1B',
-    paperEdge: '#141311',
-    ink: '#DFDBD0',
+    paperEdge: '#272523',
+    ink: '#E2DED3',
     mutedInk: '#969086',
     rule: '#34322E',
     accentInk: '#E0A96D',
-    gutterColor: 'rgba(0, 0, 0, 0.65)',
+    gutterColor: 'rgba(0, 0, 0, 0.72)',
   },
 };
 
@@ -56,15 +59,26 @@ function createCanvas(width: number, height: number): [HTMLCanvasElement, Canvas
   if (!ctx) {
     throw new Error('Could not initialize 2D canvas context');
   }
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   return [canvas, ctx];
+}
+
+function resetLogicalScale(
+  ctx: CanvasRenderingContext2D,
+  logicalWidth = PAGE_LOGICAL_WIDTH,
+  logicalHeight = PAGE_LOGICAL_HEIGHT
+): void {
+  ctx.setTransform(ctx.canvas.width / logicalWidth, 0, 0, ctx.canvas.height / logicalHeight, 0, 0);
 }
 
 function configureTexture(canvas: HTMLCanvasElement, anisotropy: number): THREE.CanvasTexture {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = Math.max(4, anisotropy);
+  texture.anisotropy = Math.max(1, anisotropy);
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
+  texture.generateMipmaps = true;
   texture.needsUpdate = true;
   return texture;
 }
@@ -150,54 +164,55 @@ function paintPaperGrain(
   ctx.fillStyle = palette.paper;
   ctx.fillRect(0, 0, width, height);
 
-  if (palette.paper === '#FCFCFC') {
-    return;
+  if (palette.paper !== '#FFFFFF') {
+    ctx.save();
+    ctx.fillStyle = palette.ink;
+    ctx.globalAlpha = 0.006;
+    for (let y = 0; y < height; y += 6) {
+      ctx.fillRect(0, y, width, 1);
+    }
+
+    let seed = side === 'left' ? 1337 : 7331;
+    ctx.globalAlpha = 0.012;
+    for (let i = 0; i < 4200; i++) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const x = seed % width;
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const y = seed % height;
+      ctx.fillRect(x, y, 1 + (seed & 1), 1);
+    }
+    ctx.fillStyle = palette.paperEdge;
+    ctx.globalAlpha = 0.16;
+    for (let i = 0; i < 1800; i++) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const x = seed % width;
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const y = seed % height;
+      ctx.fillRect(x, y, 1, 1);
+    }
+    ctx.restore();
   }
 
-  // Fine laid-paper horizontal wire lines + crisp organic cotton flecks (light touch for sharp text)
-  ctx.save();
-  ctx.fillStyle = palette.ink;
-  ctx.globalAlpha = 0.006;
-  for (let y = 0; y < height; y += 6) {
-    ctx.fillRect(0, y, width, 1);
-  }
-
-  let seed = side === 'left' ? 1337 : 7331;
-  ctx.globalAlpha = 0.012;
-  for (let i = 0; i < 4200; i++) {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    const x = seed % width;
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    const y = seed % height;
-    ctx.fillRect(x, y, 1 + (seed & 1), 1);
-  }
-  ctx.fillStyle = palette.paperEdge;
-  ctx.globalAlpha = 0.16;
-  for (let i = 0; i < 1800; i++) {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    const x = seed % width;
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    const y = seed % height;
-    ctx.fillRect(x, y, 1, 1);
-  }
-  ctx.restore();
-
-  // Inner spine gutter ambient occlusion (only along binding crease, never on outer edges)
-  const gutterWidth = Math.round(width * 0.105);
+  // Tight, realistic center spine fold concentrated in the innermost 6% + crisp binding partition seam
+  const gutterWidth = Math.round(width * 0.06);
   const gutterX0 = side === 'left' ? width : 0;
   const gutterX1 = side === 'left' ? width - gutterWidth : gutterWidth;
   const gutterGrad = ctx.createLinearGradient(gutterX0, 0, gutterX1, 0);
   gutterGrad.addColorStop(0, palette.gutterColor);
-  gutterGrad.addColorStop(0.28, 'rgba(0,0,0,0.11)');
-  gutterGrad.addColorStop(0.65, 'rgba(0,0,0,0.025)');
-  gutterGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  gutterGrad.addColorStop(0.16, 'rgba(15, 18, 24, 0.22)');
+  gutterGrad.addColorStop(0.45, 'rgba(15, 18, 24, 0.08)');
+  gutterGrad.addColorStop(0.78, 'rgba(0, 0, 0, 0.018)');
+  gutterGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = gutterGrad;
   ctx.fillRect(side === 'left' ? width - gutterWidth : 0, 0, gutterWidth, height);
 
-  // Razor-sharp cut paper edge hairline on top, bottom, and outer fore-edge
+  ctx.fillStyle = palette.gutterColor;
+  ctx.fillRect(side === 'left' ? width - 2 : 0, 0, 2, height);
+
+  // Subtle cut paper edge hairline on outer edges
   ctx.save();
   ctx.strokeStyle = palette.paperEdge;
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 2;
   ctx.beginPath();
   if (side === 'left') {
     ctx.moveTo(width, 1);
@@ -245,18 +260,19 @@ function paintCoverPage(
   palette: ThemePalette,
   coverImage: HTMLImageElement | null
 ): void {
-  paintPaperGrain(ctx, PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT, palette, 'right');
+  resetLogicalScale(ctx);
+  paintPaperGrain(ctx, PAGE_LOGICAL_WIDTH, PAGE_LOGICAL_HEIGHT, palette, 'right');
 
   const pad = 90;
-  const innerW = PAGE_TEX_WIDTH - pad * 2;
-  const centerX = PAGE_TEX_WIDTH / 2 + 12;
+  const innerW = PAGE_LOGICAL_WIDTH - pad * 2;
+  const centerX = PAGE_LOGICAL_WIDTH / 2 + 12;
   const yearLabel = book.year < 0 ? `${Math.abs(book.year)} BCE` : String(book.year);
 
   ctx.strokeStyle = palette.rule;
   ctx.lineWidth = 2;
-  ctx.strokeRect(pad - 8, 84, innerW + 16, PAGE_TEX_HEIGHT - 168);
+  ctx.strokeRect(pad - 8, 84, innerW + 16, PAGE_LOGICAL_HEIGHT - 168);
   ctx.lineWidth = 1;
-  ctx.strokeRect(pad + 4, 96, innerW - 8, PAGE_TEX_HEIGHT - 192);
+  ctx.strokeRect(pad + 4, 96, innerW - 8, PAGE_LOGICAL_HEIGHT - 192);
 
   ctx.fillStyle = palette.mutedInk;
   ctx.font = '600 21px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
@@ -347,7 +363,7 @@ function paintCoverPage(
 
   ctx.fillStyle = palette.mutedInk;
   ctx.font = '500 20px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
-  ctx.fillText(`FIRST PUBLISHED ${yearLabel}`, centerX, PAGE_TEX_HEIGHT - 134);
+  ctx.fillText(`FIRST PUBLISHED ${yearLabel}`, centerX, PAGE_LOGICAL_HEIGHT - 134);
 }
 
 function paintInsideFrontEndpaper(
@@ -355,13 +371,13 @@ function paintInsideFrontEndpaper(
   book: BookEntry,
   palette: ThemePalette
 ): void {
-  // Clean warm cream paper grain without wavy striping artifacts
-  paintPaperGrain(ctx, PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT, palette, 'left');
+  resetLogicalScale(ctx);
+  paintPaperGrain(ctx, PAGE_LOGICAL_WIDTH, PAGE_LOGICAL_HEIGHT, palette, 'left');
 
   const plateW = 540;
   const plateH = 680;
-  const plateX = (PAGE_TEX_WIDTH - plateW) / 2 - 14;
-  const plateY = (PAGE_TEX_HEIGHT - plateH) / 2;
+  const plateX = (PAGE_LOGICAL_WIDTH - plateW) / 2 - 14;
+  const plateY = (PAGE_LOGICAL_HEIGHT - plateH) / 2;
   const cx = plateX + plateW / 2;
 
   ctx.strokeStyle = palette.rule;
@@ -407,17 +423,18 @@ function paintBodyOrColophonPage(
   side: 'left' | 'right',
   fontScale = 1
 ): void {
-  paintPaperGrain(ctx, PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT, palette, side);
+  resetLogicalScale(ctx);
+  paintPaperGrain(ctx, PAGE_LOGICAL_WIDTH, PAGE_LOGICAL_HEIGHT, palette, side);
 
   const marginLeft = side === 'right' ? 114 : 92;
   const marginRight = side === 'left' ? 114 : 92;
-  const contentWidth = PAGE_TEX_WIDTH - marginLeft - marginRight;
+  const contentWidth = PAGE_LOGICAL_WIDTH - marginLeft - marginRight;
   const centerX = marginLeft + contentWidth / 2;
 
   if (page.kind === 'colophon') {
     ctx.strokeStyle = palette.rule;
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(marginLeft, 160, contentWidth, PAGE_TEX_HEIGHT - 320);
+    ctx.strokeRect(marginLeft, 160, contentWidth, PAGE_LOGICAL_HEIGHT - 320);
     ctx.textAlign = 'center';
     ctx.fillStyle = palette.accentInk;
     ctx.font = '600 24px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
@@ -439,7 +456,7 @@ function paintBodyOrColophonPage(
     ctx.fillText(book.author, centerX, cy + 18);
 
     ctx.font = '500 20px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
-    ctx.fillText(`Page ${page.pageNumber} of ${totalPages}`, centerX, PAGE_TEX_HEIGHT - 74);
+    ctx.fillText(`Page ${page.pageNumber} of ${totalPages}`, centerX, PAGE_LOGICAL_HEIGHT - 74);
     return;
   }
 
@@ -489,7 +506,7 @@ function paintBodyOrColophonPage(
   const lineHeight = Math.round(bodyFontSize * 1.56);
   const paragraphGap = Math.round(18 * clampedScale);
   const firstIndentBase = Math.round(28 * clampedScale);
-  const maxY = PAGE_TEX_HEIGHT - 122;
+  const maxY = PAGE_LOGICAL_HEIGHT - 122;
   const paragraphs = page.text.split(/\n\s*\n+/).filter((p) => p.trim().length > 0);
 
   for (let pIdx = 0; pIdx < paragraphs.length; pIdx++) {
@@ -521,7 +538,7 @@ function paintBodyOrColophonPage(
   ctx.fillStyle = palette.mutedInk;
   ctx.font = '500 20px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(`${page.pageNumber}`, centerX, PAGE_TEX_HEIGHT - 58);
+  ctx.fillText(`${page.pageNumber}`, centerX, PAGE_LOGICAL_HEIGHT - 58);
 }
 
 function paintIllustrationPage(
@@ -534,11 +551,12 @@ function paintIllustrationPage(
   status: 'loading' | 'ready' | 'error',
   img: HTMLImageElement | null
 ): void {
-  paintPaperGrain(ctx, PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT, palette, side);
+  resetLogicalScale(ctx);
+  paintPaperGrain(ctx, PAGE_LOGICAL_WIDTH, PAGE_LOGICAL_HEIGHT, palette, side);
 
   const marginLeft = side === 'right' ? 114 : 92;
   const marginRight = side === 'left' ? 114 : 92;
-  const contentWidth = PAGE_TEX_WIDTH - marginLeft - marginRight;
+  const contentWidth = PAGE_LOGICAL_WIDTH - marginLeft - marginRight;
   const centerX = marginLeft + contentWidth / 2;
 
   // Running Header
@@ -568,7 +586,7 @@ function paintIllustrationPage(
   const captionBlockH = captionLines.length > 0 ? captionLines.length * 34 + 38 : 0;
 
   const boxTop = 166;
-  const boxBottom = PAGE_TEX_HEIGHT - 134 - captionBlockH;
+  const boxBottom = PAGE_LOGICAL_HEIGHT - 134 - captionBlockH;
   const maxW = contentWidth - 24;
   const maxH = Math.max(260, boxBottom - boxTop);
   const boxCenterY = boxTop + maxH / 2;
@@ -663,7 +681,7 @@ function paintIllustrationPage(
     ctx.fillStyle = palette.mutedInk;
     ctx.font = 'italic 23px "Lora", Georgia, serif';
     ctx.textAlign = 'center';
-    let cy = Math.min(imageBottomY + 46, PAGE_TEX_HEIGHT - 110 - (captionLines.length - 1) * 34);
+    let cy = Math.min(imageBottomY + 46, PAGE_LOGICAL_HEIGHT - 110 - (captionLines.length - 1) * 34);
     for (const line of captionLines) {
       ctx.fillText(line, centerX, cy);
       cy += 34;
@@ -674,7 +692,7 @@ function paintIllustrationPage(
   ctx.fillStyle = palette.mutedInk;
   ctx.font = '500 20px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(`${page.pageNumber}`, centerX, PAGE_TEX_HEIGHT - 58);
+  ctx.fillText(`${page.pageNumber}`, centerX, PAGE_LOGICAL_HEIGHT - 58);
 }
 
 function drawFullBleedCoverArt(
@@ -722,8 +740,9 @@ function paintHardcoverOuter(
   variant: 'front' | 'back',
   coverImage: HTMLImageElement | HTMLCanvasElement | null
 ): void {
-  const w = PAGE_TEX_WIDTH;
-  const h = PAGE_TEX_HEIGHT;
+  resetLogicalScale(ctx);
+  const w = PAGE_LOGICAL_WIDTH;
+  const h = PAGE_LOGICAL_HEIGHT;
   const yearLabel = book.year < 0 ? `${Math.abs(book.year)} BCE` : String(book.year);
 
   if (variant === 'front' && coverImage) {
@@ -877,8 +896,9 @@ function paintHardcoverOuter(
 }
 
 function paintSpineTexture(ctx: CanvasRenderingContext2D, book: BookEntry): void {
+  resetLogicalScale(ctx, 160, PAGE_LOGICAL_HEIGHT);
   const w = 160;
-  const h = PAGE_TEX_HEIGHT;
+  const h = PAGE_LOGICAL_HEIGHT;
 
   const grad = ctx.createLinearGradient(0, 0, w, 0);
   grad.addColorStop(0, '#0f0c0a');
@@ -924,25 +944,33 @@ export function createPageBlockEdgeTexture(
   ctx.fillStyle = palette.paperEdge;
   ctx.fillRect(0, 0, size, size);
 
-  // Crisp high-contrast stacked paper sheet lines
+  const darkAlphaBase = theme === 'night' ? 0.42 : theme === 'sepia' ? 0.2 : 0.24;
+  const lightFill =
+    theme === 'night'
+      ? 'rgba(255,250,240,0.08)'
+      : theme === 'sepia'
+        ? 'rgba(255,248,232,0.45)'
+        : 'rgba(255,255,255,0.85)';
+
   let seed = 4242;
-  for (let y = 0; y < size; y += 3) {
+  for (let y = 0; y < size; y += 2) {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     const shade = (seed % 100) / 100;
-    ctx.fillStyle = `rgba(0,0,0,${(0.14 + shade * 0.14).toFixed(3)})`;
+    ctx.fillStyle = `rgba(0,0,0,${(darkAlphaBase + shade * 0.14).toFixed(3)})`;
     ctx.fillRect(0, y, size, 1);
-    ctx.fillStyle = `rgba(255,252,244,${(0.22 + shade * 0.16).toFixed(3)})`;
-    ctx.fillRect(0, y + 1, size, 2);
+    ctx.fillStyle = lightFill;
+    ctx.fillRect(0, y + 1, size, 1);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 1);
-  tex.anisotropy = Math.max(8, anisotropy);
+  tex.repeat.set(1, 2);
+  tex.anisotropy = Math.max(1, anisotropy);
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
   tex.needsUpdate = true;
   return tex;
 }
@@ -1060,6 +1088,7 @@ export class PageTexturePool {
   private book: BookEntry;
   private pdfDocument?: PDFDocumentProxy;
   private maxAnisotropy: number;
+  private maxTextureSize: number;
   private onTextureUpdated?: () => void;
 
   constructor(
@@ -1067,16 +1096,48 @@ export class PageTexturePool {
     options?: {
       pdfDocument?: PDFDocumentProxy;
       maxAnisotropy?: number;
+      maxTextureSize?: number;
       onTextureUpdated?: () => void;
     }
   ) {
     this.book = book;
     this.pdfDocument = options?.pdfDocument;
     this.maxAnisotropy = options?.maxAnisotropy ?? 8;
+    this.maxTextureSize = options?.maxTextureSize ?? 4096;
     this.onTextureUpdated = options?.onTextureUpdated;
     this.loadCoverImageAsync(book);
     if (this.pdfDocument) {
       this.loadPdfCoverAsync(this.pdfDocument);
+    }
+  }
+
+  private fitTextureSize(targetW: number, targetH: number): [number, number] {
+    const cap = Math.max(1024, this.maxTextureSize);
+    const largest = Math.max(targetW, targetH);
+    if (largest <= cap) return [targetW, targetH];
+    const ratio = cap / largest;
+    return [Math.max(1, Math.floor(targetW * ratio)), Math.max(1, Math.floor(targetH * ratio))];
+  }
+
+  private setCachedPageTexture(key: string, tex: THREE.CanvasTexture): void {
+    this.pageTextures.delete(key);
+    this.pageTextures.set(key, tex);
+  }
+
+  private touchCachedPageTexture(key: string, tex: THREE.CanvasTexture): THREE.CanvasTexture {
+    this.pageTextures.delete(key);
+    this.pageTextures.set(key, tex);
+    return tex;
+  }
+
+  private enforceMaxPageTextures(maxEntries = MAX_CACHED_PAGE_TEXTURES): void {
+    while (this.pageTextures.size > maxEntries) {
+      const oldest = this.pageTextures.entries().next();
+      if (oldest.done) break;
+      const [evictedKey, evictedTex] = oldest.value;
+      evictedTex.dispose();
+      this.pageTextures.delete(evictedKey);
+      this.pendingPdfRenders.delete(evictedKey);
     }
   }
 
@@ -1092,7 +1153,8 @@ export class PageTexturePool {
   }
 
   private loadPdfCoverAsync(pdfDoc: PDFDocumentProxy): void {
-    const [canvas] = createCanvas(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
+    const [cw, ch] = this.fitTextureSize(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
+    const [canvas] = createCanvas(cw, ch);
     void import('../services/pdfLoader')
       .then(({ renderPdfCoverToCanvas }) => renderPdfCoverToCanvas(pdfDoc, canvas))
       .then(() => {
@@ -1101,7 +1163,7 @@ export class PageTexturePool {
         this.repaintCoverAwareTextures();
         this.onTextureUpdated?.();
       })
-      .catch(() => {});
+      .catch(() => { });
   }
 
   private loadCoverImageAsync(book: BookEntry): void {
@@ -1116,7 +1178,15 @@ export class PageTexturePool {
       .trim();
 
     const candidates: Array<{ src: string; crossOrigin: 'anonymous' | null }> = [];
-    if (book.coverUrl.includes('openlibrary.org')) {
+    if (
+      book.coverUrl.startsWith('/') ||
+      book.coverUrl.includes('res.cloudinary.com')
+    ) {
+      candidates.push({
+        src: book.coverUrl,
+        crossOrigin: 'anonymous',
+      });
+    } else if (book.coverUrl.includes('openlibrary.org')) {
       candidates.push({
         src: `/api/gutenberg?url=${encodeURIComponent(book.coverUrl)}`,
         crossOrigin: null,
@@ -1189,7 +1259,8 @@ export class PageTexturePool {
     const existing = this.staticTextures.get(key);
     if (existing) return existing;
 
-    const [canvas, ctx] = createCanvas(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
+    const [cw, ch] = this.fitTextureSize(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
+    const [canvas, ctx] = createCanvas(cw, ch);
     paintHardcoverOuter(ctx, this.book, variant, this.coverImage ?? this.pdfCoverCanvas);
     const texture = configureTexture(canvas, this.maxAnisotropy);
     this.staticTextures.set(key, texture);
@@ -1201,7 +1272,8 @@ export class PageTexturePool {
     const existing = this.staticTextures.get(key);
     if (existing) return existing;
 
-    const [canvas, ctx] = createCanvas(160, PAGE_TEX_HEIGHT);
+    const [sw, sh] = this.fitTextureSize(240, PAGE_TEX_HEIGHT);
+    const [canvas, ctx] = createCanvas(sw, sh);
     paintSpineTexture(ctx, this.book);
     const texture = configureTexture(canvas, this.maxAnisotropy);
     this.staticTextures.set(key, texture);
@@ -1213,7 +1285,8 @@ export class PageTexturePool {
     const existing = this.staticTextures.get(key);
     if (existing) return existing;
 
-    const [canvas, ctx] = createCanvas(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
+    const [cw, ch] = this.fitTextureSize(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
+    const [canvas, ctx] = createCanvas(cw, ch);
     paintInsideFrontEndpaper(ctx, this.book, THEME_PALETTES[theme]);
     const texture = configureTexture(canvas, this.maxAnisotropy);
     this.staticTextures.set(key, texture);
@@ -1225,8 +1298,10 @@ export class PageTexturePool {
     const existing = this.staticTextures.get(key);
     if (existing) return existing;
 
-    const [canvas, ctx] = createCanvas(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
-    paintPaperGrain(ctx, PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT, THEME_PALETTES[theme], side);
+    const [cw, ch] = this.fitTextureSize(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
+    const [canvas, ctx] = createCanvas(cw, ch);
+    resetLogicalScale(ctx);
+    paintPaperGrain(ctx, PAGE_LOGICAL_WIDTH, PAGE_LOGICAL_HEIGHT, THEME_PALETTES[theme], side);
     const texture = configureTexture(canvas, this.maxAnisotropy);
     this.staticTextures.set(key, texture);
     return texture;
@@ -1250,18 +1325,19 @@ export class PageTexturePool {
     if (page.kind === 'pdf' && this.pdfDocument && page.pdfPageNumber) {
       const key = `pdf:${page.pdfPageNumber}:${side}:${theme}`;
       const existing = this.pageTextures.get(key);
-      if (existing) return existing;
+      if (existing) return this.touchCachedPageTexture(key, existing);
 
       const palette = THEME_PALETTES[theme];
-      const [canvas, ctx] = createCanvas(PDF_TEX_WIDTH, PDF_TEX_HEIGHT);
-      paintPaperGrain(ctx, PDF_TEX_WIDTH, PDF_TEX_HEIGHT, palette, side);
+      const [pw, ph] = this.fitTextureSize(PDF_TEX_WIDTH, PDF_TEX_HEIGHT);
+      const [canvas, ctx] = createCanvas(pw, ph);
+      paintPaperGrain(ctx, pw, ph, palette, side);
       ctx.fillStyle = palette.mutedInk;
-      ctx.font = '500 32px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
+      ctx.font = `500 ${Math.round(pw * 0.025)}px "Plus Jakarta Sans", "Inter", system-ui, sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(`Rendering page ${page.pdfPageNumber}…`, PDF_TEX_WIDTH / 2, PDF_TEX_HEIGHT / 2);
+      ctx.fillText(`Rendering page ${page.pdfPageNumber}…`, pw / 2, ph / 2);
 
       const tex = configureTexture(canvas, this.maxAnisotropy);
-      this.pageTextures.set(key, tex);
+      this.setCachedPageTexture(key, tex);
 
       if (!this.pendingPdfRenders.has(key) && this.pdfDocument && page.pdfPageNumber) {
         const pdfDoc = this.pdfDocument;
@@ -1300,24 +1376,26 @@ export class PageTexturePool {
     if (page.kind === 'cover-page') {
       const key = `cover-page:${theme}:${pageIndex}`;
       const existing = this.pageTextures.get(key);
-      if (existing) return existing;
+      if (existing) return this.touchCachedPageTexture(key, existing);
 
-      const [canvas, ctx] = createCanvas(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
+      const [cw, ch] = this.fitTextureSize(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
+      const [canvas, ctx] = createCanvas(cw, ch);
       paintCoverPage(ctx, this.book, THEME_PALETTES[theme], this.coverImage);
       const tex = configureTexture(canvas, this.maxAnisotropy);
-      this.pageTextures.set(key, tex);
+      this.setCachedPageTexture(key, tex);
       return tex;
     }
 
     const scaleKey = fontScale.toFixed(2);
     const key = `page:${pageIndex}:${side}:${theme}:${scaleKey}`;
     const existing = this.pageTextures.get(key);
-    if (existing) return existing;
+    if (existing) return this.touchCachedPageTexture(key, existing);
 
     if (page.illustrationUrl) {
       const url = page.illustrationUrl;
       const cachedImg = this.illustrationImages.get(url);
-      const [canvas, ctx] = createCanvas(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
+      const [cw, ch] = this.fitTextureSize(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
+      const [canvas, ctx] = createCanvas(cw, ch);
 
       if (cachedImg && cachedImg !== 'loading' && cachedImg !== 'error') {
         paintIllustrationPage(
@@ -1331,7 +1409,7 @@ export class PageTexturePool {
           cachedImg
         );
         const tex = configureTexture(canvas, this.maxAnisotropy);
-        this.pageTextures.set(key, tex);
+        this.setCachedPageTexture(key, tex);
         return tex;
       }
 
@@ -1347,7 +1425,7 @@ export class PageTexturePool {
           null
         );
         const tex = configureTexture(canvas, this.maxAnisotropy);
-        this.pageTextures.set(key, tex);
+        this.setCachedPageTexture(key, tex);
         return tex;
       }
 
@@ -1362,7 +1440,7 @@ export class PageTexturePool {
         null
       );
       const tex = configureTexture(canvas, this.maxAnisotropy);
-      this.pageTextures.set(key, tex);
+      this.setCachedPageTexture(key, tex);
 
       const waiters = this.pendingIllustrationWaiters.get(url) ?? [];
       waiters.push({ key, page, side, theme, tex });
@@ -1444,7 +1522,8 @@ export class PageTexturePool {
       return tex;
     }
 
-    const [canvas, ctx] = createCanvas(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
+    const [cw, ch] = this.fitTextureSize(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
+    const [canvas, ctx] = createCanvas(cw, ch);
     paintBodyOrColophonPage(
       ctx,
       page,
@@ -1455,7 +1534,7 @@ export class PageTexturePool {
       fontScale
     );
     const tex = configureTexture(canvas, this.maxAnisotropy);
-    this.pageTextures.set(key, tex);
+    this.setCachedPageTexture(key, tex);
     return tex;
   }
 
@@ -1477,8 +1556,8 @@ export class PageTexturePool {
     activeFontScale = 1
   ): void {
     const activeScaleKey = activeFontScale.toFixed(2);
-    const minSpread = Math.max(0, activeSpread - 2);
-    const maxSpread = activeSpread + 2;
+    const minSpread = Math.max(0, activeSpread - 1);
+    const maxSpread = activeSpread + 1;
     const allowedIndices = new Set<number>();
 
     for (let s = minSpread; s <= maxSpread; s++) {
@@ -1505,6 +1584,7 @@ export class PageTexturePool {
         if (theme !== activeTheme || !allowedIndices.has(idx)) {
           tex.dispose();
           this.pageTextures.delete(key);
+          this.pendingPdfRenders.delete(key);
         }
         continue;
       }
@@ -1519,6 +1599,8 @@ export class PageTexturePool {
         }
       }
     }
+
+    this.enforceMaxPageTextures(MAX_CACHED_PAGE_TEXTURES);
   }
 
   disposeAll(): void {

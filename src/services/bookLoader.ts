@@ -29,7 +29,7 @@ const ALLOWED_IMAGE_HOST_PATTERN =
 
 const ILLUSTRATION_MARKER_PATTERN = /\[\s*Illustrations?(?:\s*:[^\]]*)?\s*\]/gi;
 
-type ParsedBlock =
+export type ParsedBlock =
   | { type: 'text'; text: string; isHeading?: boolean }
   | { type: 'illustration'; url: string; caption?: string };
 
@@ -355,7 +355,7 @@ export function parseHtmlToBlocks(html: string, baseUrl: string): ParsedBlock[] 
   return stripBoilersFromBlocks(blocks);
 }
 
-function countWords(text: string): number {
+export function countWords(text: string): number {
   const trimmed = text.trim();
   if (!trimmed) return 0;
   return trimmed.split(/\s+/).length;
@@ -727,6 +727,50 @@ export function loadTxtFromContent(rawText: string, book: BookEntry): LoadedBook
 }
 
 async function resolveAndCacheBook(book: BookEntry): Promise<LoadedBook> {
+  if (book.contentUrl) {
+    const res = await fetchWithTimeout(book.contentUrl, 25000);
+    if (!res.ok) {
+      throw new Error(
+        `Unable to load "${book.title}" (HTTP ${res.status}). Verify external PDF/text delivery settings.`
+      );
+    }
+
+    const contentType = res.headers.get('Content-Type') ?? '';
+    const isPdf =
+      book.contentType === 'pdf' ||
+      /\.pdf(?:$|\?)/i.test(book.contentUrl) ||
+      contentType.includes('application/pdf');
+
+    if (isPdf) {
+      const buffer = await res.arrayBuffer();
+      const { loadPdfFromBuffer } = await import('./pdfLoader');
+      const loadedPdf = await loadPdfFromBuffer(buffer, book);
+      bookCache.set(book.id, loadedPdf);
+      return loadedPdf;
+    }
+
+    const isEpub =
+      book.contentType === 'epub' ||
+      /\.epub(?:$|\?)/i.test(book.contentUrl) ||
+      contentType.includes('application/epub+zip');
+
+    if (isEpub) {
+      const buffer = await res.arrayBuffer();
+      const { loadEpubFromBuffer } = await import('./epubLoader');
+      const loadedEpub = await loadEpubFromBuffer(buffer, book);
+      bookCache.set(book.id, loadedEpub);
+      return loadedEpub;
+    }
+
+    const rawText = await res.text();
+    if (!rawText.trim()) {
+      throw new Error(`Received empty text content for "${book.title}".`);
+    }
+    const loadedTxt = loadTxtFromContent(rawText, book);
+    bookCache.set(book.id, loadedTxt);
+    return loadedTxt;
+  }
+
   if (book.id < 0) {
     const stored = await getUploadedBookData(book.id);
     if (!stored) {

@@ -1,6 +1,8 @@
 import type { BookEntry } from '../types/book';
+import { CUSTOM_BOOKS } from './customBooks';
 
 export const TOP_100_BOOKS: readonly BookEntry[] = [
+  ...CUSTOM_BOOKS,
   {
     id: 1342,
     title: 'Pride and Prejudice',

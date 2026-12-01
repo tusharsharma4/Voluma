@@ -196,57 +196,49 @@ export function EditorialHero({
               }`}
             >
               <div
-                className={`relative aspect-[1/1.44] w-full overflow-visible rounded-r-md rounded-l-[3px] border-l-[7px] transition-shadow duration-500 ${
+                className={`relative aspect-[1/1.44] w-full overflow-hidden rounded-r-[6px] rounded-l-[2px] bg-[#ece8e1] transition-all duration-500 dark:bg-[#1c1917] ${
                   isCenter
-                    ? 'shadow-[0_32px_54px_-14px_rgba(20,15,10,0.45),0_14px_24px_-8px_rgba(20,15,10,0.28)] ring-1 ring-[#d4a373]/45 group-hover:-translate-y-1.5 dark:shadow-[0_34px_56px_-14px_rgba(0,0,0,0.85)]'
-                    : 'shadow-[0_20px_32px_-12px_rgba(25,20,15,0.32),0_8px_14px_-4px_rgba(25,20,15,0.18)] group-hover:-translate-y-1 dark:shadow-[0_20px_34px_-10px_rgba(0,0,0,0.7)]'
+                    ? 'shadow-[3px_1px_0_0_#ede8dd,5px_2px_0_0_#d8d1c4,0_28px_48px_-12px_rgba(20,15,10,0.42),0_12px_22px_-8px_rgba(20,15,10,0.22)] ring-1 ring-black/8 group-hover:-translate-y-1.5 dark:ring-white/12 dark:shadow-[3px_1px_0_0_#3a352e,5px_2px_0_0_#24201b,0_32px_54px_-12px_rgba(0,0,0,0.85)]'
+                    : 'shadow-[2px_1px_0_0_#ece7dc,4px_2px_0_0_#d5cec0,0_18px_30px_-10px_rgba(25,20,15,0.3),0_8px_14px_-4px_rgba(25,20,15,0.16)] ring-1 ring-black/6 group-hover:-translate-y-1 dark:ring-white/10 dark:shadow-[2px_1px_0_0_#34302a,4px_2px_0_0_#201c18,0_18px_30px_-10px_rgba(0,0,0,0.7)]'
                 }`}
                 style={{
-                  borderLeftColor: book.accentColor || '#311a0f',
-                  backgroundColor: book.accentColor || '#5c2b1e',
+                  outline: '1px solid transparent',
+                  backfaceVisibility: 'hidden',
                 }}
               >
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -top-[5px] right-0 left-[5px] h-[5px] origin-bottom-left skew-x-[46deg] border-t border-[#d8ceb8] bg-[#ece2cd] dark:border-[#6a6054] dark:bg-[#d7ccb7]"
-                />
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-[2px] -right-[6px] bottom-[2px] w-[6px] origin-top-left skew-y-[44deg] border-r border-[#c9bda4] shadow-[inset_-1px_0_2px_rgba(0,0,0,0.18)]"
-                  style={{
-                    background:
-                      'repeating-linear-gradient(90deg, #f5ebd7, #e5dac2 1px, #f5ebd7 2px)',
-                  }}
-                />
-
-                <div className="relative h-full w-full overflow-hidden rounded-r-[5px] bg-[#f1ede7] dark:bg-[#221f1b]">
-                  {showImage ? (
-                    <img
-                      src={book.coverUrl}
-                      alt={`${book.title} by ${book.author}`}
-                      draggable={false}
-                      onLoad={(e) => {
-                        if (e.currentTarget.naturalWidth <= 10) {
-                          setFailedCovers((p) => ({ ...p, [book.id]: true }));
-                        }
-                      }}
-                      onError={() => setFailedCovers((p) => ({ ...p, [book.id]: true }))}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <EditorialCover book={book} compact />
-                  )}
-
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 left-0 w-3.5 bg-gradient-to-r from-black/40 via-white/15 to-transparent"
+                {showImage ? (
+                  <img
+                    src={book.coverUrl}
+                    alt={`${book.title} by ${book.author}`}
+                    draggable={false}
+                    onLoad={(e) => {
+                      if (e.currentTarget.naturalWidth <= 10) {
+                        setFailedCovers((p) => ({ ...p, [book.id]: true }));
+                      }
+                    }}
+                    onError={() => setFailedCovers((p) => ({ ...p, [book.id]: true }))}
+                    className="h-full w-full object-cover"
                   />
-                  {book.id > 0 && isCenter && (
-                    <span className="absolute top-2.5 right-2.5 rounded bg-[#fdf9f3]/90 px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase text-[#2c1600] backdrop-blur-xs dark:bg-[#141210]/85 dark:text-[#ffdcbd]">
-                      3D Vol
-                    </span>
-                  )}
-                </div>
+                ) : (
+                  <EditorialCover book={book} compact />
+                )}
+
+                {/* Smooth physical spine groove sheen blending natively with the cover color */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-0 w-4 bg-[linear-gradient(90deg,rgba(0,0,0,0.28)_0%,rgba(255,255,255,0.18)_24%,rgba(0,0,0,0.08)_52%,transparent_100%)]"
+                />
+                {/* Crisp top & right subtle bevel sheen for smooth edge polish */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-r-[6px] rounded-l-[2px] ring-1 ring-inset ring-black/5 dark:ring-white/10"
+                />
+
+                {book.id > 0 && isCenter && (
+                  <span className="absolute top-2.5 right-2.5 rounded bg-[#fdf9f3]/92 px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase text-[#2c1600] shadow-xs backdrop-blur-xs dark:bg-[#141210]/85 dark:text-[#ffdcbd]">
+                    3D Vol
+                  </span>
+                )}
               </div>
 
               <div className="mt-3 text-center">
