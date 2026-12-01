@@ -16,23 +16,154 @@ interface CurrentlyReadingShelfProps {
   onAction?: () => void;
 }
 
-const SPINE_THEMES = [
-  { bg: '#1c1c18', text: '#fdf9f3', muted: '#c7baa9', accent: '#d4a373' },
-  { bg: '#7c2d12', text: '#fef6ee', muted: '#f0cbb0', accent: '#f4d3a1' },
-  { bg: '#1e3a5f', text: '#f4f8fc', muted: '#c1d6eb', accent: '#dfc69a' },
-  { bg: '#1e3a3a', text: '#f2faf8', muted: '#b9ded6', accent: '#e6c88a' },
-  { bg: '#f1ede7', text: '#1c1c18', muted: '#6b6359', accent: '#7d562d' },
-  { bg: '#5b2131', text: '#fdf2f4', muted: '#ecc5cf', accent: '#e7c998' },
-  { bg: '#d9c5a3', text: '#1f1912', muted: '#594834', accent: '#7c2d12' },
-  { bg: '#2c302e', text: '#f6f5f0', muted: '#c6c3b8', accent: '#d9a466' },
-] as const;
+interface SpinePalette {
+  bg: string;
+  text: string;
+  muted: string;
+  accent: string;
+}
+
+const COVER_SPINE_CACHE = new Map<string, SpinePalette>();
+const COVER_SPINE_INFLIGHT = new Map<string, Promise<SpinePalette | null>>();
+
+function buildSpinePaletteFromRgb(r: number, g: number, b: number): SpinePalette {
+  const cr = Math.max(0, Math.min(255, Math.round(r)));
+  const cg = Math.max(0, Math.min(255, Math.round(g)));
+  const cb = Math.max(0, Math.min(255, Math.round(b)));
+  const luminance = (0.2126 * cr + 0.7152 * cg + 0.0722 * cb) / 255;
+  const isLight = luminance > 0.56;
+  return {
+    bg: `rgb(${cr}, ${cg}, ${cb})`,
+    text: isLight ? '#181612' : '#fdf9f3',
+    muted: isLight ? '#4f4a43' : '#d5ccc0',
+    accent: isLight ? '#8a341a' : '#e7c382',
+  };
+}
+
+function deriveSpinePaletteFromHex(hex: string): SpinePalette {
+  const clean = hex.replace('#', '');
+  if (clean.length === 6) {
+    const r = Number.parseInt(clean.slice(0, 2), 16);
+    const g = Number.parseInt(clean.slice(2, 4), 16);
+    const b = Number.parseInt(clean.slice(4, 6), 16);
+    if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
+      return buildSpinePaletteFromRgb(r, g, b);
+    }
+  }
+  return buildSpinePaletteFromRgb(28, 28, 24);
+}
+
+function sampleDominantCoverPalette(img: HTMLImageElement): SpinePalette | null {
+  try {
+    const sampleW = 24;
+    const sampleH = 36;
+    const canvas = document.createElement('canvas');
+    canvas.width = sampleW;
+    canvas.height = sampleH;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, sampleW, sampleH);
+    const { data } = ctx.getImageData(0, 0, sampleW, sampleH);
+
+    const allBuckets = new Map<string, { wSum: number; rSum: number; gSum: number; bSum: number }>();
+    const nonWhiteBuckets = new Map<string, { wSum: number; rSum: number; gSum: number; bSum: number }>();
+    let totalWeight = 0;
+    let nonWhiteWeight = 0;
+
+    for (let y = 0; y < sampleH; y++) {
+      for (let x = 0; x < sampleW; x++) {
+        const idx = (y * sampleW + x) * 4;
+        const a = data[idx + 3] ?? 255;
+        if (a < 180) continue;
+        const r = data[idx] ?? 0;
+        const g = data[idx + 1] ?? 0;
+        const b = data[idx + 2] ?? 0;
+
+        // Emphasize left spine-edge & outer perimeter strips so spine wraps naturally from cover
+        const isEdge = x < 6 || x >= sampleW - 4 || y < 5 || y >= sampleH - 5;
+        const weight = x < 5 ? 3 : isEdge ? 2 : 1;
+        totalWeight += weight;
+
+        const bucketKey = `${Math.floor(r / 24)}:${Math.floor(g / 24)}:${Math.floor(b / 24)}`;
+        const entry = allBuckets.get(bucketKey) ?? { wSum: 0, rSum: 0, gSum: 0, bSum: 0 };
+        entry.wSum += weight;
+        entry.rSum += r * weight;
+        entry.gSum += g * weight;
+        entry.bSum += b * weight;
+        allBuckets.set(bucketKey, entry);
+
+        const isNearWhite = r > 240 && g > 240 && b > 240;
+        if (!isNearWhite) {
+          nonWhiteWeight += weight;
+          const nwEntry = nonWhiteBuckets.get(bucketKey) ?? { wSum: 0, rSum: 0, gSum: 0, bSum: 0 };
+          nwEntry.wSum += weight;
+          nwEntry.rSum += r * weight;
+          nwEntry.gSum += g * weight;
+          nwEntry.bSum += b * weight;
+          nonWhiteBuckets.set(bucketKey, nwEntry);
+        }
+      }
+    }
+
+    // Use pure cover background when cover itself is intentionally white (>48% weight), else pick dominant ink/cloth tone
+    const useNonWhite = totalWeight > 0 && nonWhiteWeight / totalWeight >= 0.42 && nonWhiteBuckets.size > 0;
+    const source = useNonWhite ? nonWhiteBuckets : allBuckets;
+    let best: { wSum: number; rSum: number; gSum: number; bSum: number } | null = null;
+    for (const candidate of source.values()) {
+      if (!best || candidate.wSum > best.wSum) {
+        best = candidate;
+      }
+    }
+    if (!best || best.wSum <= 0) return null;
+    return buildSpinePaletteFromRgb(
+      best.rSum / best.wSum,
+      best.gSum / best.wSum,
+      best.bSum / best.wSum
+    );
+  } catch {
+    return null;
+  }
+}
+
+function loadCoverSpinePalette(coverUrl: string): Promise<SpinePalette | null> {
+  const cached = COVER_SPINE_CACHE.get(coverUrl);
+  if (cached) return Promise.resolve(cached);
+
+  const existing = COVER_SPINE_INFLIGHT.get(coverUrl);
+  if (existing) return existing;
+
+  const promise = new Promise<SpinePalette | null>((resolve) => {
+    const img = new Image();
+    const isDirectCors =
+      coverUrl.startsWith('/') || coverUrl.includes('res.cloudinary.com');
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const palette = img.naturalWidth > 10 ? sampleDominantCoverPalette(img) : null;
+      if (palette) {
+        COVER_SPINE_CACHE.set(coverUrl, palette);
+      }
+      COVER_SPINE_INFLIGHT.delete(coverUrl);
+      resolve(palette);
+    };
+    img.onerror = () => {
+      COVER_SPINE_INFLIGHT.delete(coverUrl);
+      resolve(null);
+    };
+    img.src = isDirectCors
+      ? coverUrl
+      : `/api/gutenberg?url=${encodeURIComponent(coverUrl)}`;
+  });
+
+  COVER_SPINE_INFLIGHT.set(coverUrl, promise);
+  return promise;
+}
 
 function getBookDimensions(book: BookEntry, progress?: LastReadProgress) {
   const hash = Math.abs(book.id * 2654435761) % 97;
   const heightPx = 192 + (hash % 34);
   const pages = progress?.totalPages ?? 220;
   const spineWidthPx = Math.max(32, Math.min(44, Math.round(32 + pages / 40)));
-  const palette = SPINE_THEMES[Math.abs(book.id) % SPINE_THEMES.length]!;
+  const palette = deriveSpinePaletteFromHex(book.accentColor);
   return { heightPx, spineWidthPx, palette };
 }
 
@@ -40,6 +171,7 @@ function SpineShelfBookCard({
   book,
   progress,
   badge,
+  expandedWidth,
   isExpanded,
   onActivate,
   onOpenBook,
@@ -47,15 +179,42 @@ function SpineShelfBookCard({
   book: BookEntry;
   progress?: LastReadProgress;
   badge?: string;
+  expandedWidth: number;
   isExpanded: boolean;
   onActivate: () => void;
   onOpenBook: () => void;
 }) {
   const [coverFailed, setCoverFailed] = useState(false);
-  const { heightPx, spineWidthPx, palette } = useMemo(
+  const [sampledPalette, setSampledPalette] = useState<SpinePalette | null>(() =>
+    book.coverUrl ? (COVER_SPINE_CACHE.get(book.coverUrl) ?? null) : null
+  );
+  const { heightPx, spineWidthPx, palette: fallbackPalette } = useMemo(
     () => getBookDimensions(book, progress),
     [book, progress]
   );
+
+  useEffect(() => {
+    if (!book.coverUrl) {
+      setSampledPalette(null);
+      return;
+    }
+    const cached = COVER_SPINE_CACHE.get(book.coverUrl);
+    if (cached) {
+      setSampledPalette(cached);
+      return;
+    }
+    let active = true;
+    void loadCoverSpinePalette(book.coverUrl).then((res) => {
+      if (active && res) {
+        setSampledPalette(res);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [book.coverUrl]);
+
+  const palette = sampledPalette ?? fallbackPalette;
 
   const pct =
     progress && progress.totalPages > 0
@@ -82,7 +241,7 @@ function SpineShelfBookCard({
       onFocus={onActivate}
       className="group relative flex shrink-0 items-end transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
       style={{
-        width: isExpanded ? 336 : spineWidthPx,
+        width: isExpanded ? expandedWidth : spineWidthPx,
         height: 234,
       }}
     >
@@ -143,9 +302,10 @@ function SpineShelfBookCard({
 
         {/* Flipped-Out Front Cover + Reading Details on Hover */}
         <div
+          style={{ width: isExpanded ? expandedWidth : 0 }}
           className={`flex h-full items-end gap-3.5 overflow-hidden transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${isExpanded
-            ? 'w-[336px] translate-x-0 opacity-100 [transform:rotateY(0deg)]'
-            : 'pointer-events-none w-0 opacity-0 [transform:rotateY(72deg)]'
+            ? 'translate-x-0 opacity-100 [transform:rotateY(0deg)]'
+            : 'pointer-events-none opacity-0 [transform:rotateY(72deg)]'
             }`}
         >
           <div className="relative aspect-[1/1.5] w-[144px] shrink-0 overflow-hidden rounded-r-[4px] rounded-l-[2px] bg-[#f1ede7] shadow-[0_18px_36px_-10px_rgba(28,25,23,0.38)] dark:bg-[#221f1b] dark:shadow-[0_18px_36px_-10px_rgba(0,0,0,0.65)]">
@@ -275,24 +435,44 @@ export function CurrentlyReadingShelf({
     const gapPx = 6; // gap-1.5
     const padX = containerWidth >= 1024 ? 64 : containerWidth >= 640 ? 48 : 24;
     const maxRowWidth = Math.max(220, containerWidth - padX);
-    const chunks: BookEntry[][] = [];
+    const expandedCardWidth = Math.min(336, maxRowWidth);
+    const chunks: Array<{
+      books: BookEntry[];
+      starts: number[];
+      maxRowWidth: number;
+      expandedCardWidth: number;
+    }> = [];
     let currentRow: BookEntry[] = [];
+    let currentStarts: number[] = [];
     let usedWidth = 0;
 
     for (const book of books) {
       const { spineWidthPx } = getBookDimensions(book, progressMap[String(book.id)]);
-      const nextWidth = currentRow.length === 0 ? spineWidthPx : usedWidth + gapPx + spineWidthPx;
+      const startX = currentRow.length === 0 ? 0 : usedWidth + gapPx;
+      const nextWidth = startX + spineWidthPx;
       if (currentRow.length > 0 && nextWidth > maxRowWidth) {
-        chunks.push(currentRow);
+        chunks.push({
+          books: currentRow,
+          starts: currentStarts,
+          maxRowWidth,
+          expandedCardWidth,
+        });
         currentRow = [book];
+        currentStarts = [0];
         usedWidth = spineWidthPx;
       } else {
         currentRow.push(book);
+        currentStarts.push(startX);
         usedWidth = nextWidth;
       }
     }
     if (currentRow.length > 0) {
-      chunks.push(currentRow);
+      chunks.push({
+        books: currentRow,
+        starts: currentStarts,
+        maxRowWidth,
+        expandedCardWidth,
+      });
     }
     return chunks;
   }, [books, progressMap, containerWidth]);
@@ -331,37 +511,55 @@ export function CurrentlyReadingShelf({
       )}
 
       <div className="space-y-10">
-        {shelfRows.map((rowBooks, rowIdx) => (
-          <div
-            key={rowIdx}
-            className="relative"
-            onMouseLeave={() => setHoveredBookId(null)}
-          >
-            <div className="no-scrollbar flex items-end gap-1.5 overflow-x-auto px-3 pb-0 sm:px-6 lg:px-8">
-              {rowBooks.map((book) => (
-                <SpineShelfBookCard
-                  key={book.id}
-                  book={book}
-                  progress={progressMap[String(book.id)]}
-                  badge={badgeByBookId?.[book.id] ?? (book.id > 0 ? '3D' : undefined)}
-                  isExpanded={hoveredBookId === book.id}
-                  onActivate={() => setHoveredBookId(book.id)}
-                  onOpenBook={() => {
-                    onSelectBook?.(book);
-                    navigate(`/book/${book.id}`);
-                  }}
-                />
-              ))}
-            </div>
+        {shelfRows.map((row, rowIdx) => {
+          const hoveredIdx =
+            hoveredBookId !== null ? row.books.findIndex((b) => b.id === hoveredBookId) : -1;
+          const shiftX =
+            hoveredIdx >= 0
+              ? Math.max(
+                  0,
+                  (row.starts[hoveredIdx] ?? 0) + row.expandedCardWidth - row.maxRowWidth
+                )
+              : 0;
 
-            {/* Warm Oak Shelf Ledge */}
-            <div aria-hidden="true" className="relative z-0">
-              <div className="h-1.5 w-full rounded-t-xs bg-gradient-to-r from-[#F7EFE3] via-[#F2E5D3] to-[#F7EFE3] dark:from-[#3d3124] dark:via-[#4d3d2d] dark:to-[#3d3124]" />
-              <div className="h-3.5 w-full rounded-b-xs bg-gradient-to-b from-[#E7D6C0] to-[#D5C0A5] shadow-md dark:from-[#5c452f] dark:to-[#443121]" />
-              <div className="h-4 w-full bg-gradient-to-b from-[#1c1c18]/12 to-transparent blur-xs dark:from-black/45" />
+          return (
+            <div
+              key={rowIdx}
+              className="relative"
+              onMouseLeave={() => setHoveredBookId(null)}
+            >
+              <div className="overflow-x-clip px-3 pb-0 sm:px-6 lg:px-8">
+                <div
+                  className="flex items-end gap-1.5 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                  style={{ transform: `translateX(-${shiftX}px)` }}
+                >
+                  {row.books.map((book) => (
+                    <SpineShelfBookCard
+                      key={book.id}
+                      book={book}
+                      progress={progressMap[String(book.id)]}
+                      badge={badgeByBookId?.[book.id] ?? (book.id > 0 ? '3D' : undefined)}
+                      expandedWidth={row.expandedCardWidth}
+                      isExpanded={hoveredBookId === book.id}
+                      onActivate={() => setHoveredBookId(book.id)}
+                      onOpenBook={() => {
+                        onSelectBook?.(book);
+                        navigate(`/book/${book.id}`);
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              {/* Warm Oak Shelf Ledge */}
+              <div aria-hidden="true" className="relative z-0">
+                <div className="h-1.5 w-full rounded-t-xs bg-gradient-to-r from-[#F7EFE3] via-[#F2E5D3] to-[#F7EFE3] dark:from-[#3d3124] dark:via-[#4d3d2d] dark:to-[#3d3124]" />
+                <div className="h-3.5 w-full rounded-b-xs bg-gradient-to-b from-[#E7D6C0] to-[#D5C0A5] shadow-md dark:from-[#5c452f] dark:to-[#443121]" />
+                <div className="h-4 w-full bg-gradient-to-b from-[#1c1c18]/12 to-transparent blur-xs dark:from-black/45" />
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </section>
   );
