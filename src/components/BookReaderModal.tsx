@@ -157,9 +157,10 @@ export function BookReaderModal({
   const [jumpNonce, setJumpNonce] = useState(0);
   const [theme, setTheme] = useState<ReadingTheme>('paper');
   const [fontScale, setFontScale] = useState(1);
-  const [isClosedCover, setIsClosedCover] = useState(false);
+  const [isClosedCover, setIsClosedCover] = useState(() => initialSpread === 0);
   const [isFullView, setIsFullView] = useState(initialFullView);
   const [isViewLocked, setIsViewLocked] = useState(false);
+  const [cameraView, setCameraView] = useState<'desk' | 'angled'>('desk');
   const [interactionMode, setInteractionMode] = useState<'orbit' | 'pan'>('orbit');
   const [isMuted, setIsMuted] = useState(() => pageRustleAudio.isMuted());
   const [resetCameraNonce, setResetCameraNonce] = useState(0);
@@ -232,7 +233,7 @@ export function BookReaderModal({
       setLoadedBook(prefetched);
       setIsLoading(false);
       setCurrentSpread(initialSpreadRef.current);
-      setIsClosedCover(false);
+      setIsClosedCover(initialSpreadRef.current === 0);
       initialSpreadAppliedRef.current = true;
       return;
     }
@@ -242,7 +243,7 @@ export function BookReaderModal({
       setLoadedBook(cached);
       setIsLoading(false);
       setCurrentSpread(initialSpreadRef.current);
-      setIsClosedCover(false);
+      setIsClosedCover(initialSpreadRef.current === 0);
       initialSpreadAppliedRef.current = true;
       return;
     }
@@ -251,7 +252,7 @@ export function BookReaderModal({
     setLoadedBook(null);
     setIsLoading(true);
     setCurrentSpread(initialSpreadRef.current);
-    setIsClosedCover(false);
+    setIsClosedCover(initialSpreadRef.current === 0);
 
     loadBookPages(book, controller.signal)
       .then((result) => {
@@ -272,15 +273,6 @@ export function BookReaderModal({
 
     return () => controller.abort();
   }, [book, retryNonce]);
-
-  useEffect(() => {
-    const pdfDoc = loadedBook?.pdfDocument;
-    return () => {
-      if (pdfDoc) {
-        void pdfDoc.cleanup();
-      }
-    };
-  }, [loadedBook]);
 
   const totalSpreads = useMemo(() => {
     const count = loadedBook?.pages.length ?? 1;
@@ -362,12 +354,17 @@ export function BookReaderModal({
 
   const handleFlipPrev = useCallback(() => {
     if (!loadedBook || isClosedCover) return;
+    if (currentSpread <= 0) {
+      setIsClosedCover(true);
+      pageRustleAudio.playFlip('backward');
+      return;
+    }
     setCurrentSpread((prev) => {
       if (prev <= 0) return prev;
       pageRustleAudio.playFlip('backward');
       return prev - 1;
     });
-  }, [loadedBook, isClosedCover]);
+  }, [loadedBook, isClosedCover, currentSpread]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -505,12 +502,13 @@ export function BookReaderModal({
   };
 
   const isNight = theme === 'night';
+  const isPaper = theme === 'paper';
   const chamberBg =
     theme === 'night'
-      ? 'bg-[#0D0C0C] text-[#F4EFE6]'
+      ? 'bg-[#0D0E12] text-[#F4EFE6]'
       : theme === 'sepia'
         ? 'bg-[#211912] text-[#2A1D12]'
-        : 'bg-[#1C1B1C] text-[#1D1C16]';
+        : 'bg-[#E5E5E5] text-[#1D1C16]';
 
   const hudSurface =
     theme === 'night'
@@ -764,6 +762,46 @@ export function BookReaderModal({
                   <p
                     className={`px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] ${mutedInk}`}
                   >
+                    Framing Preset
+                  </p>
+                  <div className="mt-1 mb-2 grid grid-cols-2 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCameraView('desk');
+                        setIsStudioMenuOpen(false);
+                      }}
+                      className={`flex cursor-pointer items-center justify-center rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${
+                        cameraView === 'desk'
+                          ? isNight
+                            ? 'bg-[#FEF9F0] text-[#1D1C16]'
+                            : 'bg-[#1D1C16] text-[#FEF9F0]'
+                          : pillControlSurface
+                      }`}
+                    >
+                      Desk Flat
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCameraView('angled');
+                        setIsStudioMenuOpen(false);
+                      }}
+                      className={`flex cursor-pointer items-center justify-center rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${
+                        cameraView === 'angled'
+                          ? isNight
+                            ? 'bg-[#FEF9F0] text-[#1D1C16]'
+                            : 'bg-[#1D1C16] text-[#FEF9F0]'
+                          : pillControlSurface
+                      }`}
+                    >
+                      3D Tilt
+                    </button>
+                  </div>
+
+                  <p
+                    className={`px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] ${mutedInk}`}
+                  >
                     Camera Stage
                   </p>
                   <div className="mt-1 grid grid-cols-2 gap-1">
@@ -897,12 +935,20 @@ export function BookReaderModal({
       {/* Main 3D Exhibition Stage */}
       <main className="relative h-full w-full flex-1 overflow-hidden">
         {isLoading && (
-          <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center text-[#FEF9F0]">
-            <div className="h-12 w-12 animate-spin rounded-full border-2 border-[#FEF9F0]/20 border-t-[#DFC69A]" />
-            <p className="mt-5 font-serif text-2xl text-[#FEF9F0]">
-              Preparing Archival Folio
-            </p>
-            <p className="mt-1.5 text-sm text-[#CEC4B3]">
+          <div
+            className={`flex h-full w-full flex-col items-center justify-center px-6 text-center ${
+              isPaper ? 'text-[#1D1C16]' : 'text-[#FEF9F0]'
+            }`}
+          >
+            <div
+              className={`h-12 w-12 animate-spin rounded-full border-2 ${
+                isPaper
+                  ? 'border-[#1D1C16]/15 border-t-[#AA361E]'
+                  : 'border-[#FEF9F0]/20 border-t-[#DFC69A]'
+              }`}
+            />
+            <p className="mt-5 font-serif text-2xl">Preparing Archival Folio</p>
+            <p className={`mt-1.5 text-sm ${isPaper ? 'text-[#5A544A]' : 'text-[#CEC4B3]'}`}>
               Typesetting plates and binding signatures for{' '}
               <span className="italic">{book.title}</span>…
             </p>
@@ -910,21 +956,31 @@ export function BookReaderModal({
         )}
 
         {!isLoading && loadError && (
-          <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center text-[#FEF9F0]">
+          <div
+            className={`flex h-full w-full flex-col items-center justify-center px-6 text-center ${
+              isPaper ? 'text-[#1D1C16]' : 'text-[#FEF9F0]'
+            }`}
+          >
             <p className="font-serif text-2xl">Unable to open folio</p>
-            <p className="mt-2 max-w-md text-sm text-[#CEC4B3]">{loadError}</p>
+            <p className={`mt-2 max-w-md text-sm ${isPaper ? 'text-[#5A544A]' : 'text-[#CEC4B3]'}`}>
+              {loadError}
+            </p>
             <div className="mt-6 flex items-center gap-3">
               <button
                 type="button"
                 onClick={() => setRetryNonce((n) => n + 1)}
-                className="cursor-pointer rounded-full bg-[#FEF9F0] px-5 py-2.5 text-sm font-semibold text-[#1D1C16] shadow-lg transition hover:bg-white"
+                className="cursor-pointer rounded-full bg-[#1D1C16] px-5 py-2.5 text-sm font-semibold text-[#FEF9F0] shadow-lg transition hover:opacity-90"
               >
                 Retry Loading
               </button>
               <button
                 type="button"
                 onClick={onClose}
-                className="cursor-pointer rounded-full border border-white/20 px-5 py-2.5 text-sm font-medium text-[#FEF9F0] transition hover:bg-white/10"
+                className={`cursor-pointer rounded-full border px-5 py-2.5 text-sm font-medium transition ${
+                  isPaper
+                    ? 'border-[#1D1C16]/20 text-[#1D1C16] hover:bg-black/5'
+                    : 'border-white/20 text-[#FEF9F0] hover:bg-white/10'
+                }`}
               >
                 Return to Library
               </button>
@@ -944,6 +1000,7 @@ export function BookReaderModal({
                   totalSpreads={totalSpreads}
                   theme={theme}
                   fontScale={fontScale}
+                  cameraView={cameraView}
                   isClosedCover={isClosedCover}
                   isFullView={isFullView}
                   isViewLocked={isViewLocked}
@@ -953,6 +1010,10 @@ export function BookReaderModal({
                   onFlipNext={handleFlipNext}
                   onFlipPrev={handleFlipPrev}
                   onMagnifyChange={setIsMagnified}
+                  onCloseToCover={() => {
+                    setIsClosedCover(true);
+                    pageRustleAudio.playFlip('backward');
+                  }}
                   onOpenFromCover={() => {
                     setIsClosedCover(false);
                     pageRustleAudio.playFlip('forward');
@@ -963,47 +1024,68 @@ export function BookReaderModal({
               fallback2DReader
             )}
 
-            {/* Left Floating Glass Turn Trigger */}
+            {/* Left Floating Turn Trigger */}
             {!isClosedCover && (
               <div className="pointer-events-none fixed left-3 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-2 sm:left-5 lg:left-7">
                 <button
                   type="button"
                   onClick={handleFlipPrev}
-                  disabled={displayedSpread <= 0}
-                  aria-label="Previous spread"
-                  className="pointer-events-auto group flex h-24 w-11 cursor-pointer items-center justify-center rounded-2xl border border-white/12 bg-black/35 text-white/80 shadow-2xl backdrop-blur-md transition-all duration-300 hover:scale-105 hover:bg-black/60 hover:text-white active:scale-95 disabled:pointer-events-none disabled:opacity-25 sm:h-32 sm:w-14"
+                  aria-label={displayedSpread <= 0 ? 'Close front cover' : 'Previous spread'}
+                  className={`pointer-events-auto group flex h-20 w-10 cursor-pointer items-center justify-center rounded-2xl border shadow-xl backdrop-blur-md transition-all duration-300 hover:scale-105 active:scale-95 sm:h-28 sm:w-12 ${
+                    isPaper
+                      ? 'border-black/10 bg-white/70 text-[#1D1C16]/80 hover:bg-white hover:text-[#1D1C16]'
+                      : 'border-white/12 bg-black/35 text-white/80 hover:bg-black/60 hover:text-white'
+                  }`}
                 >
                   <ChevronLeft className="h-6 w-6 transition-transform group-hover:-translate-x-0.5" />
                 </button>
-                <span className="hidden font-sans text-[9.5px] font-semibold uppercase tracking-[0.18em] text-white/35 sm:block">
+                <span
+                  className={`hidden font-sans text-[9.5px] font-semibold uppercase tracking-[0.18em] sm:block ${
+                    isPaper ? 'text-[#1D1C16]/45' : 'text-white/35'
+                  }`}
+                >
                   [ ← KEY ]
                 </span>
               </div>
             )}
 
-            {/* Right Floating Glass Turn Trigger */}
+            {/* Right Floating Turn Trigger */}
             <div className="pointer-events-none fixed right-3 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-2 sm:right-5 lg:right-7">
               <button
                 type="button"
                 onClick={handleFlipNext}
                 disabled={!isClosedCover && displayedSpread >= totalSpreads - 1}
                 aria-label={isClosedCover ? 'Open cover' : 'Next spread'}
-                className="pointer-events-auto group flex h-24 w-11 cursor-pointer items-center justify-center rounded-2xl border border-white/12 bg-black/35 text-white/80 shadow-2xl backdrop-blur-md transition-all duration-300 hover:scale-105 hover:bg-black/60 hover:text-white active:scale-95 disabled:pointer-events-none disabled:opacity-25 sm:h-32 sm:w-14"
+                className={`pointer-events-auto group flex h-20 w-10 cursor-pointer items-center justify-center rounded-2xl border shadow-xl backdrop-blur-md transition-all duration-300 hover:scale-105 active:scale-95 disabled:pointer-events-none disabled:opacity-25 sm:h-28 sm:w-12 ${
+                  isPaper
+                    ? 'border-black/10 bg-white/70 text-[#1D1C16]/80 hover:bg-white hover:text-[#1D1C16]'
+                    : 'border-white/12 bg-black/35 text-white/80 hover:bg-black/60 hover:text-white'
+                }`}
               >
                 <ChevronRight className="h-6 w-6 transition-transform group-hover:translate-x-0.5" />
               </button>
-              <span className="hidden font-sans text-[9.5px] font-semibold uppercase tracking-[0.18em] text-white/35 sm:block">
+              <span
+                className={`hidden font-sans text-[9.5px] font-semibold uppercase tracking-[0.18em] sm:block ${
+                  isPaper ? 'text-[#1D1C16]/45' : 'text-white/35'
+                }`}
+              >
                 [ KEY → ]
               </span>
             </div>
 
-            {/* Subtle Tactile Magnify Affordance */}
-            {!isClosedCover && !isFullView && (
-              <div className="pointer-events-none fixed inset-x-0 top-24 z-10 flex justify-center sm:top-24 sm:justify-end sm:pr-12 lg:pr-24">
-                <span className="font-sans text-[9.5px] font-medium uppercase tracking-[0.22em] text-white/38">
-                  {isMagnified
-                    ? 'Double click page to reset zoom'
-                    : 'Double click page to magnify'}
+            {/* Subtle Tactile Interaction Hint */}
+            {!isFullView && (
+              <div className="pointer-events-none fixed inset-x-0 top-22 z-10 flex justify-center sm:top-24 sm:justify-end sm:pr-12 lg:pr-24">
+                <span
+                  className={`font-sans text-[9.5px] font-medium uppercase tracking-[0.2em] ${
+                    isPaper ? 'text-[#1D1C16]/45' : 'text-white/38'
+                  }`}
+                >
+                  {isClosedCover
+                    ? 'Click cover to open folio'
+                    : isMagnified
+                      ? 'Double click page to reset zoom'
+                      : 'Drag corners to peel · Double click to magnify'}
                 </span>
               </div>
             )}

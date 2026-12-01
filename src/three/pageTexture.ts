@@ -5,6 +5,8 @@ import { createEditorialPlateDataUrl } from '../utils/editorialPlates';
 
 export const PAGE_TEX_WIDTH = 1024;
 export const PAGE_TEX_HEIGHT = 1440;
+export const PDF_TEX_WIDTH = 1600;
+export const PDF_TEX_HEIGHT = 2250;
 
 interface ThemePalette {
   paper: string;
@@ -18,13 +20,13 @@ interface ThemePalette {
 
 export const THEME_PALETTES: Record<ReadingTheme, ThemePalette> = {
   paper: {
-    paper: '#FAF6EC',
-    paperEdge: '#E5DCC8',
-    ink: '#22201E',
-    mutedInk: '#6D675E',
-    rule: '#D8CEBA',
+    paper: '#FFFFFF',
+    paperEdge: '#EBEDF0',
+    ink: '#111111',
+    mutedInk: '#555555',
+    rule: '#DCDFE4',
     accentInk: '#9C3E1D',
-    gutterColor: 'rgba(30, 20, 10, 0.34)',
+    gutterColor: 'rgba(15, 20, 30, 0.16)',
   },
   sepia: {
     paper: '#F1E6CE',
@@ -148,16 +150,20 @@ function paintPaperGrain(
   ctx.fillStyle = palette.paper;
   ctx.fillRect(0, 0, width, height);
 
-  // Fine laid-paper horizontal wire lines + crisp organic cotton flecks (no soft outer vignette)
+  if (palette.paper === '#FFFFFF') {
+    return;
+  }
+
+  // Fine laid-paper horizontal wire lines + crisp organic cotton flecks (light touch for sharp text)
   ctx.save();
   ctx.fillStyle = palette.ink;
-  ctx.globalAlpha = 0.012;
+  ctx.globalAlpha = 0.006;
   for (let y = 0; y < height; y += 6) {
     ctx.fillRect(0, y, width, 1);
   }
 
   let seed = side === 'left' ? 1337 : 7331;
-  ctx.globalAlpha = 0.022;
+  ctx.globalAlpha = 0.012;
   for (let i = 0; i < 4200; i++) {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     const x = seed % width;
@@ -671,15 +677,66 @@ function paintIllustrationPage(
   ctx.fillText(`${page.pageNumber}`, centerX, PAGE_TEX_HEIGHT - 58);
 }
 
+function drawFullBleedCoverArt(
+  ctx: CanvasRenderingContext2D,
+  art: CanvasImageSource,
+  srcW: number,
+  srcH: number,
+  w: number,
+  h: number
+): void {
+  const imgRatio = srcW / Math.max(1, srcH);
+  const boxRatio = w / h;
+  let drawW = w;
+  let drawH = h;
+  let drawX = 0;
+  let drawY = 0;
+  if (imgRatio > boxRatio) {
+    drawW = h * imgRatio;
+    drawX = -(drawW - w) / 2;
+  } else {
+    drawH = w / imgRatio;
+    drawY = -(drawH - h) / 2;
+  }
+  ctx.drawImage(art, drawX, drawY, drawW, drawH);
+
+  // Subtle physical hardcover spine hinge groove + outer edge bevel highlight (DearFlip-style realism)
+  const hingeShadow = ctx.createLinearGradient(0, 0, 56, 0);
+  hingeShadow.addColorStop(0, 'rgba(0,0,0,0.42)');
+  hingeShadow.addColorStop(0.28, 'rgba(255,255,255,0.22)');
+  hingeShadow.addColorStop(0.42, 'rgba(0,0,0,0.18)');
+  hingeShadow.addColorStop(0.65, 'rgba(255,255,255,0.14)');
+  hingeShadow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = hingeShadow;
+  ctx.fillRect(0, 0, 56, h);
+
+  // Subtle hairline outer edge highlight
+  ctx.strokeStyle = 'rgba(255,255,255,0.24)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(1.5, 1.5, w - 3, h - 3);
+}
+
 function paintHardcoverOuter(
   ctx: CanvasRenderingContext2D,
   book: BookEntry,
   variant: 'front' | 'back',
-  coverImage: HTMLImageElement | null
+  coverImage: HTMLImageElement | HTMLCanvasElement | null
 ): void {
   const w = PAGE_TEX_WIDTH;
   const h = PAGE_TEX_HEIGHT;
   const yearLabel = book.year < 0 ? `${Math.abs(book.year)} BCE` : String(book.year);
+
+  if (variant === 'front' && coverImage) {
+    if (coverImage instanceof HTMLImageElement) {
+      if (coverImage.complete && coverImage.naturalWidth > 10) {
+        drawFullBleedCoverArt(ctx, coverImage, coverImage.naturalWidth, coverImage.naturalHeight, w, h);
+        return;
+      }
+    } else if (coverImage.width > 10 && coverImage.height > 10) {
+      drawFullBleedCoverArt(ctx, coverImage, coverImage.width, coverImage.height, w, h);
+      return;
+    }
+  }
 
   const grad = ctx.createLinearGradient(0, 0, w, h);
   grad.addColorStop(0, book.accentColor);
@@ -739,44 +796,22 @@ function paintHardcoverOuter(
     ctx.fillRect(artX, artY, artW, artH);
     ctx.restore();
 
-    if (coverImage && coverImage.complete && coverImage.naturalWidth > 10) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(artX + 6, artY + 6, artW - 12, artH - 12);
-      ctx.clip();
-      const imgRatio = coverImage.naturalWidth / coverImage.naturalHeight;
-      const boxRatio = (artW - 12) / (artH - 12);
-      let drawW = artW - 12;
-      let drawH = artH - 12;
-      let drawX = artX + 6;
-      let drawY = artY + 6;
-      if (imgRatio > boxRatio) {
-        drawW = drawH * imgRatio;
-        drawX = artX + 6 - (drawW - (artW - 12)) / 2;
-      } else {
-        drawH = drawW / imgRatio;
-        drawY = artY + 6 - (drawH - (artH - 12)) / 2;
-      }
-      ctx.drawImage(coverImage, drawX, drawY, drawW, drawH);
-      ctx.restore();
-    } else {
-      ctx.fillStyle = '#f4f1ea';
-      ctx.fillRect(artX + 6, artY + 6, artW - 12, artH - 12);
-      ctx.strokeStyle = '#d4d0c5';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(artX + 28, artY + 28, artW - 56, artH - 56);
-      ctx.fillStyle = '#141414';
-      ctx.font = '400 58px "Instrument Serif", Georgia, serif';
-      const centerTitle = wrapLines(ctx, book.title, artW - 96).slice(0, 5);
-      let ty = artY + artH / 2 - (centerTitle.length * 64) / 2;
-      for (const line of centerTitle) {
-        ctx.fillText(line, cx, ty);
-        ty += 66;
-      }
-      ctx.fillStyle = '#73716c';
-      ctx.font = 'italic 30px "Newsreader", Georgia, serif';
-      ctx.fillText(book.author, cx, ty + 32);
+    ctx.fillStyle = '#f4f1ea';
+    ctx.fillRect(artX + 6, artY + 6, artW - 12, artH - 12);
+    ctx.strokeStyle = '#d4d0c5';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(artX + 28, artY + 28, artW - 56, artH - 56);
+    ctx.fillStyle = '#141414';
+    ctx.font = '400 58px "Instrument Serif", Georgia, serif';
+    const centerTitle = wrapLines(ctx, book.title, artW - 96).slice(0, 5);
+    let ty = artY + artH / 2 - (centerTitle.length * 64) / 2;
+    for (const line of centerTitle) {
+      ctx.fillText(line, cx, ty);
+      ty += 66;
     }
+    ctx.fillStyle = '#73716c';
+    ctx.font = 'italic 30px "Newsreader", Georgia, serif';
+    ctx.fillText(book.author, cx, ty + 32);
 
     ctx.strokeStyle = '#d4af37';
     ctx.lineWidth = 3;
@@ -1021,6 +1056,7 @@ export class PageTexturePool {
     }>
   >();
   private coverImage: HTMLImageElement | null = null;
+  private pdfCoverCanvas: HTMLCanvasElement | null = null;
   private book: BookEntry;
   private pdfDocument?: PDFDocumentProxy;
   private maxAnisotropy: number;
@@ -1039,13 +1075,33 @@ export class PageTexturePool {
     this.maxAnisotropy = options?.maxAnisotropy ?? 8;
     this.onTextureUpdated = options?.onTextureUpdated;
     this.loadCoverImageAsync(book);
+    if (this.pdfDocument) {
+      this.loadPdfCoverAsync(this.pdfDocument);
+    }
   }
 
   setPdfDocument(pdfDocument?: PDFDocumentProxy): void {
     if (this.pdfDocument !== pdfDocument) {
       this.pdfDocument = pdfDocument;
+      this.pdfCoverCanvas = null;
       this.pendingPdfRenders.clear();
+      if (pdfDocument) {
+        this.loadPdfCoverAsync(pdfDocument);
+      }
     }
+  }
+
+  private loadPdfCoverAsync(pdfDoc: PDFDocumentProxy): void {
+    const [canvas] = createCanvas(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
+    void import('../services/pdfLoader')
+      .then(({ renderPdfCoverToCanvas }) => renderPdfCoverToCanvas(pdfDoc, canvas))
+      .then(() => {
+        if (this.pdfDocument !== pdfDoc) return;
+        this.pdfCoverCanvas = canvas;
+        this.repaintCoverAwareTextures();
+        this.onTextureUpdated?.();
+      })
+      .catch(() => {});
   }
 
   private loadCoverImageAsync(book: BookEntry): void {
@@ -1110,7 +1166,7 @@ export class PageTexturePool {
       const canvas = frontCoverTex.image as HTMLCanvasElement;
       const ctx = canvas.getContext('2d');
       if (ctx) {
-        paintHardcoverOuter(ctx, this.book, 'front', this.coverImage);
+        paintHardcoverOuter(ctx, this.book, 'front', this.coverImage ?? this.pdfCoverCanvas);
         frontCoverTex.needsUpdate = true;
       }
     }
@@ -1134,7 +1190,7 @@ export class PageTexturePool {
     if (existing) return existing;
 
     const [canvas, ctx] = createCanvas(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
-    paintHardcoverOuter(ctx, this.book, variant, this.coverImage);
+    paintHardcoverOuter(ctx, this.book, variant, this.coverImage ?? this.pdfCoverCanvas);
     const texture = configureTexture(canvas, this.maxAnisotropy);
     this.staticTextures.set(key, texture);
     return texture;
@@ -1197,12 +1253,12 @@ export class PageTexturePool {
       if (existing) return existing;
 
       const palette = THEME_PALETTES[theme];
-      const [canvas, ctx] = createCanvas(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
-      paintPaperGrain(ctx, PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT, palette, side);
+      const [canvas, ctx] = createCanvas(PDF_TEX_WIDTH, PDF_TEX_HEIGHT);
+      paintPaperGrain(ctx, PDF_TEX_WIDTH, PDF_TEX_HEIGHT, palette, side);
       ctx.fillStyle = palette.mutedInk;
-      ctx.font = '500 22px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
+      ctx.font = '500 32px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(`Rendering page ${page.pdfPageNumber}…`, PAGE_TEX_WIDTH / 2, PAGE_TEX_HEIGHT / 2);
+      ctx.fillText(`Rendering page ${page.pdfPageNumber}…`, PDF_TEX_WIDTH / 2, PDF_TEX_HEIGHT / 2);
 
       const tex = configureTexture(canvas, this.maxAnisotropy);
       this.pageTextures.set(key, tex);
@@ -1224,13 +1280,18 @@ export class PageTexturePool {
           )
           .then(() => {
             this.pendingPdfRenders.delete(key);
-            if (this.pageTextures.has(key)) {
+            if (this.pageTextures.get(key) === tex) {
               tex.needsUpdate = true;
               this.onTextureUpdated?.();
             }
           })
-          .catch(() => {
+          .catch((err) => {
+            console.warn(`Failed rendering PDF page ${pdfPageNum}:`, err);
             this.pendingPdfRenders.delete(key);
+            if (this.pageTextures.get(key) === tex) {
+              tex.dispose();
+              this.pageTextures.delete(key);
+            }
           });
       }
       return tex;
