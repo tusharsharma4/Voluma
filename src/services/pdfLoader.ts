@@ -367,27 +367,28 @@ export async function renderPdfPageFlatToCanvas(
   pdfPageNumber: number,
   canvas: HTMLCanvasElement,
   paperColor = '#FFFFFF',
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  targetWidthPx?: number
 ): Promise<void> {
   const ctx = canvas.getContext('2d');
   if (!ctx || signal?.aborted) return;
 
-  const width = canvas.width;
-  const height = canvas.height;
-  if (width <= 0 || height <= 0) return;
-
   const page = await pdfDocument.getPage(pdfPageNumber);
   if (signal?.aborted) return;
 
-  const unscaled = page.getViewport({ scale: 1 });
+  const base = page.getViewport({ scale: 1 });
+  const desiredWidth = Math.max(64, Math.round(targetWidthPx ?? canvas.width));
   let renderedOk = false;
   let hasInk = false;
 
-  if (unscaled.width > 0 && unscaled.height > 0) {
-    const fitScale = Math.min(width / unscaled.width, height / unscaled.height);
-    const viewport = page.getViewport({ scale: Math.max(0.1, fitScale) });
-    const offsetX = Math.floor((width - viewport.width) / 2);
-    const offsetY = Math.floor((height - viewport.height) / 2);
+  if (base.width > 0 && base.height > 0) {
+    const viewport = page.getViewport({ scale: Math.max(0.1, desiredWidth / base.width) });
+    const renderW = Math.max(1, Math.round(viewport.width));
+    const renderH = Math.max(1, Math.round(viewport.height));
+    if (canvas.width !== renderW || canvas.height !== renderH) {
+      canvas.width = renderW;
+      canvas.height = renderH;
+    }
 
     let renderTask: ReturnType<typeof page.render> | null = null;
     const onAbort = () => {
@@ -397,13 +398,12 @@ export async function renderPdfPageFlatToCanvas(
 
     try {
       ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, width, height);
+      ctx.fillRect(0, 0, renderW, renderH);
 
       renderTask = page.render({
         canvasContext: ctx,
-        canvas,
         viewport,
-        transform: offsetX !== 0 || offsetY !== 0 ? [1, 0, 0, 1, offsetX, offsetY] : undefined,
+        canvas,
         intent: 'display',
       });
       await renderTask.promise;
@@ -416,16 +416,16 @@ export async function renderPdfPageFlatToCanvas(
             ctx.save();
             ctx.globalCompositeOperation = 'multiply';
             ctx.fillStyle = '#F1E6CE';
-            ctx.fillRect(0, 0, width, height);
+            ctx.fillRect(0, 0, renderW, renderH);
             ctx.restore();
           } else if (upperPaper === '#1E1D1B') {
             ctx.save();
             ctx.globalCompositeOperation = 'difference';
             ctx.fillStyle = '#FFFFFF';
-            ctx.fillRect(0, 0, width, height);
+            ctx.fillRect(0, 0, renderW, renderH);
             ctx.globalCompositeOperation = 'lighten';
             ctx.fillStyle = '#1E1D1B';
-            ctx.fillRect(0, 0, width, height);
+            ctx.fillRect(0, 0, renderW, renderH);
             ctx.restore();
           }
         }
@@ -443,7 +443,15 @@ export async function renderPdfPageFlatToCanvas(
   if (signal?.aborted) return;
 
   if (!renderedOk || !hasInk) {
-    await renderPdfTextFallback(page, ctx, pdfPageNumber, width, height, paperColor, !renderedOk);
+    await renderPdfTextFallback(
+      page,
+      ctx,
+      pdfPageNumber,
+      canvas.width,
+      canvas.height,
+      paperColor,
+      !renderedOk
+    );
   }
 }
 
@@ -488,9 +496,17 @@ export async function renderPdfPageToCanvas(
   gutterColor: string,
   side: 'left' | 'right' | 'none',
   highlights?: readonly PageHighlightBox[],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  targetWidthPx?: number
 ): Promise<void> {
-  await renderPdfPageFlatToCanvas(pdfDocument, pdfPageNumber, canvas, paperColor, signal);
+  await renderPdfPageFlatToCanvas(
+    pdfDocument,
+    pdfPageNumber,
+    canvas,
+    paperColor,
+    signal,
+    targetWidthPx
+  );
   if (signal?.aborted) return;
 
   const ctx = canvas.getContext('2d');
@@ -509,21 +525,26 @@ export async function renderPdfPageToCanvas(
 
   if (side === 'none') return;
 
-  // Tight, realistic center spine fold concentrated in the innermost 6% + crisp binding seam
-  const gutterW = Math.round(width * 0.06);
+  // Soft spine gutter gradient without any hard vertical stroke
+  const isDarkTheme = paperColor.toUpperCase() === '#1E1D1B';
+  const isSepiaTheme = paperColor.toUpperCase() === '#F1E6CE';
+  const gutterW = Math.max(8, Math.round(width * 0.055));
   const gutterX0 = side === 'left' ? width : 0;
   const gutterX1 = side === 'left' ? width - gutterW : gutterW;
   const gutterGrad = ctx.createLinearGradient(gutterX0, 0, gutterX1, 0);
-  gutterGrad.addColorStop(0, gutterColor);
-  gutterGrad.addColorStop(0.16, 'rgba(15, 18, 24, 0.22)');
-  gutterGrad.addColorStop(0.45, 'rgba(15, 18, 24, 0.08)');
-  gutterGrad.addColorStop(0.78, 'rgba(0, 0, 0, 0.018)');
+  void gutterColor;
+  gutterGrad.addColorStop(
+    0,
+    isDarkTheme ? 'rgba(0, 0, 0, 0.42)' : isSepiaTheme ? 'rgba(38, 22, 8, 0.22)' : 'rgba(15, 18, 24, 0.16)'
+  );
+  gutterGrad.addColorStop(
+    0.32,
+    isDarkTheme ? 'rgba(0, 0, 0, 0.16)' : isSepiaTheme ? 'rgba(38, 22, 8, 0.08)' : 'rgba(15, 18, 24, 0.06)'
+  );
+  gutterGrad.addColorStop(0.7, 'rgba(0, 0, 0, 0.015)');
   gutterGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = gutterGrad;
   ctx.fillRect(side === 'left' ? width - gutterW : 0, 0, gutterW, height);
-
-  ctx.fillStyle = gutterColor;
-  ctx.fillRect(side === 'left' ? width - 2 : 0, 0, 2, height);
 }
 
 export async function renderPdfPageThumbnail(

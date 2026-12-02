@@ -393,10 +393,15 @@ function BookReaderRoute({
   const handleUrlStateChange = useCallback(
     (page: number, isFullView: boolean) => {
       if (!bookId) return;
+      const curParams = new URLSearchParams(location.search);
       const nextParams = new URLSearchParams();
       nextParams.set('page', String(page));
       if (isFullView) {
         nextParams.set('full', '1');
+      }
+      for (const debugKey of ['debugFlip', 'flipDir', 'flipT', 'debugSharpness']) {
+        const val = curParams.get(debugKey);
+        if (val !== null) nextParams.set(debugKey, val);
       }
       const nextSearch = `?${nextParams.toString()}`;
       if (location.search !== nextSearch) {

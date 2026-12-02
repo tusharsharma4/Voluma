@@ -28,6 +28,7 @@ export interface PageTextureOptions {
   highlights?: readonly PageHighlightBox[];
   dpr?: number;
   zoom?: number;
+  pageCssWidth?: number;
   pageAspectRatio?: number;
   highRes?: boolean;
   gutterSide?: 'left' | 'right' | 'none';
@@ -51,25 +52,32 @@ export function quantizeZoomScale(zoom = 1): number {
 export function computePageTextureDimensions({
   dpr = 1,
   zoom = 1,
+  pageCssWidth,
   pageAspectRatio = PAGE_LOGICAL_WIDTH / PAGE_LOGICAL_HEIGHT,
   scaleMultiplier = 1,
   maxTextureSize = 4096,
 }: {
   dpr?: number;
   zoom?: number;
+  pageCssWidth?: number;
   pageAspectRatio?: number;
   scaleMultiplier?: number;
   maxTextureSize?: number;
 }): [number, number] {
-  const safeDpr = Math.max(1, Math.min(2.5, Math.round(dpr * 4) / 4));
+  const clampedDpr = Math.max(1, Math.min(2.5, dpr));
   const safeZoom = quantizeZoomScale(zoom);
   const safeAspect = Math.max(0.48, Math.min(1.75, pageAspectRatio));
-  const effectiveFactor = Math.max(1.2, safeDpr * safeZoom) * scaleMultiplier;
 
-  let w = Math.max(420, Math.round(BASE_PAGE_TEX_WIDTH * effectiveFactor));
-  let h = Math.max(580, Math.round(w / safeAspect));
+  let w: number;
+  if (pageCssWidth && pageCssWidth > 0) {
+    w = Math.max(180, Math.round(pageCssWidth * clampedDpr * safeZoom * scaleMultiplier));
+  } else {
+    const effectiveFactor = Math.max(1.2, clampedDpr * safeZoom) * scaleMultiplier;
+    w = Math.max(420, Math.round(BASE_PAGE_TEX_WIDTH * effectiveFactor));
+  }
+  let h = Math.max(240, Math.round(w / safeAspect));
 
-  const maxDim = Math.max(1024, Math.min(maxTextureSize, 4096));
+  const maxDim = Math.max(1024, maxTextureSize);
   const longest = Math.max(w, h);
   if (longest > maxDim) {
     const ratio = maxDim / longest;
@@ -167,13 +175,12 @@ function resetLogicalScale(
   ctx.setTransform(ctx.canvas.width / logicalWidth, 0, 0, ctx.canvas.height / logicalHeight, 0, 0);
 }
 
-function configureTexture(canvas: HTMLCanvasElement, anisotropy: number): THREE.CanvasTexture {
+function configureTexture(canvas: HTMLCanvasElement, _anisotropy: number): THREE.CanvasTexture {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = Math.max(1, anisotropy);
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.minFilter = THREE.LinearFilter;
   texture.magFilter = THREE.LinearFilter;
-  texture.generateMipmaps = true;
+  texture.generateMipmaps = false;
   texture.needsUpdate = true;
   return texture;
 }
@@ -288,21 +295,25 @@ function paintPaperGrain(
     ctx.restore();
   }
 
-  // Tight, realistic center spine fold concentrated in the innermost 6% + crisp binding partition seam
-  const gutterWidth = Math.round(width * 0.06);
+  // Soft center spine fold concentrated gently near the binding (no hard line)
+  const isDarkTheme = palette.paper === '#1E1D1B';
+  const isSepiaTheme = palette.paper === '#F1E6CE';
+  const gutterWidth = Math.max(6, Math.round(width * 0.055));
   const gutterX0 = side === 'left' ? width : 0;
   const gutterX1 = side === 'left' ? width - gutterWidth : gutterWidth;
   const gutterGrad = ctx.createLinearGradient(gutterX0, 0, gutterX1, 0);
-  gutterGrad.addColorStop(0, palette.gutterColor);
-  gutterGrad.addColorStop(0.16, 'rgba(15, 18, 24, 0.22)');
-  gutterGrad.addColorStop(0.45, 'rgba(15, 18, 24, 0.08)');
-  gutterGrad.addColorStop(0.78, 'rgba(0, 0, 0, 0.018)');
+  gutterGrad.addColorStop(
+    0,
+    isDarkTheme ? 'rgba(0, 0, 0, 0.42)' : isSepiaTheme ? 'rgba(38, 22, 8, 0.22)' : 'rgba(15, 18, 24, 0.16)'
+  );
+  gutterGrad.addColorStop(
+    0.32,
+    isDarkTheme ? 'rgba(0, 0, 0, 0.16)' : isSepiaTheme ? 'rgba(38, 22, 8, 0.08)' : 'rgba(15, 18, 24, 0.06)'
+  );
+  gutterGrad.addColorStop(0.7, 'rgba(0, 0, 0, 0.015)');
   gutterGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = gutterGrad;
   ctx.fillRect(side === 'left' ? width - gutterWidth : 0, 0, gutterWidth, height);
-
-  ctx.fillStyle = palette.gutterColor;
-  ctx.fillRect(side === 'left' ? width - 2 : 0, 0, 2, height);
 
   // Subtle cut paper edge hairline on outer edges
   ctx.save();
@@ -1601,6 +1612,7 @@ export class PageTexturePool {
     return computePageTextureDimensions({
       dpr,
       zoom,
+      pageCssWidth: options?.pageCssWidth,
       pageAspectRatio: pageAspect,
       scaleMultiplier,
       maxTextureSize: this.maxTextureSize,
@@ -1639,7 +1651,8 @@ export class PageTexturePool {
           palette.gutterColor,
           gutterSide,
           highlights,
-          controller.signal
+          controller.signal,
+          fullW
         )
       )
       .then(() => {
@@ -1764,7 +1777,8 @@ export class PageTexturePool {
             palette.gutterColor,
             gutterSide,
             highlights,
-            prevCtrl.signal
+            prevCtrl.signal,
+            prevW
           )
         )
         .then(() => {
@@ -2039,11 +2053,12 @@ export class PageTexturePool {
     fontScale = 1,
     displayMode: 'double' | 'single' = 'double',
     highlightsByPage?: ReadonlyMap<number, readonly PageHighlightBox[]>,
-    options?: Pick<PageTextureOptions, 'dpr' | 'zoom' | 'pageAspectRatio' | 'highRes' | 'syncFull'>
+    options?: Pick<PageTextureOptions, 'dpr' | 'zoom' | 'pageCssWidth' | 'pageAspectRatio' | 'highRes' | 'syncFull'>
   ): void {
     const baseOpts = {
       dpr: options?.dpr,
       zoom: options?.zoom,
+      pageCssWidth: options?.pageCssWidth,
       pageAspectRatio: options?.pageAspectRatio,
       highRes: options?.highRes,
       syncFull: options?.syncFull ?? true,
@@ -2077,7 +2092,7 @@ export class PageTexturePool {
     activeFontScale = 1,
     displayMode: 'double' | 'single' = 'double',
     highlightsByPage?: ReadonlyMap<number, readonly PageHighlightBox[]>,
-    options?: Pick<PageTextureOptions, 'dpr' | 'zoom' | 'pageAspectRatio' | 'highRes'>,
+    options?: Pick<PageTextureOptions, 'dpr' | 'zoom' | 'pageCssWidth' | 'pageAspectRatio' | 'highRes'>,
     spreadRadius = 2
   ): void {
     const activeScaleKey = activeFontScale.toFixed(2);
