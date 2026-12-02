@@ -25,6 +25,7 @@ import { getCachedBook, loadBookPages } from '../services/bookLoader';
 import { Book3D } from '../three/Book3D';
 import { preloadCoverImage } from '../three/coverImageCache';
 import { ErrorBoundary } from './ErrorBoundary';
+import { Pdf2DPageCanvas } from './Pdf2DReader';
 import type { BookEntry, LastReadProgress, LoadedBook, ReadingTheme } from '../types/book';
 import { pageRustleAudio } from '../utils/audioRustle';
 
@@ -547,27 +548,49 @@ export function BookReaderModal({
   const rightFallbackPage =
     loadedBook ? loadedBook.pages[displayedSpread * 2] ?? null : null;
 
+  const fallbackPaperColor = theme === 'sepia' ? '#F1E6CE' : '#FFFFFF';
+
   const fallback2DReader = (
     <div className="mx-auto flex h-full max-w-5xl items-center justify-center px-4 pt-24 pb-28 sm:px-8">
       <div className="grid max-h-full w-full grid-cols-1 gap-4 overflow-y-auto rounded-2xl border border-[#DFC69A]/40 bg-[#FBF7EE] p-6 text-[#1D1C16] shadow-2xl md:grid-cols-2 md:gap-8 md:p-8">
         <div>
-          <p className="text-[11px] font-bold tracking-widest uppercase text-[#AA361E]">
+          <p className="mb-3 text-[11px] font-bold tracking-widest uppercase text-[#AA361E]">
             {leftFallbackPage ? `Page ${leftFallbackPage.pageNumber}` : '2D Fallback Reader'}
           </p>
-          <p className="mt-3 whitespace-pre-line font-serif text-sm leading-relaxed sm:text-base">
-            {leftFallbackPage?.text ||
-              (displayedSpread === 0
-                ? `${book.title}\nby ${book.author}\n\n3D WebGL acceleration is unavailable in this browser session, so pages are shown in clean 2D mode.`
-                : 'Endpaper leaf')}
-          </p>
+          {loadedBook?.pdfDocument && leftFallbackPage?.pdfPageNumber ? (
+            <Pdf2DPageCanvas
+              pdfDocument={loadedBook.pdfDocument}
+              pageNumber={leftFallbackPage.pdfPageNumber}
+              paperColor={fallbackPaperColor}
+              renderWidth={480}
+              lazy={false}
+            />
+          ) : (
+            <p className="whitespace-pre-line font-serif text-sm leading-relaxed sm:text-base">
+              {leftFallbackPage?.text ||
+                (displayedSpread === 0
+                  ? `${book.title}\nby ${book.author}\n\n3D WebGL acceleration is unavailable in this browser session, so pages are shown in clean 2D mode.`
+                  : 'Endpaper leaf')}
+            </p>
+          )}
         </div>
         <div className="border-t border-[#1D1C16]/10 pt-4 md:border-t-0 md:border-l md:pt-0 md:pl-8">
-          <p className="text-[11px] font-bold tracking-widest uppercase text-[#AA361E]">
+          <p className="mb-3 text-[11px] font-bold tracking-widest uppercase text-[#AA361E]">
             {rightFallbackPage ? `Page ${rightFallbackPage.pageNumber}` : 'End of Volume'}
           </p>
-          <p className="mt-3 whitespace-pre-line font-serif text-sm leading-relaxed sm:text-base">
-            {rightFallbackPage?.text || book.summary}
-          </p>
+          {loadedBook?.pdfDocument && rightFallbackPage?.pdfPageNumber ? (
+            <Pdf2DPageCanvas
+              pdfDocument={loadedBook.pdfDocument}
+              pageNumber={rightFallbackPage.pdfPageNumber}
+              paperColor={fallbackPaperColor}
+              renderWidth={480}
+              lazy={false}
+            />
+          ) : (
+            <p className="whitespace-pre-line font-serif text-sm leading-relaxed sm:text-base">
+              {rightFallbackPage?.text || book.summary}
+            </p>
+          )}
         </div>
       </div>
     </div>

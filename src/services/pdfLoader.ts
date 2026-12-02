@@ -221,24 +221,30 @@ async function renderPdfTextFallback(
   }
 }
 
-export async function renderPdfPageToCanvas(
+/**
+ * Render a PDF page cleanly onto an HTML canvas without 3D spine shadows.
+ */
+export async function renderPdfPageFlatToCanvas(
   pdfDocument: PDFDocumentProxy,
   pdfPageNumber: number,
   canvas: HTMLCanvasElement,
-  paperColor: string,
-  gutterColor: string,
-  side: 'left' | 'right'
+  paperColor = '#FFFFFF',
+  signal?: AbortSignal
 ): Promise<void> {
   const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  if (!ctx || signal?.aborted) return;
 
   const width = canvas.width;
   const height = canvas.height;
-  const page = await pdfDocument.getPage(pdfPageNumber);
-  const unscaled = page.getViewport({ scale: 1 });
+  if (width <= 0 || height <= 0) return;
 
+  const page = await pdfDocument.getPage(pdfPageNumber);
+  if (signal?.aborted) return;
+
+  const unscaled = page.getViewport({ scale: 1 });
   let renderedOk = false;
   let hasInk = false;
+
   if (unscaled.width > 0 && unscaled.height > 0) {
     const fitScale = Math.min(width / unscaled.width, height / unscaled.height);
     const clampedScale = Math.min(3.2, Math.max(fitScale, 1));
@@ -255,46 +261,78 @@ export async function renderPdfPageToCanvas(
     renderCanvas.height = Math.max(1, Math.ceil(viewport.height));
     const renderCtx = renderCanvas.getContext('2d', { alpha: false });
     if (renderCtx) {
+      let renderTask: ReturnType<typeof page.render> | null = null;
+      const onAbort = () => {
+        renderTask?.cancel();
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+
       try {
         renderCtx.fillStyle = '#FFFFFF';
         renderCtx.fillRect(0, 0, renderCanvas.width, renderCanvas.height);
 
-        await page.render({
+        renderTask = page.render({
           canvasContext: renderCtx,
           viewport,
           canvas: renderCanvas,
           intent: 'display',
-        }).promise;
+        });
+        await renderTask.promise;
 
-        hasInk = hasVisiblePdfContent(renderCanvas);
-        if (hasInk) {
-          ctx.fillStyle = paperColor;
-          ctx.fillRect(0, 0, width, height);
-          ctx.save();
-          ctx.imageSmoothingEnabled = true;
-          ctx.imageSmoothingQuality = 'high';
-          if (paperColor.toUpperCase() === '#F1E6CE') {
-            ctx.globalCompositeOperation = 'multiply';
+        if (!signal?.aborted) {
+          hasInk = hasVisiblePdfContent(renderCanvas);
+          if (hasInk) {
+            ctx.fillStyle = paperColor;
+            ctx.fillRect(0, 0, width, height);
+            ctx.save();
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            if (paperColor.toUpperCase() === '#F1E6CE') {
+              ctx.globalCompositeOperation = 'multiply';
+            }
+            if (destW === renderCanvas.width && destH === renderCanvas.height) {
+              ctx.drawImage(renderCanvas, offsetX, offsetY);
+            } else {
+              ctx.drawImage(renderCanvas, offsetX, offsetY, destW, destH);
+            }
+            ctx.restore();
           }
-          if (destW === renderCanvas.width && destH === renderCanvas.height) {
-            ctx.drawImage(renderCanvas, offsetX, offsetY);
-          } else {
-            ctx.drawImage(renderCanvas, offsetX, offsetY, destW, destH);
-          }
-          ctx.restore();
+          renderedOk = true;
         }
+      } catch (err) {
+        if (!signal?.aborted) {
+          console.warn(`PDF.js canvas render failed on page ${pdfPageNumber}:`, err);
+        }
+      } finally {
+        signal?.removeEventListener('abort', onAbort);
         renderCanvas.width = 0;
         renderCanvas.height = 0;
-        renderedOk = true;
-      } catch (err) {
-        console.warn(`PDF.js canvas render failed on page ${pdfPageNumber}:`, err);
       }
     }
   }
 
+  if (signal?.aborted) return;
+
   if (!renderedOk || !hasInk) {
     await renderPdfTextFallback(page, ctx, pdfPageNumber, width, height, paperColor, !renderedOk);
   }
+}
+
+export async function renderPdfPageToCanvas(
+  pdfDocument: PDFDocumentProxy,
+  pdfPageNumber: number,
+  canvas: HTMLCanvasElement,
+  paperColor: string,
+  gutterColor: string,
+  side: 'left' | 'right'
+): Promise<void> {
+  await renderPdfPageFlatToCanvas(pdfDocument, pdfPageNumber, canvas, paperColor);
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const width = canvas.width;
+  const height = canvas.height;
 
   // Tight, realistic center spine fold concentrated in the innermost 6% + crisp binding seam
   const gutterW = Math.round(width * 0.06);

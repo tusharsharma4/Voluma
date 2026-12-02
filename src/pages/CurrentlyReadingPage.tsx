@@ -10,6 +10,7 @@ interface CurrentlyReadingPageProps {
   progressMap: Readonly<Record<string, LastReadProgress>>;
   badgeByBookId?: Readonly<Record<number, string>>;
   onSelectBook?: (book: BookEntry) => void;
+  onRemoveBook?: (bookId: number) => void;
 }
 
 type ReadingSort = 'recent' | 'title' | 'progress';
@@ -19,6 +20,7 @@ export function CurrentlyReadingPage({
   progressMap,
   badgeByBookId,
   onSelectBook,
+  onRemoveBook,
 }: CurrentlyReadingPageProps) {
   const [sortBy, setSortBy] = useState<ReadingSort>('recent');
   const [focusedGenre, setFocusedGenre] = useState<string | null>(null);
@@ -274,6 +276,7 @@ export function CurrentlyReadingPage({
               progressMap={progressMap}
               compact
               onSelectBook={onSelectBook}
+              onRemoveBook={onRemoveBook}
             />
           ))}
         </div>
@@ -291,6 +294,7 @@ export function CurrentlyReadingPage({
               progressMap={progressMap}
               compact
               onSelectBook={onSelectBook}
+              onRemoveBook={onRemoveBook}
             />
           ))}
         </div>

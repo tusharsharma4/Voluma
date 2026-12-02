@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -32,6 +32,7 @@ import type {
   OpenLibraryWorkDetails,
 } from '../types/book';
 import { EditorialCover } from './EditorialCover';
+import { Pdf2DScrollViewer } from './Pdf2DReader';
 
 function formatOpenLibraryProse(raw: string): string {
   return raw
@@ -157,6 +158,7 @@ export function BookDetailsView({
   const [activeTab, setActiveTab] = useState<'overview' | 'typography' | 'controls'>('overview');
   const [showAllChapters, setShowAllChapters] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
+  const quickReadScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
@@ -469,16 +471,14 @@ export function BookDetailsView({
             </button>
 
             <div className="grid grid-cols-2 gap-2.5">
-              {!isPdfUpload && (
-                <button
-                  type="button"
-                  onClick={() => setIsQuickReadOpen(true)}
-                  className="flex items-center justify-center gap-2 rounded-full bg-[#ffdcbd]/60 px-4 py-2.5 text-[13px] font-semibold text-[#2c1600] transition-colors hover:bg-[#ffdcbd] dark:bg-[#7d562d]/40 dark:text-[#ffdcbd] dark:hover:bg-[#7d562d]/60"
-                >
-                  <BookOpen className="h-4 w-4" />
-                  <span>Standard Reader</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setIsQuickReadOpen(true)}
+                className="flex items-center justify-center gap-2 rounded-full bg-[#ffdcbd]/60 px-4 py-2.5 text-[13px] font-semibold text-[#2c1600] transition-colors hover:bg-[#ffdcbd] dark:bg-[#7d562d]/40 dark:text-[#ffdcbd] dark:hover:bg-[#7d562d]/60"
+              >
+                <BookOpen className="h-4 w-4" />
+                <span>Standard Reader</span>
+              </button>
 
               {isLocalUpload && onDeleteLocal ? (
                 <button
@@ -494,8 +494,6 @@ export function BookDetailsView({
                   type="button"
                   onClick={() => onToggleSave(book.id)}
                   className={`flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-[13px] font-semibold transition-colors ${
-                    isPdfUpload ? 'col-span-2' : ''
-                  } ${
                     isSaved
                       ? 'bg-[#1c1c18] text-white dark:bg-[#f4efe6] dark:text-[#141210]'
                       : 'bg-[#f1ede7] text-[#1c1c18] hover:bg-[#ebe8e2] dark:bg-[#28241f] dark:text-[#f4efe6] dark:hover:bg-[#322d27]'
@@ -974,48 +972,60 @@ export function BookDetailsView({
               </button>
             </div>
 
-            <div data-lenis-prevent className="flex-1 overflow-y-auto px-5 py-6 sm:px-10 sm:py-8">
+            <div
+              ref={quickReadScrollRef}
+              data-lenis-prevent
+              className="flex-1 overflow-auto px-5 py-6 sm:px-10 sm:py-8"
+            >
               {prefetchedBook ? (
-                <div className="space-y-10">
-                  {prefetchedBook.pages
-                    .filter((p) => p.kind === 'body')
-                    .map((page) => (
-                      <article
-                        key={page.pageNumber}
-                        className="border-b border-[#d0c4be]/35 pb-8 dark:border-[#322d27]"
-                      >
-                        {page.chapterTitle && (
-                          <p className="mb-3 text-[11px] font-semibold tracking-[0.14em] uppercase text-[#7d562d] dark:text-[#f0bd8b]">
-                            {page.chapterTitle}
+                prefetchedBook.pdfDocument ? (
+                  <Pdf2DScrollViewer
+                    pdfDocument={prefetchedBook.pdfDocument}
+                    totalPages={prefetchedBook.pages.length}
+                    scrollRootRef={quickReadScrollRef}
+                  />
+                ) : (
+                  <div className="space-y-10">
+                    {prefetchedBook.pages
+                      .filter((p) => p.kind === 'body')
+                      .map((page) => (
+                        <article
+                          key={page.pageNumber}
+                          className="border-b border-[#d0c4be]/35 pb-8 dark:border-[#322d27]"
+                        >
+                          {page.chapterTitle && (
+                            <p className="mb-3 text-[11px] font-semibold tracking-[0.14em] uppercase text-[#7d562d] dark:text-[#f0bd8b]">
+                              {page.chapterTitle}
+                            </p>
+                          )}
+                          {page.illustrationUrl ? (
+                            <figure className="my-4 flex flex-col items-center">
+                              <img
+                                src={page.illustrationUrl}
+                                alt={page.illustrationCaption || `${book.title} illustration`}
+                                loading="lazy"
+                                className="max-h-[420px] w-auto rounded-lg border border-[#d0c4be]/45 object-contain dark:border-[#322d27] dark:bg-[#EAE5DA] dark:p-2"
+                              />
+                              {page.illustrationCaption && (
+                                <figcaption className="mt-3 text-center font-serif text-sm italic text-[#4d4540] dark:text-[#b5aba0]">
+                                  {page.illustrationCaption}
+                                </figcaption>
+                              )}
+                            </figure>
+                          ) : (
+                            <div className="space-y-4 text-justify font-serif text-[16px] leading-[1.75] text-[#1c1c18] dark:text-[#e5dfd4]">
+                              {page.text.split(/\n\s*\n+/).map((para, idx) => (
+                                <p key={idx}>{para}</p>
+                              ))}
+                            </div>
+                          )}
+                          <p className="mt-4 text-right text-[11px] tabular-nums text-[#7e7570] dark:text-[#a19589]">
+                            Page {page.pageNumber}
                           </p>
-                        )}
-                        {page.illustrationUrl ? (
-                          <figure className="my-4 flex flex-col items-center">
-                            <img
-                              src={page.illustrationUrl}
-                              alt={page.illustrationCaption || `${book.title} illustration`}
-                              loading="lazy"
-                              className="max-h-[420px] w-auto rounded-lg border border-[#d0c4be]/45 object-contain dark:border-[#322d27] dark:bg-[#EAE5DA] dark:p-2"
-                            />
-                            {page.illustrationCaption && (
-                              <figcaption className="mt-3 text-center font-serif text-sm italic text-[#4d4540] dark:text-[#b5aba0]">
-                                {page.illustrationCaption}
-                              </figcaption>
-                            )}
-                          </figure>
-                        ) : (
-                          <div className="space-y-4 text-justify font-serif text-[16px] leading-[1.75] text-[#1c1c18] dark:text-[#e5dfd4]">
-                            {page.text.split(/\n\s*\n+/).map((para, idx) => (
-                              <p key={idx}>{para}</p>
-                            ))}
-                          </div>
-                        )}
-                        <p className="mt-4 text-right text-[11px] tabular-nums text-[#7e7570] dark:text-[#a19589]">
-                          Page {page.pageNumber}
-                        </p>
-                      </article>
-                    ))}
-                </div>
+                        </article>
+                      ))}
+                  </div>
+                )
               ) : quickReadError ? (
                 <p className="text-sm text-[#ba1a1a] dark:text-[#ff8a80]">{quickReadError}</p>
               ) : (

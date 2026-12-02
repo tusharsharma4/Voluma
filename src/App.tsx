@@ -39,6 +39,7 @@ import {
   searchGutendexArchive,
 } from './services/gutendexCatalog';
 import {
+  deleteCloudReadingProgress,
   mergeLocalAndCloudProfile,
   saveCloudReadingProgress,
   saveCloudSavedBooks,
@@ -1138,6 +1139,27 @@ export default function App() {
     [location.pathname, navigate]
   );
 
+  const handleRemoveFromCurrentlyReading = useCallback(
+    async (bookId: number) => {
+      clearBookProgress(bookId);
+      setProgressMap((prev) => {
+        if (!(String(bookId) in prev)) return prev;
+        const next = { ...prev };
+        delete next[String(bookId)];
+        return next;
+      });
+      setLastRead((prev) => (prev?.bookId === bookId ? readLastProgress() : prev));
+      if (user && bookId > 0) {
+        try {
+          await deleteCloudReadingProgress(user.uid, bookId);
+        } catch (err) {
+          console.error('Failed to remove reading progress from Firestore:', err);
+        }
+      }
+    },
+    [user]
+  );
+
   const handleResetFilters = useCallback(() => {
     navigate('/');
   }, [navigate]);
@@ -1869,6 +1891,7 @@ export default function App() {
                   progressMap={progressMap}
                   badgeByBookId={uploadedBadges}
                   onSelectBook={(book) => cacheArchiveBook(book)}
+                  onRemoveBook={(bookId) => void handleRemoveFromCurrentlyReading(bookId)}
                 />
               }
             />
