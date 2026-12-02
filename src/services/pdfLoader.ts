@@ -329,13 +329,13 @@ async function renderPdfTextFallback(
     return;
   }
 
-  ctx.fillStyle = '#1A1816';
+  ctx.fillStyle = '#000000';
   ctx.textAlign = 'left';
   const marginX = Math.round(width * 0.09);
   const maxW = width - marginX * 2;
   let cursorY = Math.round(height * 0.08);
   const lineH = Math.round(width * 0.036);
-  ctx.font = `400 ${Math.round(width * 0.024)}px "Newsreader", Georgia, serif`;
+  ctx.font = `500 ${Math.round(width * 0.024)}px "Lora", "Newsreader", Georgia, serif`;
 
   for (const para of extracted.split('\n')) {
     const words = para.trim().split(/\s+/).filter(Boolean);
@@ -427,10 +427,13 @@ export async function renderPdfPageFlatToCanvas(
             ctx.imageSmoothingQuality = 'high';
             const upperPaper = paperColor.toUpperCase();
             if (upperPaper === '#F1E6CE') {
+              ctx.filter = 'contrast(1.22)';
               ctx.globalCompositeOperation = 'multiply';
             } else if (upperPaper === '#1E1D1B') {
-              ctx.filter = 'invert(0.91) hue-rotate(180deg) contrast(0.96)';
+              ctx.filter = 'invert(0.91) hue-rotate(180deg) contrast(1.08)';
               ctx.globalCompositeOperation = 'lighten';
+            } else {
+              ctx.filter = 'contrast(1.22)';
             }
             if (destW === renderCanvas.width && destH === renderCanvas.height) {
               ctx.drawImage(renderCanvas, offsetX, offsetY);

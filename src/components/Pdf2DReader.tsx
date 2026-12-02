@@ -312,7 +312,7 @@ export function Pdf2DScrollViewer({
               renderWidth={renderWidth}
               rootRef={scrollRootRef}
             />
-            <p className="mt-2.5 w-full text-right text-[11px] tabular-nums text-[#7e7570] dark:text-[#a19589]">
+            <p className="mt-2.5 w-full text-right text-[11px] font-medium tabular-nums text-[#2b2926] dark:text-[#b5aba0]">
               Page {pageNum} of {safeTotalPages}
             </p>
           </article>

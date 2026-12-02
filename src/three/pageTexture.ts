@@ -7,7 +7,13 @@ import type {
   ReadingTheme,
 } from '../types/book';
 import { createEditorialPlateDataUrl } from '../utils/editorialPlates';
-import { getCachedCoverImage, preloadCoverImage } from './coverImageCache';
+import {
+  getCachedCoverImage,
+  isLightHexColor,
+  preloadCoverImage,
+  sampleDominantCoverHex,
+  shadeHexColor,
+} from './coverImageCache';
 
 export const PAGE_LOGICAL_WIDTH = 1024;
 export const PAGE_LOGICAL_HEIGHT = 1440;
@@ -58,17 +64,17 @@ export const THEME_PALETTES: Record<ReadingTheme, ThemePalette> = {
   paper: {
     paper: '#FFFFFF',
     paperEdge: '#F2F3F5',
-    ink: '#111111',
-    mutedInk: '#4A4D52',
+    ink: '#000000',
+    mutedInk: '#1F2124',
     rule: '#D8DCE2',
-    accentInk: '#9C3E1D',
+    accentInk: '#8A3316',
     gutterColor: 'rgba(12, 16, 24, 0.42)',
   },
   sepia: {
     paper: '#F1E6CE',
     paperEdge: '#E2CFAF',
-    ink: '#2A1B10',
-    mutedInk: '#72563B',
+    ink: '#120A03',
+    mutedInk: '#3D2918',
     rule: '#C8B088',
     accentInk: '#7A3015',
     gutterColor: 'rgba(40, 22, 6, 0.46)',
@@ -76,8 +82,8 @@ export const THEME_PALETTES: Record<ReadingTheme, ThemePalette> = {
   night: {
     paper: '#1E1D1B',
     paperEdge: '#272523',
-    ink: '#E2DED3',
-    mutedInk: '#969086',
+    ink: '#EFECE4',
+    mutedInk: '#ACA69B',
     rule: '#34322E',
     accentInk: '#E0A96D',
     gutterColor: 'rgba(0, 0, 0, 0.72)',
@@ -313,7 +319,7 @@ function paintCoverPage(
   ctx.fillText(`VOLUMA EDITION  •  ${book.genre.toUpperCase()}`, centerX, 170);
 
   ctx.fillStyle = palette.ink;
-  ctx.font = '400 62px "Instrument Serif", "Newsreader", Georgia, serif';
+  ctx.font = '500 62px "Instrument Serif", "Newsreader", Georgia, serif';
   const titleLines = wrapLines(ctx, book.title, innerW - 90).slice(0, 4);
   let y = 266;
   for (const line of titleLines) {
@@ -371,8 +377,8 @@ function paintCoverPage(
     ctx.strokeStyle = palette.rule;
     ctx.lineWidth = 1.5;
     ctx.strokeRect(frameX + 18, frameY + 18, frameW - 36, frameH - 36);
-    ctx.fillStyle = '#141414';
-    ctx.font = '400 32px "Instrument Serif", Georgia, serif';
+    ctx.fillStyle = '#000000';
+    ctx.font = '500 32px "Instrument Serif", "Newsreader", Georgia, serif';
     const vignetteTitle = wrapLines(ctx, book.title, frameW - 56).slice(0, 4);
     let vy = frameY + frameH / 2 - (vignetteTitle.length * 32) / 2;
     for (const line of vignetteTitle) {
@@ -387,7 +393,7 @@ function paintCoverPage(
 
   let summaryY = frameY + frameH + 62;
   ctx.fillStyle = palette.mutedInk;
-  ctx.font = 'italic 25px "Lora", Georgia, serif';
+  ctx.font = 'italic 500 25px "Lora", Georgia, serif';
   const summaryLines = wrapLines(ctx, book.summary, innerW - 110).slice(0, 4);
   for (const line of summaryLines) {
     ctx.fillText(line, centerX, summaryY);
@@ -425,13 +431,13 @@ function paintInsideFrontEndpaper(
   ctx.fillText('EX LIBRIS', cx, plateY + 112);
 
   ctx.fillStyle = palette.ink;
-  ctx.font = '400 44px "Instrument Serif", Georgia, serif';
+  ctx.font = '500 44px "Instrument Serif", "Newsreader", Georgia, serif';
   ctx.fillText('Voluma.', cx, plateY + 168);
 
   drawOrnamentalRule(ctx, cx, plateY + 206, 115, palette.rule);
 
   ctx.fillStyle = palette.ink;
-  ctx.font = '400 38px "Instrument Serif", Georgia, serif';
+  ctx.font = '500 38px "Instrument Serif", "Newsreader", Georgia, serif';
   const lines = wrapLines(ctx, book.title, plateW - 110).slice(0, 4);
   let y = plateY + 296;
   for (const line of lines) {
@@ -476,7 +482,7 @@ function paintBodyOrColophonPage(
     drawOrnamentalRule(ctx, centerX, 495, 110, palette.rule);
 
     ctx.fillStyle = palette.ink;
-    ctx.font = '400 46px "Instrument Serif", Georgia, serif';
+    ctx.font = '500 46px "Instrument Serif", "Newsreader", Georgia, serif';
     const titleLines = wrapLines(ctx, book.title, contentWidth - 90).slice(0, 3);
     let cy = 580;
     for (const line of titleLines) {
@@ -495,7 +501,7 @@ function paintBodyOrColophonPage(
 
   // Running Header
   ctx.fillStyle = palette.mutedInk;
-  ctx.font = 'italic 20px "Newsreader", "Lora", Georgia, serif';
+  ctx.font = 'italic 500 20px "Newsreader", "Lora", Georgia, serif';
   ctx.textAlign = 'center';
   const runningHeader =
     side === 'left'
@@ -533,7 +539,7 @@ function paintBodyOrColophonPage(
   const clampedScale = Math.max(0.82, Math.min(1.28, fontScale));
   const bodyFontSize = Math.round(28 * clampedScale);
   ctx.fillStyle = palette.ink;
-  ctx.font = `400 ${bodyFontSize}px "Lora", Georgia, serif`;
+  ctx.font = `500 ${bodyFontSize}px "Lora", Georgia, serif`;
   ctx.textAlign = 'left';
 
   const lineHeight = Math.round(bodyFontSize * 1.56);
@@ -569,7 +575,7 @@ function paintBodyOrColophonPage(
 
   // Page Folio
   ctx.fillStyle = palette.mutedInk;
-  ctx.font = '500 20px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
+  ctx.font = '600 20px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText(`${page.pageNumber}`, centerX, PAGE_LOGICAL_HEIGHT - 58);
 }
@@ -594,7 +600,7 @@ function paintIllustrationPage(
 
   // Running Header
   ctx.fillStyle = palette.mutedInk;
-  ctx.font = 'italic 20px "Newsreader", "Lora", Georgia, serif';
+  ctx.font = 'italic 500 20px "Newsreader", "Lora", Georgia, serif';
   ctx.textAlign = 'center';
   const runningHeader =
     side === 'left'
@@ -723,7 +729,7 @@ function paintIllustrationPage(
 
   // Page Folio
   ctx.fillStyle = palette.mutedInk;
-  ctx.font = '500 20px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
+  ctx.font = '600 20px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText(`${page.pageNumber}`, centerX, PAGE_LOGICAL_HEIGHT - 58);
 }
@@ -771,7 +777,8 @@ function paintHardcoverOuter(
   ctx: CanvasRenderingContext2D,
   book: BookEntry,
   variant: 'front' | 'back',
-  coverImage: HTMLImageElement | HTMLCanvasElement | null
+  coverImage: HTMLImageElement | HTMLCanvasElement | null,
+  coverColor = book.accentColor
 ): void {
   resetLogicalScale(ctx);
   const w = PAGE_LOGICAL_WIDTH;
@@ -790,15 +797,25 @@ function paintHardcoverOuter(
     }
   }
 
+  const isLightCover = isLightHexColor(coverColor);
+  const frameStroke = isLightCover ? '#7d562d' : '#d4af37';
+  const frameInnerStroke = isLightCover ? 'rgba(125, 86, 45, 0.45)' : 'rgba(232, 200, 114, 0.55)';
+  const accentTextColor = isLightCover ? '#7d562d' : '#e7c873';
+  const titleTextColor = isLightCover ? '#1c1a17' : '#fef3c7';
+  const bodyTextColor = isLightCover ? '#2d2822' : '#f5ebd6';
+
   const grad = ctx.createLinearGradient(0, 0, w, h);
-  grad.addColorStop(0, book.accentColor);
-  grad.addColorStop(1, '#14110f');
+  grad.addColorStop(0, shadeHexColor(coverColor, isLightCover ? 6 : 10));
+  grad.addColorStop(
+    1,
+    variant === 'back' ? shadeHexColor(coverColor, isLightCover ? -14 : -18) : '#14110f'
+  );
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
   // Subtle cloth weave
   ctx.save();
-  ctx.globalAlpha = 0.08;
+  ctx.globalAlpha = isLightCover ? 0.04 : 0.08;
   ctx.fillStyle = '#000000';
   for (let y = 0; y < h; y += 8) {
     ctx.fillRect(0, y, w, 2);
@@ -815,16 +832,16 @@ function paintHardcoverOuter(
     variant === 'front' ? 68 : w - 68,
     0
   );
-  creaseGrad.addColorStop(0, 'rgba(0,0,0,0.55)');
+  creaseGrad.addColorStop(0, isLightCover ? 'rgba(0,0,0,0.2)' : 'rgba(0,0,0,0.55)');
   creaseGrad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = creaseGrad;
   ctx.fillRect(creaseX, 0, 68, h);
 
   const inset = 56;
-  ctx.strokeStyle = '#d4af37';
+  ctx.strokeStyle = frameStroke;
   ctx.lineWidth = 4;
   ctx.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
-  ctx.strokeStyle = 'rgba(232, 200, 114, 0.55)';
+  ctx.strokeStyle = frameInnerStroke;
   ctx.lineWidth = 1.5;
   ctx.strokeRect(inset + 16, inset + 16, w - (inset + 16) * 2, h - (inset + 16) * 2);
 
@@ -832,7 +849,7 @@ function paintHardcoverOuter(
   ctx.textAlign = 'center';
 
   if (variant === 'front') {
-    ctx.fillStyle = '#e7c873';
+    ctx.fillStyle = accentTextColor;
     ctx.font = '600 22px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
     ctx.fillText(`VOLUMA EDITION  •  ${book.genre.toUpperCase()}`, cx, 144);
 
@@ -865,11 +882,11 @@ function paintHardcoverOuter(
     ctx.font = 'italic 30px "Newsreader", Georgia, serif';
     ctx.fillText(book.author, cx, ty + 32);
 
-    ctx.strokeStyle = '#d4af37';
+    ctx.strokeStyle = frameStroke;
     ctx.lineWidth = 3;
     ctx.strokeRect(artX, artY, artW, artH);
 
-    ctx.fillStyle = '#fef3c7';
+    ctx.fillStyle = titleTextColor;
     ctx.font = '400 46px "Instrument Serif", Georgia, serif';
     const plateTitles = wrapLines(ctx, book.title, w - 180).slice(0, 2);
     let py = 1094;
@@ -878,21 +895,21 @@ function paintHardcoverOuter(
       py += 52;
     }
 
-    ctx.fillStyle = '#e7c873';
+    ctx.fillStyle = accentTextColor;
     ctx.font = 'italic 30px "Newsreader", Georgia, serif';
     ctx.fillText(book.author, cx, py + 16);
 
-    ctx.fillStyle = 'rgba(231, 200, 115, 0.8)';
+    ctx.fillStyle = accentTextColor;
     ctx.font = '500 20px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
     ctx.fillText(`${yearLabel}  •  PUBLIC DOMAIN ARCHIVE`, cx, h - 112);
   } else {
-    ctx.fillStyle = '#e7c873';
+    ctx.fillStyle = accentTextColor;
     ctx.font = '600 24px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
     ctx.fillText('ABOUT THIS EDITION', cx, 290);
 
-    drawOrnamentalRule(ctx, cx, 338, 145, '#d4af37');
+    drawOrnamentalRule(ctx, cx, 338, 145, frameStroke);
 
-    ctx.fillStyle = '#fef3c7';
+    ctx.fillStyle = titleTextColor;
     ctx.font = '400 54px "Instrument Serif", Georgia, serif';
     const tLines = wrapLines(ctx, book.title, w - 210).slice(0, 3);
     let by = 440;
@@ -901,12 +918,12 @@ function paintHardcoverOuter(
       by += 62;
     }
 
-    ctx.fillStyle = '#e7c873';
+    ctx.fillStyle = accentTextColor;
     ctx.font = 'italic 32px "Newsreader", Georgia, serif';
     ctx.fillText(book.author, cx, by + 22);
 
-    ctx.fillStyle = '#f5ebd6';
-    ctx.font = '400 30px "Lora", Georgia, serif';
+    ctx.fillStyle = bodyTextColor;
+    ctx.font = '600 30px "Lora", Georgia, serif';
     const summaryLines = wrapLines(ctx, book.summary, w - 240).slice(0, 7);
     let sy = by + 140;
     for (const line of summaryLines) {
@@ -914,13 +931,13 @@ function paintHardcoverOuter(
       sy += 46;
     }
 
-    ctx.strokeStyle = '#d4af37';
+    ctx.strokeStyle = frameStroke;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(cx, h - 240, 58, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.fillStyle = '#e7c873';
+    ctx.fillStyle = accentTextColor;
     ctx.font = '400 26px "Instrument Serif", Georgia, serif';
     ctx.fillText('VOLUMA', cx, h - 242);
     ctx.font = '500 16px "Plus Jakarta Sans", "Inter", system-ui, sans-serif';
@@ -928,25 +945,32 @@ function paintHardcoverOuter(
   }
 }
 
-function paintSpineTexture(ctx: CanvasRenderingContext2D, book: BookEntry): void {
+function paintSpineTexture(
+  ctx: CanvasRenderingContext2D,
+  book: BookEntry,
+  coverColor = book.accentColor
+): void {
   resetLogicalScale(ctx, 160, PAGE_LOGICAL_HEIGHT);
   const w = 160;
   const h = PAGE_LOGICAL_HEIGHT;
+  const isLightCover = isLightHexColor(coverColor);
+  const edgeShade = shadeHexColor(coverColor, isLightCover ? -28 : -40);
 
   const grad = ctx.createLinearGradient(0, 0, w, 0);
-  grad.addColorStop(0, '#0f0c0a');
-  grad.addColorStop(0.22, book.accentColor);
-  grad.addColorStop(0.5, book.accentColor);
-  grad.addColorStop(0.78, book.accentColor);
-  grad.addColorStop(1, '#0f0c0a');
+  grad.addColorStop(0, edgeShade);
+  grad.addColorStop(0.22, coverColor);
+  grad.addColorStop(0.5, coverColor);
+  grad.addColorStop(0.78, coverColor);
+  grad.addColorStop(1, edgeShade);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
+  const bandColor = isLightCover ? '#7d562d' : '#d4af37';
   const bandPositions = [150, 230, h - 230, h - 150];
   for (const y of bandPositions) {
-    ctx.fillStyle = '#d4af37';
+    ctx.fillStyle = bandColor;
     ctx.fillRect(14, y, w - 28, 6);
-    ctx.fillStyle = 'rgba(0,0,0,0.45)';
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
     ctx.fillRect(14, y + 6, w - 28, 5);
   }
 
@@ -955,12 +979,12 @@ function paintSpineTexture(ctx: CanvasRenderingContext2D, book: BookEntry): void
   ctx.rotate(-Math.PI / 2);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#fef3c7';
-  ctx.font = '400 40px "Instrument Serif", Georgia, serif';
+  ctx.fillStyle = isLightCover ? '#1c1a17' : '#fef3c7';
+  ctx.font = '500 40px "Instrument Serif", "Newsreader", Georgia, serif';
   const shortTitle = book.title.length > 34 ? `${book.title.slice(0, 32)}…` : book.title;
   ctx.fillText(shortTitle, 0, -14);
 
-  ctx.fillStyle = '#e7c873';
+  ctx.fillStyle = isLightCover ? '#5c3f21' : '#e7c873';
   ctx.font = 'italic 22px "Newsreader", Georgia, serif';
   ctx.fillText(book.author, 0, 26);
   ctx.restore();
@@ -1134,6 +1158,7 @@ export class PageTexturePool {
   >();
   private coverImage: HTMLImageElement | null = null;
   private pdfCoverCanvas: HTMLCanvasElement | null = null;
+  private coverColorHex: string;
   private book: BookEntry;
   private pdfDocument?: PDFDocumentProxy;
   private maxAnisotropy: number;
@@ -1150,17 +1175,24 @@ export class PageTexturePool {
     }
   ) {
     this.book = book;
+    this.coverColorHex = book.accentColor;
     this.pdfDocument = options?.pdfDocument;
     this.maxAnisotropy = options?.maxAnisotropy ?? 8;
     this.maxTextureSize = options?.maxTextureSize ?? 4096;
     this.onTextureUpdated = options?.onTextureUpdated;
     this.coverImage = getCachedCoverImage(book);
-    if (!this.coverImage) {
+    if (this.coverImage) {
+      this.coverColorHex = sampleDominantCoverHex(this.coverImage, book.accentColor);
+    } else {
       this.loadCoverImageAsync(book);
     }
     if (this.pdfDocument && !this.coverImage && !book.coverUrl) {
       this.loadPdfCoverAsync(this.pdfDocument);
     }
+  }
+
+  getCoverColor(): string {
+    return this.coverColorHex;
   }
 
   private fitTextureSize(targetW: number, targetH: number): [number, number] {
@@ -1212,6 +1244,7 @@ export class PageTexturePool {
       .then(() => {
         if (this.pdfDocument !== pdfDoc) return;
         this.pdfCoverCanvas = canvas;
+        this.coverColorHex = sampleDominantCoverHex(canvas, this.book.accentColor);
         this.repaintCoverAwareTextures();
         this.onTextureUpdated?.();
       })
@@ -1230,6 +1263,7 @@ export class PageTexturePool {
       if (this.book.id !== book.id) return;
       if (img) {
         this.coverImage = img;
+        this.coverColorHex = sampleDominantCoverHex(img, this.book.accentColor);
         this.repaintCoverAwareTextures();
         this.onTextureUpdated?.();
       } else if (this.pdfDocument && !this.pdfCoverCanvas) {
@@ -1239,13 +1273,38 @@ export class PageTexturePool {
   }
 
   private repaintCoverAwareTextures(): void {
+    const art = this.coverImage ?? this.pdfCoverCanvas;
+    if (art) {
+      this.coverColorHex = sampleDominantCoverHex(art, this.book.accentColor);
+    }
+
     const frontCoverTex = this.staticTextures.get('outer:front');
     if (frontCoverTex) {
       const canvas = frontCoverTex.image as HTMLCanvasElement;
       const ctx = canvas.getContext('2d');
       if (ctx) {
-        paintHardcoverOuter(ctx, this.book, 'front', this.coverImage ?? this.pdfCoverCanvas);
+        paintHardcoverOuter(ctx, this.book, 'front', art, this.coverColorHex);
         frontCoverTex.needsUpdate = true;
+      }
+    }
+
+    const backCoverTex = this.staticTextures.get('outer:back');
+    if (backCoverTex) {
+      const canvas = backCoverTex.image as HTMLCanvasElement;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        paintHardcoverOuter(ctx, this.book, 'back', art, this.coverColorHex);
+        backCoverTex.needsUpdate = true;
+      }
+    }
+
+    const spineCoverTex = this.staticTextures.get('outer:spine');
+    if (spineCoverTex) {
+      const canvas = spineCoverTex.image as HTMLCanvasElement;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        paintSpineTexture(ctx, this.book, this.coverColorHex);
+        spineCoverTex.needsUpdate = true;
       }
     }
 
@@ -1269,7 +1328,13 @@ export class PageTexturePool {
 
     const [cw, ch] = this.fitTextureSize(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
     const [canvas, ctx] = createCanvas(cw, ch);
-    paintHardcoverOuter(ctx, this.book, variant, this.coverImage ?? this.pdfCoverCanvas);
+    paintHardcoverOuter(
+      ctx,
+      this.book,
+      variant,
+      this.coverImage ?? this.pdfCoverCanvas,
+      this.coverColorHex
+    );
     const texture = configureTexture(canvas, this.maxAnisotropy);
     this.staticTextures.set(key, texture);
     return texture;
@@ -1282,7 +1347,7 @@ export class PageTexturePool {
 
     const [sw, sh] = this.fitTextureSize(240, PAGE_TEX_HEIGHT);
     const [canvas, ctx] = createCanvas(sw, sh);
-    paintSpineTexture(ctx, this.book);
+    paintSpineTexture(ctx, this.book, this.coverColorHex);
     const texture = configureTexture(canvas, this.maxAnisotropy);
     this.staticTextures.set(key, texture);
     return texture;

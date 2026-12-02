@@ -24,7 +24,7 @@ import {
 
 const PAGE_W = 2.08;
 const PAGE_H = 2.94;
-const COVER_OVERHANG = 0.052;
+const COVER_OVERHANG = 0.072;
 const COVER_W = PAGE_W + COVER_OVERHANG;
 const COVER_H = PAGE_H + COVER_OVERHANG * 2;
 const BOARD_T = 0.044;
@@ -53,11 +53,11 @@ export interface Book3DProps {
   direction?: FlipbookDirection;
   pageAspectRatio?: number;
   zoomLevel?: number;
+  zoomNonce?: number;
   pageHighlights?: ReadonlyMap<number, readonly PageHighlightBox[]>;
   isClosedCover: boolean;
   isFullView?: boolean;
   isViewLocked: boolean;
-  interactionMode: 'orbit' | 'pan';
   resetCameraNonce: number;
   jumpNonce?: number;
   onFlipNext: () => void;
@@ -65,6 +65,7 @@ export interface Book3DProps {
   onOpenFromCover: () => void;
   onCloseToCover?: () => void;
   onMagnifyChange?: (magnified: boolean) => void;
+  onLiveZoomChange?: (zoomFactor: number) => void;
   onNavigateToPage?: (pageNumber: number) => void;
   onHoverLinkChange?: (link: PdfLinkAnnotation | null) => void;
 }
@@ -673,17 +674,18 @@ function BookScene({
   direction = 'ltr',
   pageAspectRatio,
   zoomLevel = 1,
+  zoomNonce = 0,
   pageHighlights,
   isClosedCover,
   isFullView = false,
   isViewLocked,
-  interactionMode,
   resetCameraNonce,
   jumpNonce = 0,
   onFlipNext,
   onFlipPrev,
   onOpenFromCover,
   onMagnifyChange,
+  onLiveZoomChange,
   onNavigateToPage,
   onHoverLinkChange,
   onHoverCursorChange,
@@ -800,6 +802,7 @@ function BookScene({
     };
   }, [texturePool]);
 
+  const coverBaseColor = texturePool.getCoverColor();
   const edgeTexture = useMemo(
     () => createPageBlockEdgeTexture(theme, maxAnisotropy),
     [theme, maxAnisotropy]
@@ -807,8 +810,8 @@ function BookScene({
   const paperMaps = useMemo(() => createPaperSurfaceMaps(maxAnisotropy), [maxAnisotropy]);
   const linenBumpMap = useMemo(() => createLinenBumpMap(maxAnisotropy), [maxAnisotropy]);
   const headbandTexture = useMemo(
-    () => createHeadbandTexture(book.accentColor, maxAnisotropy),
-    [book.accentColor, maxAnisotropy]
+    () => createHeadbandTexture(coverBaseColor, maxAnisotropy),
+    [coverBaseColor, maxAnisotropy]
   );
 
   useEffect(() => {
@@ -869,7 +872,7 @@ function BookScene({
     flipGeoPairs,
   ]);
 
-  const targetCameraDist = useMemo(() => {
+  const { baseCameraDist, targetCameraDist } = useMemo(() => {
     const aspect = size.width / Math.max(1, size.height);
     const fovDeg = (camera as THREE.PerspectiveCamera).fov || 26;
     const vTan = Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5));
@@ -888,7 +891,11 @@ function BookScene({
       const neededH = (halfBookH * heightMargin) / vTan;
       baseDist = Math.max(4.5, neededW, neededH);
     }
-    return Math.max(2.3, baseDist / effectiveZoom);
+    const clampedBase = Math.max(2.3, baseDist);
+    return {
+      baseCameraDist: clampedBase,
+      targetCameraDist: Math.max(2.3, clampedBase / effectiveZoom),
+    };
   }, [
     camera,
     size.width,
@@ -907,6 +914,10 @@ function BookScene({
   const desiredTargetRef = useRef(new THREE.Vector3(0, 0.04, 0));
   const isCameraLerpingRef = useRef(false);
   const prevImmediateCamKeyRef = useRef('');
+  const prevZoomNonceRef = useRef(zoomNonce);
+  const lastReportedZoomPctRef = useRef(Math.round(effectiveZoom * 100));
+  const onLiveZoomChangeRef = useRef(onLiveZoomChange);
+  onLiveZoomChangeRef.current = onLiveZoomChange;
 
   useEffect(() => {
     magnifiedSideRef.current = null;
@@ -928,7 +939,9 @@ function BookScene({
     );
 
     const resizeOrResetKey = `${size.width}x${size.height}:${resetCameraNonce}:${book.id}:${aspectScaleX.toFixed(3)}`;
-    const shouldSnap = prevImmediateCamKeyRef.current !== resizeOrResetKey;
+    const isManualZoomStep = zoomNonce !== prevZoomNonceRef.current;
+    prevZoomNonceRef.current = zoomNonce;
+    const shouldSnap = prevImmediateCamKeyRef.current !== resizeOrResetKey && !isManualZoomStep;
     prevImmediateCamKeyRef.current = resizeOrResetKey;
 
     desiredCamPosRef.current.copy(nextPos);
@@ -951,6 +964,7 @@ function BookScene({
     size.width,
     size.height,
     resetCameraNonce,
+    zoomNonce,
     isClosedCover,
     isSinglePage,
     aspectScaleX,
@@ -996,31 +1010,78 @@ function BookScene({
     [camera, controlsRef, aspectScaleX]
   );
 
+  const reportLiveZoom = () => {
+    const controls = controlsRef.current;
+    const cb = onLiveZoomChangeRef.current;
+    if (!controls || !cb) return;
+    const dist = camera.position.distanceTo(controls.target);
+    const liveFactor = THREE.MathUtils.clamp(baseCameraDist / Math.max(0.1, dist), 1, 2.2);
+    const pct = Math.round(liveFactor * 100);
+    if (lastReportedZoomPctRef.current !== pct) {
+      lastReportedZoomPctRef.current = pct;
+      cb(pct / 100);
+    }
+  };
+
+  const handleOrbitControlsChange = () => {
+    clampCameraTarget();
+    reportLiveZoom();
+  };
+
+  const [isSpacePanning, setIsSpacePanning] = useState(false);
+
+  useEffect(() => {
+    const isTypingTarget = (target: EventTarget | null) =>
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.code === 'Space' && !isTypingTarget(event.target)) {
+        event.preventDefault();
+        setIsSpacePanning(true);
+      }
+    };
+    const handleKeyUp = (event: KeyboardEvent) => {
+      if (event.code === 'Space') {
+        setIsSpacePanning(false);
+      }
+    };
+    const handleBlur = () => setIsSpacePanning(false);
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, []);
+
+  const orbitMouseButtons = useMemo(
+    () => ({
+      LEFT: isSpacePanning ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE,
+      MIDDLE: THREE.MOUSE.PAN,
+      RIGHT: THREE.MOUSE.PAN,
+    }),
+    [isSpacePanning]
+  );
+
+  const orbitTouches = useMemo(
+    () => ({
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_PAN,
+    }),
+    []
+  );
+
   useEffect(() => {
     const controls = controlsRef.current;
     if (!controls) return;
-    if (interactionMode === 'pan') {
-      controls.mouseButtons = {
-        LEFT: THREE.MOUSE.PAN,
-        MIDDLE: THREE.MOUSE.DOLLY,
-        RIGHT: THREE.MOUSE.ROTATE,
-      };
-      controls.touches = {
-        ONE: THREE.TOUCH.PAN,
-        TWO: THREE.TOUCH.DOLLY_ROTATE,
-      };
-    } else {
-      controls.mouseButtons = {
-        LEFT: THREE.MOUSE.ROTATE,
-        MIDDLE: THREE.MOUSE.PAN,
-        RIGHT: THREE.MOUSE.PAN,
-      };
-      controls.touches = {
-        ONE: THREE.TOUCH.ROTATE,
-        TWO: THREE.TOUCH.DOLLY_PAN,
-      };
-    }
-  }, [interactionMode, controlsRef]);
+    controls.mouseButtons = orbitMouseButtons;
+    controls.touches = orbitTouches;
+  }, [controlsRef, orbitMouseButtons, orbitTouches]);
 
   useEffect(() => {
     const screenUp = new THREE.Vector3();
@@ -1109,7 +1170,7 @@ function BookScene({
 
   const getStackHeights = (spread: number) => {
     const ratio = totalSpreads > 1 ? spread / (totalSpreads - 1) : 0;
-    const maxT = isPaperDesk ? 0.145 : isSoftcover ? 0.16 : STACK_MAX_T;
+    const maxT = isPaperDesk ? 0.102 : isSoftcover ? 0.16 : STACK_MAX_T;
     const minT = isPaperDesk ? 0.022 : isSoftcover ? 0.018 : 0.036;
     const leftH =
       isSinglePage || spread === 0 ? 0.004 : Math.max(minT, maxT * (0.1 + 0.9 * ratio));
@@ -1675,6 +1736,7 @@ function BookScene({
         isCameraLerpingRef.current = false;
       }
     }
+    reportLiveZoom();
 
     const targetCoverAngle = isClosedCover ? Math.PI : 0;
     coverAngleRef.current = THREE.MathUtils.lerp(
@@ -1938,7 +2000,6 @@ function BookScene({
   const frontOuterCoverTex = texturePool.getOuterCoverTexture('front');
   const backOuterCoverTex = texturePool.getOuterCoverTexture('back');
   const spineTex = texturePool.getSpineTexture();
-  const endpaperTex = texturePool.getEndpaperTexture(theme);
 
   const getTurnDeltaForSide = (side: 'left' | 'right'): 1 | -1 | 0 => {
     const cur = settledSpreadRef.current;
@@ -2126,8 +2187,10 @@ function BookScene({
 
     const delta = getTurnDeltaForSide(side);
 
-    // Grabbing outer 32% margin/corner initiates interactive corner-peel drag
-    if (delta !== 0 && uFromSpine >= 0.68 && interactionMode === 'orbit' && !magnifiedSideRef.current) {
+    // Grabbing outer 32% margin/corner with primary button (without Pan modifiers) initiates corner-peel drag
+    const isPlainPrimaryPointer =
+      e.button === 0 && !isSpacePanning && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+    if (delta !== 0 && uFromSpine >= 0.68 && isPlainPrimaryPointer && !magnifiedSideRef.current) {
       e.stopPropagation();
       const cornerOrigin: CornerOrigin =
         side === 'right'
@@ -2166,7 +2229,18 @@ function BookScene({
   };
 
   const isClickGesture = (e: ThreeEvent<PointerEvent>): boolean => {
-    if (suppressNextClickRef.current || !pointerDownPos.current) return false;
+    if (
+      suppressNextClickRef.current ||
+      !pointerDownPos.current ||
+      isSpacePanning ||
+      e.button !== 0 ||
+      e.shiftKey ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.altKey
+    ) {
+      return false;
+    }
     const dx = e.clientX - pointerDownPos.current.x;
     const dy = e.clientY - pointerDownPos.current.y;
     return Math.hypot(dx, dy) < 12;
@@ -2300,7 +2374,7 @@ function BookScene({
   };
 
   const palette = THEME_PALETTES[theme];
-  const boardEdgeColor = isPaperDesk ? '#8F9297' : book.accentColor;
+  const boardEdgeColor = coverBaseColor;
 
   const frontBoardMaterials = useMemo(() => {
     const edgeMat = new THREE.MeshStandardMaterial({
@@ -2311,19 +2385,8 @@ function BookScene({
       metalness: 0.04,
       envMapIntensity: 0.15,
     });
-    const innerEndpaperMat = isPaperDesk
-      ? edgeMat
-      : new THREE.MeshStandardMaterial({
-          map: endpaperTex,
-          bumpMap: paperMaps.bumpMap,
-          bumpScale: 0.003,
-          roughness: 0.92,
-          metalness: 0.0,
-          envMapIntensity: 0.15,
-          toneMapped: false,
-        });
-    return [edgeMat, edgeMat, innerEndpaperMat, edgeMat, edgeMat, edgeMat];
-  }, [boardEdgeColor, endpaperTex, linenBumpMap, paperMaps.bumpMap, isPaperDesk]);
+    return [edgeMat, edgeMat, edgeMat, edgeMat, edgeMat, edgeMat];
+  }, [boardEdgeColor, linenBumpMap, isPaperDesk]);
 
   const backBoardMaterials = useMemo(() => {
     const edgeMat = new THREE.MeshStandardMaterial({
@@ -2334,19 +2397,8 @@ function BookScene({
       metalness: 0.04,
       envMapIntensity: 0.15,
     });
-    const innerMat = isPaperDesk
-      ? edgeMat
-      : new THREE.MeshStandardMaterial({
-          color: palette.paperEdge,
-          bumpMap: paperMaps.bumpMap,
-          bumpScale: 0.003,
-          roughness: 0.92,
-          metalness: 0.0,
-          envMapIntensity: 0.15,
-          toneMapped: false,
-        });
-    return [edgeMat, edgeMat, innerMat, edgeMat, edgeMat, edgeMat];
-  }, [boardEdgeColor, palette.paperEdge, linenBumpMap, paperMaps.bumpMap, isPaperDesk]);
+    return [edgeMat, edgeMat, edgeMat, edgeMat, edgeMat, edgeMat];
+  }, [boardEdgeColor, linenBumpMap, isPaperDesk]);
 
   const stackBlockMaterials = useMemo(() => {
     const sideMat = new THREE.MeshStandardMaterial({
@@ -2409,8 +2461,8 @@ function BookScene({
           };
 
   const activeSpineY = spineAnchorY(leftStackH, rightStackH, isClosedCover);
-  const leftSplayW = Math.min(0.032, 0.006 + leftStackH * 0.14);
-  const rightSplayW = isClosedCover ? 0 : Math.min(0.032, 0.006 + rightStackH * 0.14);
+  const leftSplayW = Math.min(0.008, 0.003 + leftStackH * 0.035);
+  const rightSplayW = isClosedCover ? 0 : Math.min(0.008, 0.003 + rightStackH * 0.035);
 
   useLayoutEffect(() => {
     updateSculptedRestingPageGeometry(
@@ -2605,7 +2657,7 @@ function BookScene({
           <mesh position={[0, -activeBoardT * 0.94, 0]} castShadow receiveShadow>
             <boxGeometry args={[isSinglePage ? SPINE_W * 0.4 : SPINE_W, activeBoardT * 0.45, activeCoverH]} />
             <meshStandardMaterial
-              color={isPaperDesk ? '#6E7279' : book.accentColor}
+              color={coverBaseColor}
               bumpMap={isPaperDesk || isSoftcover ? undefined : linenBumpMap}
               bumpScale={isPaperDesk || isSoftcover ? 0 : 0.01}
               roughness={isSoftcover ? 0.55 : 0.85}
@@ -2619,19 +2671,6 @@ function BookScene({
             <boxGeometry args={[0.022, Math.max(0.002, activeSpineY - 0.002), PAGE_H - 0.02]} />
             <meshStandardMaterial color={palette.paperEdge} roughness={0.95} metalness={0.0} />
           </mesh>
-        )}
-
-        {!isClosedCover && isPaperDesk && (
-          <>
-            <mesh position={[0, 0.002, -COVER_H / 2 + 0.014]}>
-              <boxGeometry args={[0.048, 0.016, 0.026]} />
-              <meshStandardMaterial color="#4D5157" roughness={0.85} metalness={0.05} />
-            </mesh>
-            <mesh position={[0, 0.002, COVER_H / 2 - 0.014]}>
-              <boxGeometry args={[0.048, 0.016, 0.026]} />
-              <meshStandardMaterial color="#4D5157" roughness={0.85} metalness={0.05} />
-            </mesh>
-          </>
         )}
 
         {/* Flush Center Spine Seam Strip */}
@@ -2769,17 +2808,19 @@ function BookScene({
         enableRotate={!isViewLocked}
         enableZoom={!isViewLocked}
         enablePan={!isViewLocked}
+        mouseButtons={orbitMouseButtons}
+        touches={orbitTouches}
         screenSpacePanning
-        panSpeed={0.95}
+        panSpeed={1.05}
         enableDamping
         dampingFactor={0.07}
-        minDistance={1.45}
-        maxDistance={Math.max(11.5, targetCameraDist * 1.65)}
+        minDistance={Math.max(1.0, baseCameraDist / 2.2)}
+        maxDistance={baseCameraDist}
         minPolarAngle={0.06}
         maxPolarAngle={isClosedCover ? Math.PI * 0.88 : Math.PI * 0.36}
         minAzimuthAngle={isClosedCover ? -Infinity : -Math.PI * 0.4}
         maxAzimuthAngle={isClosedCover ? Infinity : Math.PI * 0.4}
-        onChange={clampCameraTarget}
+        onChange={handleOrbitControlsChange}
       />
     </>
   );
@@ -2802,6 +2843,7 @@ export function Book3D(props: Book3DProps) {
     <div
       className={`h-full w-full touch-none select-none ${cursorClass}`}
       style={{ touchAction: 'none' }}
+      onContextMenu={(e) => e.preventDefault()}
     >
       <Canvas
         shadows

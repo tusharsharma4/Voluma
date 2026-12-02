@@ -1013,13 +1013,13 @@ export function BookDetailsView({
                               )}
                             </figure>
                           ) : (
-                            <div className="space-y-4 text-justify font-serif text-[16px] leading-[1.75] text-[#1c1c18] dark:text-[#e5dfd4]">
+                            <div className="space-y-4 text-justify font-serif text-[16px] font-medium leading-[1.75] text-black dark:text-[#f5f2eb]">
                               {page.text.split(/\n\s*\n+/).map((para, idx) => (
                                 <p key={idx}>{para}</p>
                               ))}
                             </div>
                           )}
-                          <p className="mt-4 text-right text-[11px] tabular-nums text-[#7e7570] dark:text-[#a19589]">
+                          <p className="mt-4 text-right text-[11px] font-medium tabular-nums text-[#2b2926] dark:text-[#b5aba0]">
                             Page {page.pageNumber}
                           </p>
                         </article>

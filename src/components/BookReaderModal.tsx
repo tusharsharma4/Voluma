@@ -1,24 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  Book,
-  Bookmark,
-  BookmarkCheck,
   BookOpen,
   Camera,
   ChevronLeft,
   ChevronRight,
-  Download,
   ExternalLink,
-  Grid,
   List,
   Lock,
   Maximize2,
   Minimize2,
   Moon,
-  Move,
-  Pause,
-  Play,
   RotateCcw,
   ScrollText,
   Search,
@@ -47,7 +39,6 @@ import {
 import { Pdf2DPageCanvas } from './Pdf2DReader';
 import type {
   BookEntry,
-  FlipbookCoverStyle,
   FlipbookDirection,
   FlipbookDisplayMode,
   LastReadProgress,
@@ -110,7 +101,8 @@ const THEMES: readonly { id: ReadingTheme; label: string; icon: typeof Sun }[] =
 const MIN_FONT_SCALE = 0.84;
 const MAX_FONT_SCALE = 1.24;
 const FONT_SCALE_STEP = 0.08;
-const MIN_ZOOM = 0.8;
+const DEFAULT_ZOOM = 1;
+const MIN_ZOOM = 1;
 const MAX_ZOOM = 2.2;
 const ZOOM_STEP = 0.2;
 
@@ -210,8 +202,6 @@ export function BookReaderModal({
   initialLoadedBook,
   initialSpread = 0,
   initialFullView = false,
-  isSaved = false,
-  onToggleSave,
   onProgressChange,
   onUrlStateChange,
   onClose,
@@ -228,16 +218,15 @@ export function BookReaderModal({
   const [isNarrowViewport, setIsNarrowViewport] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
-  const [displayModePref, setDisplayModePref] = useState<FlipbookDisplayMode>(
-    () => book.flipbookConfig?.displayMode ?? storedPrefs.displayMode ?? 'auto'
-  );
+  const [displayModePref, setDisplayModePref] = useState<FlipbookDisplayMode>(() => {
+    const raw = book.flipbookConfig?.displayMode ?? storedPrefs.displayMode;
+    if (raw === 'single' || raw === 'double') return raw;
+    return isNarrowViewport ? 'single' : 'double';
+  });
   const effectiveDisplayMode: 'double' | 'single' =
     displayModePref === 'single' || (displayModePref === 'auto' && isNarrowViewport)
       ? 'single'
       : 'double';
-  const [coverStyle, setCoverStyle] = useState<FlipbookCoverStyle>(
-    () => book.flipbookConfig?.coverStyle ?? storedPrefs.coverStyle ?? 'hardcover'
-  );
   const [direction, setDirection] = useState<FlipbookDirection>(
     () => book.flipbookConfig?.direction ?? storedPrefs.direction ?? 'ltr'
   );
@@ -249,12 +238,15 @@ export function BookReaderModal({
     () => book.flipbookConfig?.defaultTheme ?? storedPrefs.theme ?? 'paper'
   );
   const [fontScale, setFontScale] = useState(1);
-  const [zoomLevel, setZoomLevel] = useState(1);
+  const [zoomLevel, setZoomLevel] = useState(DEFAULT_ZOOM);
+  const [liveZoom, setLiveZoom] = useState(DEFAULT_ZOOM);
+  const [zoomNonce, setZoomNonce] = useState(0);
+  const liveZoomRef = useRef(DEFAULT_ZOOM);
+  liveZoomRef.current = liveZoom;
   const [isClosedCover, setIsClosedCover] = useState(() => initialSpread === 0);
   const [isFullView, setIsFullView] = useState(initialFullView);
   const [isViewLocked, setIsViewLocked] = useState(false);
   const [cameraView, setCameraView] = useState<'desk' | 'angled'>('desk');
-  const [interactionMode, setInteractionMode] = useState<'orbit' | 'pan'>('orbit');
   const [isMuted, setIsMuted] = useState(() => pageRustleAudio.isMuted());
   const [resetCameraNonce, setResetCameraNonce] = useState(0);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -262,7 +254,6 @@ export function BookReaderModal({
   const [isStudioMenuOpen, setIsStudioMenuOpen] = useState(false);
   const [goToPageValue, setGoToPageValue] = useState('1');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [autoFlipEnabled, setAutoFlipEnabled] = useState(false);
   const [pageBookmarks, setPageBookmarks] = useState<PageBookmark[]>(() =>
     readPageBookmarks(book.id)
   );
@@ -310,13 +301,13 @@ export function BookReaderModal({
   useEffect(() => {
     setIsFullView(initialFullView);
     setIsViewLocked(false);
-    setInteractionMode('orbit');
     setSliderPreviewSpread(null);
     setHoverScrubSpread(null);
     setIsDrawerOpen(false);
     setIsStudioMenuOpen(false);
-    setAutoFlipEnabled(false);
-    setZoomLevel(1);
+    setZoomLevel(DEFAULT_ZOOM);
+    setLiveZoom(DEFAULT_ZOOM);
+    setZoomNonce(0);
     setSearchQuery('');
     setSearchResults([]);
     setPageHighlights(new Map());
@@ -324,12 +315,32 @@ export function BookReaderModal({
     setPageBookmarks(readPageBookmarks(book.id));
     thumbnailCacheRef.current.clear();
     pdfSearchCacheRef.current.clear();
-    if (book.flipbookConfig?.coverStyle) setCoverStyle(book.flipbookConfig.coverStyle);
     if (book.flipbookConfig?.displayMode) setDisplayModePref(book.flipbookConfig.displayMode);
     if (book.flipbookConfig?.direction) setDirection(book.flipbookConfig.direction);
     if (book.flipbookConfig?.defaultTheme) setTheme(book.flipbookConfig.defaultTheme);
     sliderPreviewRef.current = null;
   }, [book.id, book.flipbookConfig, initialFullView]);
+
+  const handleAdjustZoom = useCallback(
+    (delta: number) => {
+      const base = liveZoomRef.current;
+      const next = Number(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, base + delta)).toFixed(2));
+      setZoomLevel(next);
+      setLiveZoom(next);
+      setZoomNonce((n) => n + 1);
+      if (Math.abs(next - base) > 0.005) {
+        showToast(`Zoom ${Math.round(next * 100)}%`);
+      }
+    },
+    [showToast]
+  );
+
+  const handleResetZoom = useCallback(() => {
+    setZoomLevel(DEFAULT_ZOOM);
+    setLiveZoom(DEFAULT_ZOOM);
+    setZoomNonce((n) => n + 1);
+    showToast(`Zoom ${Math.round(DEFAULT_ZOOM * 100)}%`);
+  }, [showToast]);
 
   useEffect(() => {
     return () => {
@@ -426,11 +437,11 @@ export function BookReaderModal({
   useEffect(() => {
     writeFlipbookPrefs({
       theme,
-      coverStyle,
+      coverStyle: 'hardcover',
       displayMode: displayModePref,
       direction,
     });
-  }, [theme, coverStyle, displayModePref, direction]);
+  }, [theme, displayModePref, direction]);
 
   useEffect(() => {
     if (!isLoading && loadedBook && !initialSpreadAppliedRef.current) {
@@ -546,27 +557,6 @@ export function BookReaderModal({
     },
     [loadedBook?.pages.length, effectiveDisplayMode, jumpToSpread]
   );
-
-  useEffect(() => {
-    if (!autoFlipEnabled || !loadedBook || isDrawerOpen || isStudioMenuOpen) return;
-    const intervalId = window.setInterval(() => {
-      if (isClosedCover) {
-        setIsClosedCover(false);
-        pageRustleAudio.playFlip('forward');
-        return;
-      }
-      setCurrentSpread((prev) => {
-        if (prev >= totalSpreads - 1) {
-          setAutoFlipEnabled(false);
-          showToast('Auto-flip finished at final page');
-          return prev;
-        }
-        pageRustleAudio.playFlip('forward');
-        return prev + 1;
-      });
-    }, 4500);
-    return () => window.clearInterval(intervalId);
-  }, [autoFlipEnabled, loadedBook, isDrawerOpen, isStudioMenuOpen, isClosedCover, totalSpreads, showToast]);
 
   // Progressive full-text search across PDF pages & text volumes
   useEffect(() => {
@@ -719,13 +709,13 @@ export function BookReaderModal({
         }
       } else if (event.key === '=' || event.key === '+') {
         event.preventDefault();
-        setZoomLevel((z) => Number(Math.min(MAX_ZOOM, z + ZOOM_STEP).toFixed(2)));
+        handleAdjustZoom(ZOOM_STEP);
       } else if (event.key === '-') {
         event.preventDefault();
-        setZoomLevel((z) => Number(Math.max(MIN_ZOOM, z - ZOOM_STEP).toFixed(2)));
+        handleAdjustZoom(-ZOOM_STEP);
       } else if (event.key === '0') {
         event.preventDefault();
-        setZoomLevel(1);
+        handleResetZoom();
       } else if (event.key === 'f' || event.key === 'F') {
         event.preventDefault();
         setIsFullView((v) => !v);
@@ -742,6 +732,8 @@ export function BookReaderModal({
     direction,
     handleFlipNext,
     handleFlipPrev,
+    handleAdjustZoom,
+    handleResetZoom,
   ]);
 
   const handleToggleMute = () => {
@@ -823,11 +815,6 @@ export function BookReaderModal({
     return merged;
   }, [pageHighlights, searchResults, activeResultIndex]);
 
-  const isCurrentPageBookmarked = useMemo(
-    () => pageBookmarks.some((b) => b.pageNumber === activePageNumber),
-    [pageBookmarks, activePageNumber]
-  );
-
   useEffect(() => {
     setGoToPageValue(String(activePageNumber));
   }, [activePageNumber]);
@@ -855,16 +842,6 @@ export function BookReaderModal({
 
   const sliderPercent =
     totalSpreads > 1 ? (displayedSpread / (totalSpreads - 1)) * 100 : 0;
-
-  const spreadShortLabel = isClosedCover
-    ? 'Closed Cover'
-    : totalPages === 0
-      ? 'Loading…'
-      : displayedSpread === 0
-        ? 'Title Leaf • P. 1'
-        : activePageNumber === spreadRightPage
-          ? `P. ${activePageNumber}`
-          : `Pp. ${activePageNumber}–${spreadRightPage}`;
 
   const handleGoToSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -923,26 +900,6 @@ export function BookReaderModal({
     showToast(`Match ${idx + 1}/${searchResults.length} on page ${match.pageNumber}`);
   };
 
-  const handleAdjustZoom = (delta: number) => {
-    setZoomLevel((prev) => {
-      const next = Number(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, prev + delta)).toFixed(2));
-      if (next !== prev) {
-        showToast(`Zoom ${Math.round(next * 100)}%`);
-      }
-      return next;
-    });
-  };
-
-  const handleBookmarkClick = () => {
-    if (!onToggleSave) return;
-    onToggleSave(book.id);
-    showToast(
-      !isSaved
-        ? `Bookmarked page ${activePageNumber} to Saved Archive`
-        : 'Removed from Saved Archive'
-    );
-  };
-
   const isNight = theme === 'night';
   const isPaper = theme === 'paper';
   const chamberBg =
@@ -981,7 +938,6 @@ export function BookReaderModal({
         : 'text-[#6A6358]';
 
   const accentInk = theme === 'night' ? 'text-[#E87A61]' : 'text-[#AA361E]';
-  const folioNumberLabel = String(Math.abs(book.id)).slice(-4).padStart(2, '0');
   const isPdfBook = loadedBook?.source === 'pdf';
   const webglAvailable = useMemo(() => hasWebGLSupport(), []);
   const leftFallbackPage =
@@ -997,8 +953,8 @@ export function BookReaderModal({
     theme === 'night' ? '#1E1D1B' : theme === 'sepia' ? '#F1E6CE' : '#FFFFFF';
 
   const fallback2DReader = (
-    <div className="mx-auto flex h-full max-w-5xl items-center justify-center px-4 pt-24 pb-28 sm:px-8">
-      <div className="grid max-h-full w-full grid-cols-1 gap-4 overflow-y-auto rounded-2xl border border-[#DFC69A]/40 bg-[#FBF7EE] p-6 text-[#1D1C16] shadow-2xl md:grid-cols-2 md:gap-8 md:p-8">
+    <div className="mx-auto flex h-full max-w-5xl items-center justify-center px-4 pt-8 pb-24 sm:px-8">
+      <div className="grid max-h-full w-full grid-cols-1 gap-4 overflow-y-auto rounded-2xl border border-[#DFC69A]/40 bg-[#FBF7EE] p-6 text-black shadow-2xl md:grid-cols-2 md:gap-8 md:p-8">
         <div>
           <p className="mb-3 text-[11px] font-bold tracking-widest uppercase text-[#AA361E]">
             {leftFallbackPage ? `Page ${leftFallbackPage.pageNumber}` : '2D Fallback Reader'}
@@ -1012,7 +968,7 @@ export function BookReaderModal({
               lazy={false}
             />
           ) : (
-            <p className="whitespace-pre-line font-serif text-sm leading-relaxed sm:text-base">
+            <p className="whitespace-pre-line font-serif text-sm font-medium leading-relaxed text-black sm:text-base">
               {leftFallbackPage?.text ||
                 (displayedSpread === 0
                   ? `${book.title}\nby ${book.author}\n\n3D WebGL acceleration is unavailable in this browser session, so pages are shown in clean 2D mode.`
@@ -1033,7 +989,7 @@ export function BookReaderModal({
               lazy={false}
             />
           ) : (
-            <p className="whitespace-pre-line font-serif text-sm leading-relaxed sm:text-base">
+            <p className="whitespace-pre-line font-serif text-sm font-medium leading-relaxed text-black sm:text-base">
               {rightFallbackPage?.text || book.summary}
             </p>
           )}
@@ -1051,495 +1007,6 @@ export function BookReaderModal({
       aria-modal="true"
       aria-label={`Reading ${book.title}`}
     >
-      {/* Floating Frosted Parchment Top Bar */}
-      <header
-        className={`pointer-events-none fixed inset-x-0 top-3 z-30 flex justify-center px-3 transition-all duration-500 sm:top-5 sm:px-6 ${isFullView ? '-translate-y-28 opacity-0' : 'translate-y-0 opacity-100'
-          }`}
-      >
-        <div
-          className={`pointer-events-auto flex w-full max-w-[1360px] items-center justify-between gap-2 rounded-2xl border px-3 py-2 shadow-[0_20px_50px_rgba(0,0,0,0.45)] backdrop-blur-xl transition-colors duration-300 sm:gap-3 sm:rounded-full sm:px-4 sm:py-2 ${hudSurface}`}
-        >
-          {/* Left: Back to Library + Archival Folio Label */}
-          <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
-            <button
-              type="button"
-              onClick={onClose}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium shadow-xs transition-all sm:px-3.5 sm:text-[13px] ${pillControlSurface}`}
-              aria-label="Back to Library"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span>Library</span>
-            </button>
-
-            <span
-              aria-hidden="true"
-              className={`hidden h-4 w-px xl:block ${isNight ? 'bg-white/15' : 'bg-[#1D1C16]/12'
-                }`}
-            />
-
-            <div
-              className={`hidden items-center gap-1.5 font-sans text-[11px] font-semibold uppercase tracking-[0.14em] xl:flex ${mutedInk}`}
-            >
-              <Book className="h-3.5 w-3.5 opacity-80" />
-              <span>Archival Folio No. {folioNumberLabel}</span>
-            </div>
-          </div>
-
-          {/* Center: Book Title, Author & Active Chapter Readout */}
-          <div className="min-w-0 flex-1 px-1 text-center sm:px-3">
-            <h1 className="truncate font-serif text-sm font-medium leading-tight sm:text-base md:text-[1.12rem]">
-              {book.title}{' '}
-              <span className={`hidden font-normal italic sm:inline ${mutedInk}`}>
-                — {book.author}
-              </span>
-            </h1>
-            <p
-              className={`mt-0.5 truncate font-sans text-[9.5px] font-semibold uppercase tracking-[0.12em] sm:text-[10.5px] ${mutedInk}`}
-            >
-              <span className={accentInk}>
-                {activeChapter?.title ?? book.genre}
-              </span>
-              <span className="mx-1.5 opacity-50">•</span>
-              <span>{spreadShortLabel}</span>
-            </p>
-          </div>
-
-          {/* Right: Theme Switcher, Typography A-/A+, Audio, Camera Studio, Close Cover & Zen Fullscreen */}
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            {/* Theme Selector (Desktop Segmented Pill) */}
-            <div
-              role="group"
-              aria-label="Reading theme"
-              className={`hidden items-center rounded-full border p-0.5 md:flex ${isNight
-                ? 'border-white/10 bg-white/6'
-                : 'border-[#1D1C16]/10 bg-[#ECE5D8]/85'
-                }`}
-            >
-              {THEMES.map((item) => {
-                const active = theme === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setTheme(item.id)}
-                    className={`cursor-pointer rounded-full px-2.5 py-1 text-[10.5px] font-bold uppercase tracking-[0.1em] transition-all ${active
-                      ? isNight
-                        ? 'bg-[#FEF9F0] text-[#1D1C16] shadow-xs'
-                        : 'bg-[#1D1C16] text-[#FEF9F0] shadow-xs'
-                      : `${mutedInk} hover:opacity-100`
-                      }`}
-                  >
-                    {item.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Compact Theme Cycle Button (Mobile / Small Tablets) */}
-            <button
-              type="button"
-              onClick={() => {
-                const idx = THEMES.findIndex((t) => t.id === theme);
-                const next = THEMES[(idx + 1) % THEMES.length]!;
-                setTheme(next.id);
-              }}
-              className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all md:hidden ${pillControlSurface}`}
-              aria-label={`Switch reading theme (current: ${theme})`}
-              title={`Theme: ${theme}`}
-            >
-              {theme === 'night' ? (
-                <Moon className="h-3.5 w-3.5" />
-              ) : theme === 'sepia' ? (
-                <ScrollText className="h-3.5 w-3.5" />
-              ) : (
-                <Sun className="h-3.5 w-3.5" />
-              )}
-            </button>
-
-            {/* Typography Scale (A- / A+) */}
-            <div
-              className={`flex items-center rounded-full border p-0.5 ${isNight
-                ? 'border-white/12 bg-white/6'
-                : 'border-[#1D1C16]/10 bg-white/75'
-                }`}
-              title={
-                isPdfBook
-                  ? 'Typography scale unavailable for scanned PDF pages'
-                  : `Typography scale (${Math.round(fontScale * 100)}%)`
-              }
-            >
-              <button
-                type="button"
-                onClick={() => handleAdjustFontScale(-FONT_SCALE_STEP)}
-                disabled={!isPdfBook && fontScale <= MIN_FONT_SCALE + 0.001}
-                className={`cursor-pointer rounded-full px-2 py-1 font-serif text-xs font-medium transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
-                  }`}
-                aria-label="Decrease typography size"
-              >
-                A-
-              </button>
-              <button
-                type="button"
-                onClick={() => handleAdjustFontScale(FONT_SCALE_STEP)}
-                disabled={!isPdfBook && fontScale >= MAX_FONT_SCALE - 0.001}
-                className={`cursor-pointer rounded-full px-2 py-1 font-serif text-sm font-medium transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
-                  }`}
-                aria-label="Increase typography size"
-              >
-                A+
-              </button>
-            </div>
-
-            {/* Zoom Controls (- / 100% / +) */}
-            <div
-              className={`hidden items-center rounded-full border p-0.5 sm:flex ${isNight
-                ? 'border-white/12 bg-white/6'
-                : 'border-[#1D1C16]/10 bg-white/75'
-                }`}
-              title={`Zoom (${Math.round(zoomLevel * 100)}%)`}
-            >
-              <button
-                type="button"
-                onClick={() => handleAdjustZoom(-ZOOM_STEP)}
-                disabled={zoomLevel <= MIN_ZOOM + 0.001}
-                className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
-                  }`}
-                aria-label="Zoom out (-)"
-              >
-                <ZoomOut className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setZoomLevel(1)}
-                className={`cursor-pointer rounded-full px-1.5 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
-                  }`}
-                title="Reset zoom to 100% (Press 0)"
-              >
-                {Math.round(zoomLevel * 100)}%
-              </button>
-              <button
-                type="button"
-                onClick={() => handleAdjustZoom(ZOOM_STEP)}
-                disabled={zoomLevel >= MAX_ZOOM - 0.001}
-                className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
-                  }`}
-                aria-label="Zoom in (+)"
-              >
-                <ZoomIn className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            {/* In-Book Full-Text Search Trigger */}
-            <button
-              type="button"
-              onClick={() => {
-                setDrawerTab('search');
-                setIsDrawerOpen(true);
-              }}
-              className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${searchQuery.trim().length >= 2
-                ? 'border-[#AA361E] bg-[#AA361E]/15 text-[#AA361E]'
-                : pillControlSurface
-                }`}
-              aria-label="Search inside book (Ctrl+F)"
-              title="Search text (Ctrl+F)"
-            >
-              <Search className="h-3.5 w-3.5" />
-            </button>
-
-            {/* Share Direct Page Link */}
-            <button
-              type="button"
-              onClick={() => {
-                void handleShareLink();
-              }}
-              className={`hidden h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all lg:inline-flex ${pillControlSurface}`}
-              aria-label="Share link to current page"
-              title="Copy link to current page"
-            >
-              <Share2 className="h-3.5 w-3.5" />
-            </button>
-
-            {/* Download Original PDF (when external PDF URL is available) */}
-            {book.contentUrl && book.contentType === 'pdf' && (
-              <a
-                href={book.contentUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                download
-                className={`hidden h-8 w-8 items-center justify-center rounded-full border transition-all lg:inline-flex ${pillControlSurface}`}
-                aria-label="Download source PDF"
-                title="Open / Download PDF"
-              >
-                <Download className="h-3.5 w-3.5" />
-              </a>
-            )}
-
-            {/* Sound Mute Toggle */}
-            <button
-              type="button"
-              onClick={handleToggleMute}
-              className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${pillControlSurface}`}
-              aria-label={isMuted ? 'Unmute page rustle audio' : 'Mute page rustle audio'}
-              title={isMuted ? 'Sound muted' : 'Sound enabled'}
-            >
-              {isMuted ? (
-                <VolumeX className="h-3.5 w-3.5" />
-              ) : (
-                <Volume2 className="h-3.5 w-3.5" />
-              )}
-            </button>
-
-            {/* Studio Camera & Flipbook Controls Popover */}
-            <div ref={studioMenuRef} className="relative">
-              <button
-                type="button"
-                onClick={() => setIsStudioMenuOpen((o) => !o)}
-                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${isViewLocked
-                  ? 'border-[#AA361E]/40 bg-[#AA361E]/15 text-[#AA361E]'
-                  : pillControlSurface
-                  }`}
-                aria-label="Flipbook studio settings"
-                title="Flipbook & camera settings"
-              >
-                {isViewLocked ? (
-                  <Lock className="h-3.5 w-3.5" />
-                ) : (
-                  <Camera className="h-3.5 w-3.5" />
-                )}
-              </button>
-
-              {isStudioMenuOpen && (
-                <div
-                  className={`absolute right-0 top-11 z-50 w-64 rounded-2xl border p-2.5 shadow-2xl backdrop-blur-xl ${hudSurface}`}
-                >
-                  <p
-                    className={`px-2 py-1 text-[10px] font-bold uppercase tracking-[0.14em] ${mutedInk}`}
-                  >
-                    Framing Preset
-                  </p>
-                  <div className="mt-1 mb-2 grid grid-cols-2 gap-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCameraView('desk');
-                        setIsStudioMenuOpen(false);
-                      }}
-                      className={`flex cursor-pointer items-center justify-center rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors ${cameraView === 'desk'
-                        ? isNight
-                          ? 'bg-[#FEF9F0] text-[#1D1C16]'
-                          : 'bg-[#1D1C16] text-[#FEF9F0]'
-                        : pillControlSurface
-                        }`}
-                    >
-                      Desk Flat
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCameraView('angled');
-                        setIsStudioMenuOpen(false);
-                      }}
-                      className={`flex cursor-pointer items-center justify-center rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors ${cameraView === 'angled'
-                        ? isNight
-                          ? 'bg-[#FEF9F0] text-[#1D1C16]'
-                          : 'bg-[#1D1C16] text-[#FEF9F0]'
-                        : pillControlSurface
-                        }`}
-                    >
-                      3D Tilt
-                    </button>
-                  </div>
-
-                  <p
-                    className={`px-2 py-1 text-[10px] font-bold uppercase tracking-[0.14em] ${mutedInk}`}
-                  >
-                    Binding &amp; Layout
-                  </p>
-                  <div className="mt-1 mb-2 grid grid-cols-2 gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setCoverStyle('hardcover')}
-                      className={`flex cursor-pointer items-center justify-center rounded-xl px-2 py-1.5 text-xs font-medium transition-colors ${coverStyle === 'hardcover'
-                        ? isNight
-                          ? 'bg-[#FEF9F0] text-[#1D1C16]'
-                          : 'bg-[#1D1C16] text-[#FEF9F0]'
-                        : pillControlSurface
-                        }`}
-                    >
-                      Hardcover
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCoverStyle('softcover')}
-                      className={`flex cursor-pointer items-center justify-center rounded-xl px-2 py-1.5 text-xs font-medium transition-colors ${coverStyle === 'softcover'
-                        ? isNight
-                          ? 'bg-[#FEF9F0] text-[#1D1C16]'
-                          : 'bg-[#1D1C16] text-[#FEF9F0]'
-                        : pillControlSurface
-                        }`}
-                    >
-                      Paperback
-                    </button>
-                  </div>
-
-                  <div className="mb-2 grid grid-cols-3 gap-1">
-                    {(['auto', 'double', 'single'] as const).map((modeOption) => (
-                      <button
-                        key={modeOption}
-                        type="button"
-                        onClick={() => setDisplayModePref(modeOption)}
-                        className={`flex cursor-pointer items-center justify-center rounded-xl px-2 py-1.5 text-[11px] font-medium capitalize transition-colors ${displayModePref === modeOption
-                          ? isNight
-                            ? 'bg-[#FEF9F0] text-[#1D1C16]'
-                            : 'bg-[#1D1C16] text-[#FEF9F0]'
-                          : pillControlSurface
-                          }`}
-                      >
-                        {modeOption === 'double' ? 'Spread' : modeOption}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="mb-2 grid grid-cols-2 gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setDirection('ltr')}
-                      className={`flex cursor-pointer items-center justify-center rounded-xl px-2 py-1.5 text-[11px] font-medium transition-colors ${direction === 'ltr'
-                        ? isNight
-                          ? 'bg-[#FEF9F0] text-[#1D1C16]'
-                          : 'bg-[#1D1C16] text-[#FEF9F0]'
-                        : pillControlSurface
-                        }`}
-                    >
-                      LTR (Left→Right)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDirection('rtl')}
-                      className={`flex cursor-pointer items-center justify-center rounded-xl px-2 py-1.5 text-[11px] font-medium transition-colors ${direction === 'rtl'
-                        ? isNight
-                          ? 'bg-[#FEF9F0] text-[#1D1C16]'
-                          : 'bg-[#1D1C16] text-[#FEF9F0]'
-                        : pillControlSurface
-                        }`}
-                    >
-                      RTL (Manga)
-                    </button>
-                  </div>
-
-                  <p
-                    className={`px-2 py-1 text-[10px] font-bold uppercase tracking-[0.14em] ${mutedInk}`}
-                  >
-                    Camera Stage
-                  </p>
-                  <div className="mt-1 grid grid-cols-2 gap-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setInteractionMode('orbit');
-                        setIsStudioMenuOpen(false);
-                      }}
-                      className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${interactionMode === 'orbit'
-                        ? isNight
-                          ? 'bg-[#FEF9F0] text-[#1D1C16]'
-                          : 'bg-[#1D1C16] text-[#FEF9F0]'
-                        : pillControlSurface
-                        }`}
-                    >
-                      <BookOpen className="h-3.5 w-3.5" />
-                      <span>Orbit</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setInteractionMode('pan');
-                        setIsStudioMenuOpen(false);
-                      }}
-                      className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${interactionMode === 'pan'
-                        ? isNight
-                          ? 'bg-[#FEF9F0] text-[#1D1C16]'
-                          : 'bg-[#1D1C16] text-[#FEF9F0]'
-                        : pillControlSurface
-                        }`}
-                    >
-                      <Move className="h-3.5 w-3.5" />
-                      <span>Pan</span>
-                    </button>
-                  </div>
-
-                  <div className="mt-1.5 flex flex-col gap-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsViewLocked((v) => {
-                          showToast(!v ? 'Camera view locked' : 'Camera view unlocked');
-                          return !v;
-                        });
-                        setIsStudioMenuOpen(false);
-                      }}
-                      className={`flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${pillControlSurface}`}
-                    >
-                      <span className="flex items-center gap-2">
-                        {isViewLocked ? (
-                          <Lock className="h-3.5 w-3.5 text-[#AA361E]" />
-                        ) : (
-                          <Unlock className="h-3.5 w-3.5" />
-                        )}
-                        {isViewLocked ? 'Unlock Camera' : 'Lock Camera'}
-                      </span>
-                      <span className={`text-[10px] ${mutedInk}`}>
-                        {isViewLocked ? 'Fixed' : 'Free'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setResetCameraNonce((n) => n + 1);
-                        setIsStudioMenuOpen(false);
-                        showToast('Camera angle restored');
-                      }}
-                      className={`flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${pillControlSurface}`}
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" />
-                      <span>Reset Camera Angle</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Close / Open Cover Toggle */}
-            <button
-              type="button"
-              onClick={() => {
-                setIsClosedCover((c) => !c);
-                pageRustleAudio.playFlip(isClosedCover ? 'forward' : 'backward');
-              }}
-              className={`hidden cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all sm:inline-flex ${isClosedCover
-                ? 'border-[#AA361E] bg-[#AA361E] text-white'
-                : pillControlSurface
-                }`}
-              title={isClosedCover ? 'Open Folio' : 'Close Cover'}
-            >
-              <BookOpen className="h-3.5 w-3.5" />
-              <span>{isClosedCover ? 'Open Book' : 'Close Cover'}</span>
-            </button>
-
-            {/* Zen Fullscreen Toggle */}
-            <button
-              type="button"
-              onClick={() => setIsFullView(true)}
-              className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${pillControlSurface}`}
-              aria-label="Enter Zen Full View"
-              title="Full View (Press F)"
-            >
-              <Maximize2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-      </header>
-
       {/* Exit Zen Full View Floating Button */}
       <button
         type="button"
@@ -1557,7 +1024,7 @@ export function BookReaderModal({
 
       {/* Main 3D Exhibition Stage */}
       <main
-        className={`relative h-full w-full flex-1 overflow-hidden ${isFullView ? 'pt-0 pb-0' : 'pt-[70px] pb-[64px]'}`}
+        className={`relative h-full w-full flex-1 overflow-hidden ${isFullView ? 'pt-0 pb-0' : 'pt-2 pb-[70px]'}`}
       >
         {isLoading && (
           <div
@@ -1622,16 +1089,17 @@ export function BookReaderModal({
                   theme={theme}
                   fontScale={fontScale}
                   cameraView={cameraView}
-                  coverStyle={coverStyle}
+                  coverStyle="hardcover"
                   displayMode={effectiveDisplayMode}
                   direction={direction}
                   pageAspectRatio={loadedBook.pageAspectRatio}
                   zoomLevel={zoomLevel}
+                  zoomNonce={zoomNonce}
+                  onLiveZoomChange={setLiveZoom}
                   pageHighlights={activeHighlights}
                   isClosedCover={isClosedCover}
                   isFullView={isFullView}
                   isViewLocked={isViewLocked}
-                  interactionMode={interactionMode}
                   resetCameraNonce={resetCameraNonce}
                   jumpNonce={jumpNonce}
                   onFlipNext={handleFlipNext}
@@ -1756,205 +1224,144 @@ export function BookReaderModal({
         </div>
       )}
 
-      {/* Floating Frosted Parchment Bottom Reading HUD */}
+      {/* Single Unified Floating Bottom Reading Bar */}
       {!isLoading && !loadError && loadedBook && (
         <footer
-          className={`pointer-events-none fixed inset-x-0 bottom-3.5 z-30 flex justify-center px-3 transition-all duration-500 sm:bottom-5 sm:px-6 ${isFullView ? 'translate-y-28 opacity-0' : 'translate-y-0 opacity-100'
+          className={`pointer-events-none fixed inset-x-0 bottom-3 z-30 flex justify-center px-3 transition-all duration-500 sm:bottom-4 sm:px-5 ${isFullView ? 'translate-y-28 opacity-0' : 'translate-y-0 opacity-100'
             }`}
         >
           <div
-            className={`pointer-events-auto flex w-full max-w-[1060px] flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-2xl border px-3.5 py-2.5 shadow-[0_24px_60px_rgba(0,0,0,0.52)] backdrop-blur-xl transition-colors duration-300 md:flex-nowrap md:rounded-full md:px-4 md:py-2 ${hudSurface}`}
+            className={`pointer-events-auto flex w-full max-w-[1380px] flex-wrap items-center justify-between gap-x-2.5 gap-y-2 rounded-2xl border px-3 py-2 shadow-[0_24px_60px_rgba(0,0,0,0.48)] backdrop-blur-xl transition-colors duration-300 xl:flex-nowrap xl:rounded-full xl:px-3.5 ${hudSurface}`}
           >
-            {/* Archive Save + Page Bookmark + Auto-Flip */}
-            <div className="flex shrink-0 items-center gap-1.5">
-              {onToggleSave && (
-                <button
-                  type="button"
-                  onClick={handleBookmarkClick}
-                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-semibold transition-all ${isSaved
-                    ? 'border-[#AA361E] bg-[#AA361E] text-white shadow-xs'
-                    : pillControlSurface
-                    }`}
-                  aria-pressed={isSaved}
-                  aria-label={isSaved ? 'Bookmarked in archive' : 'Bookmark book'}
-                >
-                  <Bookmark
-                    className="h-3.5 w-3.5"
-                    fill={isSaved ? 'currentColor' : 'none'}
-                  />
-                  <span className="hidden lg:inline">
-                    {isSaved ? 'Saved' : 'Save'}
+            {/* Left: Library Back + Compact Title & Page Progress */}
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold shadow-xs transition-all sm:px-3 ${pillControlSurface}`}
+                aria-label="Back to Library"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Library</span>
+              </button>
+
+              <div className="hidden min-w-0 leading-tight 2xl:block">
+                <p className="max-w-[140px] truncate font-serif text-[13px] font-semibold">
+                  {book.title}
+                </p>
+                <p className={`max-w-[140px] truncate text-[10px] ${mutedInk}`}>
+                  {activeChapter?.title ?? book.genre}
+                </p>
+              </div>
+
+              <div className="leading-tight">
+                <div className="flex items-center gap-1 text-xs font-medium">
+                  <span>
+                    {isClosedCover
+                      ? 'Cover'
+                      : displayedSpread === 0 || activePageNumber === spreadRightPage
+                        ? `P. ${activePageNumber}`
+                        : `Pp. ${activePageNumber}–${spreadRightPage}`}
                   </span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={handleToggleCurrentPageBookmark}
-                className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-all ${isCurrentPageBookmarked
-                  ? 'border-[#AA361E]/50 bg-[#AA361E]/15 text-[#AA361E] dark:border-[#E0A96D]/50 dark:text-[#E0A96D]'
-                  : pillControlSurface
-                  }`}
-                aria-label={
-                  isCurrentPageBookmarked
-                    ? `Remove bookmark on page ${activePageNumber}`
-                    : `Bookmark page ${activePageNumber}`
-                }
-                title={
-                  isCurrentPageBookmarked
-                    ? `Page ${activePageNumber} bookmarked`
-                    : `Bookmark page ${activePageNumber}`
-                }
-              >
-                {isCurrentPageBookmarked ? (
-                  <BookmarkCheck className="h-3.5 w-3.5" />
-                ) : (
-                  <Bookmark className="h-3.5 w-3.5" />
-                )}
-                {pageBookmarks.length > 0 && (
-                  <span className="font-mono text-[10px]">{pageBookmarks.length}</span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setAutoFlipEnabled((prev) => {
-                    const next = !prev;
-                    showToast(next ? 'Auto-flip enabled (4.5s)' : 'Auto-flip paused');
-                    return next;
-                  });
-                }}
-                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${autoFlipEnabled
-                  ? 'border-[#AA361E] bg-[#AA361E] text-white'
-                  : pillControlSurface
-                  }`}
-                aria-label={autoFlipEnabled ? 'Pause auto-flip' : 'Start auto-flip'}
-                title={autoFlipEnabled ? 'Pause auto-flip' : 'Auto-flip pages'}
-              >
-                {autoFlipEnabled ? (
-                  <Pause className="h-3.5 w-3.5" />
-                ) : (
-                  <Play className="h-3.5 w-3.5" />
-                )}
-              </button>
-            </div>
-
-            {/* Spread Progress + Remaining Time Readout */}
-            <div className="shrink-0 leading-tight">
-              <div className="flex items-center gap-1.5 text-xs font-medium sm:text-[13px]">
-                <span>
-                  {isClosedCover
-                    ? 'Cover'
-                    : displayedSpread === 0 || activePageNumber === spreadRightPage
-                      ? `Page ${activePageNumber}`
-                      : `Pages ${activePageNumber}–${spreadRightPage}`}
-                </span>
-                <span className={mutedInk}>of {totalPages}</span>
-                <span className={`font-semibold tabular-nums ${accentInk}`}>
-                  ({progressPercent}%)
-                </span>
-              </div>
-              <p className={`hidden text-[10.5px] sm:block ${mutedInk}`}>
-                {activeChapter
-                  ? `~${minsRemainingInChapter} min left in ${activeChapter.title.length > 26
-                    ? `${activeChapter.title.slice(0, 24)}…`
-                    : activeChapter.title
-                  }`
-                  : `${book.genre} Folio`}
-              </p>
-            </div>
-
-            {/* Scrubber Rail with Hover Spread Preview & Live Chapter Tick Marks */}
-            <div className="relative order-last flex h-7 w-full items-center md:order-none md:min-w-[160px] md:flex-1">
-              {hoverScrubSpread !== null && totalSpreads > 1 && (
-                <div
-                  className={`pointer-events-none absolute bottom-9 z-40 -translate-x-1/2 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-[11px] font-medium shadow-xl backdrop-blur-md ${hudSurface}`}
-                  style={{
-                    left: `${Math.min(94, Math.max(6, (hoverScrubSpread / (totalSpreads - 1)) * 100))}%`,
-                  }}
-                >
-                  {effectiveDisplayMode === 'single'
-                    ? `Page ${Math.min(totalPages, hoverScrubSpread + 1)}`
-                    : hoverScrubSpread === 0
-                      ? 'Title Leaf · P. 1'
-                      : `Pages ${Math.min(totalPages, hoverScrubSpread * 2)}–${Math.min(totalPages, hoverScrubSpread * 2 + 1)}`}
+                  <span className={mutedInk}>/{totalPages}</span>
+                  <span className={`font-semibold tabular-nums ${accentInk}`}>
+                    ({progressPercent}%)
+                  </span>
                 </div>
-              )}
-
-              <div
-                aria-hidden="true"
-                className={`relative h-1.5 w-full rounded-full ${isNight ? 'bg-white/12' : 'bg-[#D6CFC3]'
-                  }`}
-              >
-                <div
-                  className="h-full rounded-full bg-[#AA361E] transition-[width] duration-75"
-                  style={{ width: `${sliderPercent}%` }}
-                />
-
-                {/* Chapter Tick Marks */}
-                {totalSpreads > 2 &&
-                  chapters.slice(1, 20).map((ch) => {
-                    const tickPct =
-                      (Math.min(totalSpreads - 1, ch.spreadIndex) / (totalSpreads - 1)) * 100;
-                    return (
-                      <span
-                        key={ch.id}
-                        title={`${ch.title} (P. ${ch.startPage})`}
-                        className={`pointer-events-none absolute top-1/2 h-2 w-0.5 -translate-y-1/2 rounded-full ${isNight ? 'bg-white/35' : 'bg-[#1D1C16]/25'
-                          }`}
-                        style={{ left: `${tickPct}%` }}
-                      />
-                    );
-                  })}
+                <p className={`hidden text-[10px] sm:block xl:hidden 2xl:block ${mutedInk}`}>
+                  {activeChapter ? `~${minsRemainingInChapter}m left` : book.genre}
+                </p>
               </div>
-
-              <input
-                type="range"
-                min={0}
-                max={Math.max(0, totalSpreads - 1)}
-                step={1}
-                value={displayedSpread}
-                onMouseMove={(event) => {
-                  if (totalSpreads <= 1) return;
-                  const rect = event.currentTarget.getBoundingClientRect();
-                  const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width)));
-                  setHoverScrubSpread(Math.round(ratio * (totalSpreads - 1)));
-                }}
-                onMouseLeave={() => setHoverScrubSpread(null)}
-                onChange={(event) => {
-                  const nextSpread = Number(event.target.value);
-                  sliderPreviewRef.current = nextSpread;
-                  setSliderPreviewSpread(nextSpread);
-                  setHoverScrubSpread(nextSpread);
-                  if (sliderDebounceRef.current !== null) {
-                    window.clearTimeout(sliderDebounceRef.current);
-                  }
-                  sliderDebounceRef.current = window.setTimeout(() => {
-                    commitSliderPreview();
-                  }, 140);
-                }}
-                onPointerUp={() => {
-                  setHoverScrubSpread(null);
-                  commitSliderPreview();
-                }}
-                onKeyUp={commitSliderPreview}
-                aria-label="Scrub through spreads"
-                className="voluma-scrubber absolute inset-0 h-full w-full cursor-pointer appearance-none bg-transparent"
-              />
             </div>
 
-            {/* Quick-Jump Go To Page Form + Thumbnails + Contents Trigger */}
-            <div className="flex shrink-0 items-center gap-1.5">
-              <form
-                onSubmit={handleGoToSubmit}
-                className="flex items-center gap-1.5 text-xs"
-              >
+            {/* Center: Compact Scrubber Slider + Go To Page */}
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="relative flex h-7 w-24 shrink-0 items-center sm:w-28 lg:w-32 xl:w-36">
+                {hoverScrubSpread !== null && totalSpreads > 1 && (
+                  <div
+                    className={`pointer-events-none absolute bottom-9 z-40 -translate-x-1/2 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-[11px] font-medium shadow-xl backdrop-blur-md ${hudSurface}`}
+                    style={{
+                      left: `${Math.min(94, Math.max(6, (hoverScrubSpread / (totalSpreads - 1)) * 100))}%`,
+                    }}
+                  >
+                    {effectiveDisplayMode === 'single'
+                      ? `Page ${Math.min(totalPages, hoverScrubSpread + 1)}`
+                      : hoverScrubSpread === 0
+                        ? 'Title Leaf · P. 1'
+                        : `Pages ${Math.min(totalPages, hoverScrubSpread * 2)}–${Math.min(totalPages, hoverScrubSpread * 2 + 1)}`}
+                  </div>
+                )}
+
+                <div
+                  aria-hidden="true"
+                  className={`relative h-1.5 w-full rounded-full ${isNight ? 'bg-white/12' : 'bg-[#D6CFC3]'
+                    }`}
+                >
+                  <div
+                    className="h-full rounded-full bg-[#AA361E] transition-[width] duration-75"
+                    style={{ width: `${sliderPercent}%` }}
+                  />
+
+                  {totalSpreads > 2 &&
+                    chapters.slice(1, 20).map((ch) => {
+                      const tickPct =
+                        (Math.min(totalSpreads - 1, ch.spreadIndex) / (totalSpreads - 1)) * 100;
+                      return (
+                        <span
+                          key={ch.id}
+                          title={`${ch.title} (P. ${ch.startPage})`}
+                          className={`pointer-events-none absolute top-1/2 h-2 w-0.5 -translate-y-1/2 rounded-full ${isNight ? 'bg-white/35' : 'bg-[#1D1C16]/25'
+                            }`}
+                          style={{ left: `${tickPct}%` }}
+                        />
+                      );
+                    })}
+                </div>
+
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(0, totalSpreads - 1)}
+                  step={1}
+                  value={displayedSpread}
+                  onMouseMove={(event) => {
+                    if (totalSpreads <= 1) return;
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    const ratio = Math.max(
+                      0,
+                      Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width))
+                    );
+                    setHoverScrubSpread(Math.round(ratio * (totalSpreads - 1)));
+                  }}
+                  onMouseLeave={() => setHoverScrubSpread(null)}
+                  onChange={(event) => {
+                    const nextSpread = Number(event.target.value);
+                    sliderPreviewRef.current = nextSpread;
+                    setSliderPreviewSpread(nextSpread);
+                    setHoverScrubSpread(nextSpread);
+                    if (sliderDebounceRef.current !== null) {
+                      window.clearTimeout(sliderDebounceRef.current);
+                    }
+                    sliderDebounceRef.current = window.setTimeout(() => {
+                      commitSliderPreview();
+                    }, 140);
+                  }}
+                  onPointerUp={() => {
+                    setHoverScrubSpread(null);
+                    commitSliderPreview();
+                  }}
+                  onKeyUp={commitSliderPreview}
+                  aria-label="Scrub through spreads"
+                  className="voluma-scrubber absolute inset-0 h-full w-full cursor-pointer appearance-none bg-transparent"
+                />
+              </div>
+
+              <form onSubmit={handleGoToSubmit} className="flex items-center gap-1 text-xs">
                 <label
                   htmlFor="reader-goto-page"
                   className={`hidden font-medium lg:inline ${mutedInk}`}
                 >
-                  Go to
+                  Go
                 </label>
                 <input
                   id="reader-goto-page"
@@ -1977,27 +1384,154 @@ export function BookReaderModal({
                     }
                   }}
                   aria-label="Jump to page number"
-                  className={`w-12 rounded-full border px-2 py-1 text-center font-mono text-xs font-semibold outline-none transition focus:border-[#AA361E] ${isNight
+                  className={`w-11 rounded-full border px-1.5 py-0.5 text-center font-mono text-[11px] font-semibold outline-none transition focus:border-[#AA361E] ${isNight
                     ? 'border-white/15 bg-white/8 text-white'
                     : 'border-[#1D1C16]/15 bg-white text-[#1D1C16]'
                     }`}
                 />
-                <span className={`font-mono text-[11px] ${mutedInk}`}>
-                  / {totalPages}
-                </span>
               </form>
+            </div>
 
+            {/* Right: Reader Themes, Font Size, Zoom, Search, Drawers, Audio, Studio Settings, Cover & Zen */}
+            <div className="flex shrink-0 items-center gap-1.5">
+              {/* Theme Selector (Desktop) */}
+              <div
+                role="group"
+                aria-label="Reading theme"
+                className={`hidden items-center rounded-full border p-0.5 md:flex ${isNight
+                  ? 'border-white/10 bg-white/6'
+                  : 'border-[#1D1C16]/10 bg-[#ECE5D8]/85'
+                  }`}
+              >
+                {THEMES.map((item) => {
+                  const active = theme === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setTheme(item.id)}
+                      className={`cursor-pointer rounded-full px-2 py-1 text-[10px] font-bold uppercase tracking-[0.08em] transition-all ${active
+                        ? isNight
+                          ? 'bg-[#FEF9F0] text-[#1D1C16] shadow-xs'
+                          : 'bg-[#1D1C16] text-[#FEF9F0] shadow-xs'
+                        : `${mutedInk} hover:opacity-100`
+                        }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Compact Theme Cycle (Mobile) */}
               <button
                 type="button"
                 onClick={() => {
-                  setDrawerTab('thumbnails');
+                  const idx = THEMES.findIndex((t) => t.id === theme);
+                  const next = THEMES[(idx + 1) % THEMES.length]!;
+                  setTheme(next.id);
+                }}
+                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all md:hidden ${pillControlSurface}`}
+                aria-label={`Switch reading theme (current: ${theme})`}
+                title={`Theme: ${theme}`}
+              >
+                {theme === 'night' ? (
+                  <Moon className="h-3.5 w-3.5" />
+                ) : theme === 'sepia' ? (
+                  <ScrollText className="h-3.5 w-3.5" />
+                ) : (
+                  <Sun className="h-3.5 w-3.5" />
+                )}
+              </button>
+
+              {/* Typography Scale (A- / A+) */}
+              <div
+                className={`flex items-center rounded-full border p-0.5 ${isNight
+                  ? 'border-white/12 bg-white/6'
+                  : 'border-[#1D1C16]/10 bg-white/75'
+                  }`}
+                title={
+                  isPdfBook
+                    ? 'Typography scale unavailable for scanned PDF pages'
+                    : `Typography scale (${Math.round(fontScale * 100)}%)`
+                }
+              >
+                <button
+                  type="button"
+                  onClick={() => handleAdjustFontScale(-FONT_SCALE_STEP)}
+                  disabled={!isPdfBook && fontScale <= MIN_FONT_SCALE + 0.001}
+                  className={`cursor-pointer rounded-full px-1.5 py-0.5 font-serif text-[11px] font-semibold transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
+                    }`}
+                  aria-label="Decrease typography size"
+                >
+                  A-
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAdjustFontScale(FONT_SCALE_STEP)}
+                  disabled={!isPdfBook && fontScale >= MAX_FONT_SCALE - 0.001}
+                  className={`cursor-pointer rounded-full px-1.5 py-0.5 font-serif text-xs font-semibold transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
+                    }`}
+                  aria-label="Increase typography size"
+                >
+                  A+
+                </button>
+              </div>
+
+              {/* Zoom Controls (- / 120% / +) */}
+              <div
+                className={`hidden items-center rounded-full border p-0.5 sm:flex ${isNight
+                  ? 'border-white/12 bg-white/6'
+                  : 'border-[#1D1C16]/10 bg-white/75'
+                  }`}
+                title={`Zoom (${Math.round(liveZoom * 100)}%)`}
+              >
+                <button
+                  type="button"
+                  onClick={() => handleAdjustZoom(-ZOOM_STEP)}
+                  disabled={liveZoom <= MIN_ZOOM + 0.005}
+                  className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
+                    }`}
+                  aria-label="Zoom out (-)"
+                >
+                  <ZoomOut className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetZoom}
+                  className={`cursor-pointer rounded-full px-1 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
+                    }`}
+                  title="Reset zoom to 100% (Press 0)"
+                >
+                  {Math.round(liveZoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAdjustZoom(ZOOM_STEP)}
+                  disabled={liveZoom >= MAX_ZOOM - 0.005}
+                  className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
+                    }`}
+                  aria-label="Zoom in (+)"
+                >
+                  <ZoomIn className="h-3 w-3" />
+                </button>
+              </div>
+
+              {/* Search & Contents (TOC + Thumbnails inside drawer) */}
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerTab('search');
                   setIsDrawerOpen(true);
                 }}
-                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${pillControlSurface}`}
-                aria-label="Browse Page Thumbnails"
-                title="Page Thumbnails"
+                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${searchQuery.trim().length >= 2
+                  ? 'border-[#AA361E] bg-[#AA361E]/15 text-[#AA361E]'
+                  : pillControlSurface
+                  }`}
+                aria-label="Search inside book (Ctrl+F)"
+                title="Search text (Ctrl+F)"
               >
-                <Grid className="h-3.5 w-3.5" />
+                <Search className="h-3.5 w-3.5" />
               </button>
 
               <button
@@ -2007,10 +1541,229 @@ export function BookReaderModal({
                   setIsDrawerOpen(true);
                 }}
                 className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${pillControlSurface}`}
-                aria-label="Open Contents, Bookmarks & Search"
-                title="Contents, Bookmarks & Search"
+                aria-label="Open Contents, Thumbnails & Search"
+                title="Contents & Thumbnails"
               >
-                <List className="h-4 w-4" />
+                <List className="h-3.5 w-3.5" />
+              </button>
+
+              {/* Sound Mute Toggle */}
+              <button
+                type="button"
+                onClick={handleToggleMute}
+                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${pillControlSurface}`}
+                aria-label={isMuted ? 'Unmute page rustle audio' : 'Mute page rustle audio'}
+                title={isMuted ? 'Sound muted' : 'Sound enabled'}
+              >
+                {isMuted ? (
+                  <VolumeX className="h-3.5 w-3.5" />
+                ) : (
+                  <Volume2 className="h-3.5 w-3.5" />
+                )}
+              </button>
+
+              {/* Upward Studio Camera & Layout Popover */}
+              <div ref={studioMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setIsStudioMenuOpen((o) => !o)}
+                  className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${isViewLocked
+                    ? 'border-[#AA361E]/40 bg-[#AA361E]/15 text-[#AA361E]'
+                    : pillControlSurface
+                    }`}
+                  aria-label="Flipbook studio settings"
+                  title="Camera & layout settings"
+                >
+                  {isViewLocked ? (
+                    <Lock className="h-3.5 w-3.5" />
+                  ) : (
+                    <Camera className="h-3.5 w-3.5" />
+                  )}
+                </button>
+
+                {isStudioMenuOpen && (
+                  <div
+                    className={`absolute right-0 bottom-11 z-50 w-64 rounded-2xl border p-2.5 shadow-2xl backdrop-blur-xl ${hudSurface}`}
+                  >
+                    <p
+                      className={`px-2 py-1 text-[10px] font-bold uppercase tracking-[0.14em] ${mutedInk}`}
+                    >
+                      Framing Preset
+                    </p>
+                    <div className="mt-1 mb-2 grid grid-cols-2 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCameraView('desk');
+                          setIsStudioMenuOpen(false);
+                        }}
+                        className={`flex cursor-pointer items-center justify-center rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors ${cameraView === 'desk'
+                          ? isNight
+                            ? 'bg-[#FEF9F0] text-[#1D1C16]'
+                            : 'bg-[#1D1C16] text-[#FEF9F0]'
+                          : pillControlSurface
+                          }`}
+                      >
+                        Desk Flat
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCameraView('angled');
+                          setIsStudioMenuOpen(false);
+                        }}
+                        className={`flex cursor-pointer items-center justify-center rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors ${cameraView === 'angled'
+                          ? isNight
+                            ? 'bg-[#FEF9F0] text-[#1D1C16]'
+                            : 'bg-[#1D1C16] text-[#FEF9F0]'
+                          : pillControlSurface
+                          }`}
+                      >
+                        3D Tilt
+                      </button>
+                    </div>
+
+                    <p
+                      className={`px-2 py-1 text-[10px] font-bold uppercase tracking-[0.14em] ${mutedInk}`}
+                    >
+                      Layout &amp; Direction
+                    </p>
+                    <div className="mt-1 mb-2 grid grid-cols-2 gap-1">
+                      {(['double', 'single'] as const).map((modeOption) => (
+                        <button
+                          key={modeOption}
+                          type="button"
+                          onClick={() => setDisplayModePref(modeOption)}
+                          className={`flex cursor-pointer items-center justify-center rounded-xl px-2 py-1.5 text-[11px] font-medium capitalize transition-colors ${effectiveDisplayMode === modeOption
+                            ? isNight
+                              ? 'bg-[#FEF9F0] text-[#1D1C16]'
+                              : 'bg-[#1D1C16] text-[#FEF9F0]'
+                            : pillControlSurface
+                            }`}
+                        >
+                          {modeOption === 'double' ? 'Spread' : 'Single'}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="mb-2 grid grid-cols-2 gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setDirection('ltr')}
+                        className={`flex cursor-pointer items-center justify-center rounded-xl px-2 py-1.5 text-[11px] font-medium transition-colors ${direction === 'ltr'
+                          ? isNight
+                            ? 'bg-[#FEF9F0] text-[#1D1C16]'
+                            : 'bg-[#1D1C16] text-[#FEF9F0]'
+                          : pillControlSurface
+                          }`}
+                      >
+                        LTR (Left→Right)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDirection('rtl')}
+                        className={`flex cursor-pointer items-center justify-center rounded-xl px-2 py-1.5 text-[11px] font-medium transition-colors ${direction === 'rtl'
+                          ? isNight
+                            ? 'bg-[#FEF9F0] text-[#1D1C16]'
+                            : 'bg-[#1D1C16] text-[#FEF9F0]'
+                          : pillControlSurface
+                          }`}
+                      >
+                        RTL (Manga)
+                      </button>
+                    </div>
+
+                    <p
+                      className={`px-2 py-1 text-[10px] font-bold uppercase tracking-[0.14em] ${mutedInk}`}
+                    >
+                      Orbit + Pan Controls
+                    </p>
+                    <p className={`mb-2 px-2 text-[10.5px] leading-snug ${mutedInk}`}>
+                      Left-drag: Orbit · Right / Space / Shift-drag: Pan · Scroll: Zoom
+                    </p>
+
+                    <div className="flex flex-col gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsViewLocked((v) => {
+                            showToast(!v ? 'Camera view locked' : 'Camera view unlocked');
+                            return !v;
+                          });
+                          setIsStudioMenuOpen(false);
+                        }}
+                        className={`flex cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${pillControlSurface}`}
+                      >
+                        <span className="flex items-center gap-2">
+                          {isViewLocked ? (
+                            <Lock className="h-3.5 w-3.5 text-[#AA361E]" />
+                          ) : (
+                            <Unlock className="h-3.5 w-3.5" />
+                          )}
+                          {isViewLocked ? 'Unlock Camera' : 'Lock Camera'}
+                        </span>
+                        <span className={`text-[10px] ${mutedInk}`}>
+                          {isViewLocked ? 'Fixed' : 'Free'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResetCameraNonce((n) => n + 1);
+                          setIsStudioMenuOpen(false);
+                          showToast('Camera angle restored');
+                        }}
+                        className={`flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${pillControlSurface}`}
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        <span>Reset Camera Angle</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsStudioMenuOpen(false);
+                          void handleShareLink();
+                        }}
+                        className={`flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${pillControlSurface}`}
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                        <span>Copy Page Link</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Close / Open Cover Toggle */}
+              <button
+                type="button"
+                onClick={() => {
+                  setIsClosedCover((c) => !c);
+                  pageRustleAudio.playFlip(isClosedCover ? 'forward' : 'backward');
+                }}
+                className={`hidden h-8 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-all sm:inline-flex ${isClosedCover
+                  ? 'border-[#AA361E] bg-[#AA361E] text-white'
+                  : pillControlSurface
+                  }`}
+                title={isClosedCover ? 'Open Book' : 'Close Cover'}
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                <span className="hidden lg:inline">
+                  {isClosedCover ? 'Open Book' : 'Close Cover'}
+                </span>
+              </button>
+
+              {/* Zen Fullscreen Toggle */}
+              <button
+                type="button"
+                onClick={() => setIsFullView(true)}
+                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${pillControlSurface}`}
+                aria-label="Enter Zen Full View"
+                title="Full View (Press F)"
+              >
+                <Maximize2 className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
