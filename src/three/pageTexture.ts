@@ -2,6 +2,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import * as THREE from 'three';
 import type { BookEntry, BookPage, ReadingTheme } from '../types/book';
 import { createEditorialPlateDataUrl } from '../utils/editorialPlates';
+import { getCachedCoverImage, preloadCoverImage } from './coverImageCache';
 
 export const PAGE_LOGICAL_WIDTH = 1024;
 export const PAGE_LOGICAL_HEIGHT = 1440;
@@ -939,34 +940,50 @@ export function createPageBlockEdgeTexture(
 ): THREE.CanvasTexture {
   const size = 512;
   const [canvas, ctx] = createCanvas(size, size);
-  const palette = THEME_PALETTES[theme];
+  const baseColor =
+    theme === 'night' ? '#24211E' : theme === 'sepia' ? '#DAC198' : '#ECE8DF';
 
-  ctx.fillStyle = palette.paperEdge;
+  ctx.fillStyle = baseColor;
   ctx.fillRect(0, 0, size, size);
 
-  const darkAlphaBase = theme === 'night' ? 0.42 : theme === 'sepia' ? 0.2 : 0.24;
-  const lightFill =
-    theme === 'night'
-      ? 'rgba(255,250,240,0.08)'
-      : theme === 'sepia'
-        ? 'rgba(255,248,232,0.45)'
-        : 'rgba(255,255,255,0.85)';
+  const darkAlphaBase = theme === 'night' ? 0.48 : theme === 'sepia' ? 0.22 : 0.2;
+  const lightAlphaBase = theme === 'night' ? 0.08 : theme === 'sepia' ? 0.36 : 0.72;
 
+  // Individual micro-sheet lines + clustered signature folds with subtle organic horizontal fiber variation
   let seed = 4242;
   for (let y = 0; y < size; y += 2) {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     const shade = (seed % 100) / 100;
-    ctx.fillStyle = `rgba(0,0,0,${(darkAlphaBase + shade * 0.14).toFixed(3)})`;
+    const isSignatureSeam = y % 28 === 0;
+    const lineAlpha = isSignatureSeam ? darkAlphaBase + 0.16 : darkAlphaBase + shade * 0.12;
+    ctx.fillStyle = `rgba(28,22,16,${lineAlpha.toFixed(3)})`;
     ctx.fillRect(0, y, size, 1);
-    ctx.fillStyle = lightFill;
+
+    ctx.fillStyle = `rgba(255,253,247,${(lightAlphaBase + shade * 0.16).toFixed(3)})`;
     ctx.fillRect(0, y + 1, size, 1);
+
+    // Subtle organic fiber breaks along sheet edges so layers feel cut from real paper
+    for (let k = 0; k < 6; k++) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const fx = seed % size;
+      const fw = 12 + (seed % 48);
+      ctx.fillStyle = `rgba(40,32,22,${(0.05 + (seed % 10) * 0.008).toFixed(3)})`;
+      ctx.fillRect(fx, y, fw, 1);
+    }
   }
+
+  // Subtle ambient occlusion near the bottom board edge (v = 0 side)
+  const bottomShade = ctx.createLinearGradient(0, size * 0.78, 0, size);
+  bottomShade.addColorStop(0, 'rgba(0,0,0,0)');
+  bottomShade.addColorStop(1, theme === 'night' ? 'rgba(0,0,0,0.4)' : 'rgba(30,24,18,0.16)');
+  ctx.fillStyle = bottomShade;
+  ctx.fillRect(0, size * 0.78, size, size * 0.22);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 2);
+  tex.repeat.set(1, 2.5);
   tex.anisotropy = Math.max(1, anisotropy);
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
@@ -979,7 +996,7 @@ export function createPaperSurfaceMaps(anisotropy = 8): {
   bumpMap: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
 } {
-  const size = 512;
+  const size = 256;
   const [bumpCanvas, bumpCtx] = createCanvas(size, size);
   const [roughCanvas, roughCtx] = createCanvas(size, size);
 
@@ -1019,8 +1036,8 @@ export function createPaperSurfaceMaps(anisotropy = 8): {
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(4, 6);
-    tex.anisotropy = Math.max(8, anisotropy);
+    tex.repeat.set(8, 12);
+    tex.anisotropy = Math.max(4, anisotropy);
     tex.needsUpdate = true;
     return tex;
   };
@@ -1105,8 +1122,11 @@ export class PageTexturePool {
     this.maxAnisotropy = options?.maxAnisotropy ?? 8;
     this.maxTextureSize = options?.maxTextureSize ?? 4096;
     this.onTextureUpdated = options?.onTextureUpdated;
-    this.loadCoverImageAsync(book);
-    if (this.pdfDocument) {
+    this.coverImage = getCachedCoverImage(book);
+    if (!this.coverImage) {
+      this.loadCoverImageAsync(book);
+    }
+    if (this.pdfDocument && !this.coverImage && !book.coverUrl) {
       this.loadPdfCoverAsync(this.pdfDocument);
     }
   }
@@ -1146,7 +1166,7 @@ export class PageTexturePool {
       this.pdfDocument = pdfDocument;
       this.pdfCoverCanvas = null;
       this.pendingPdfRenders.clear();
-      if (pdfDocument) {
+      if (pdfDocument && !this.coverImage && !this.book.coverUrl) {
         this.loadPdfCoverAsync(pdfDocument);
       }
     }
@@ -1167,67 +1187,23 @@ export class PageTexturePool {
   }
 
   private loadCoverImageAsync(book: BookEntry): void {
-    if (!book.coverUrl || book.id <= 0) return;
-
-    const cleanCoverTitle = book.title
-      .split(/[;:]/)[0]!
-      .replace(
-        /,\s*(?:Vol(?:ume)?\.?\s*\d+|Prince of Denmark|An Autobiography|A Grotesque Romance|A Nightmare|and On The Duty.*|an American Slave)$/i,
-        ''
-      )
-      .trim();
-
-    const candidates: Array<{ src: string; crossOrigin: 'anonymous' | null }> = [];
-    if (
-      book.coverUrl.startsWith('/') ||
-      book.coverUrl.includes('res.cloudinary.com')
-    ) {
-      candidates.push({
-        src: book.coverUrl,
-        crossOrigin: 'anonymous',
-      });
-    } else if (book.coverUrl.includes('openlibrary.org')) {
-      candidates.push({
-        src: `/api/gutenberg?url=${encodeURIComponent(book.coverUrl)}`,
-        crossOrigin: null,
-      });
-    } else {
-      candidates.push({
-        src: `/api/gutenberg?url=${encodeURIComponent(book.coverUrl)}`,
-        crossOrigin: null,
-      });
-      candidates.push({
-        src: `/api/gutenberg?url=${encodeURIComponent(
-          `https://covers.openlibrary.org/b/title/${encodeURIComponent(cleanCoverTitle)}-L.jpg?default=false`
-        )}`,
-        crossOrigin: null,
-      });
+    if (!book.coverUrl || book.id <= 0) {
+      if (this.pdfDocument && !this.pdfCoverCanvas) {
+        this.loadPdfCoverAsync(this.pdfDocument);
+      }
+      return;
     }
 
-    const tryNext = (index: number) => {
-      const candidate = candidates[index];
-      if (!candidate) return;
-
-      const img = new Image();
-      if (candidate.crossOrigin) {
-        img.crossOrigin = candidate.crossOrigin;
+    void preloadCoverImage(book).then((img) => {
+      if (this.book.id !== book.id) return;
+      if (img) {
+        this.coverImage = img;
+        this.repaintCoverAwareTextures();
+        this.onTextureUpdated?.();
+      } else if (this.pdfDocument && !this.pdfCoverCanvas) {
+        this.loadPdfCoverAsync(this.pdfDocument);
       }
-      img.onload = () => {
-        if (img.naturalWidth > 10 && img.naturalHeight > 10) {
-          this.coverImage = img;
-          this.repaintCoverAwareTextures();
-          this.onTextureUpdated?.();
-        } else {
-          tryNext(index + 1);
-        }
-      };
-      img.onerror = () => {
-        tryNext(index + 1);
-      };
-      img.src = candidate.src;
-    };
-
-    tryNext(0);
+    });
   }
 
   private repaintCoverAwareTextures(): void {

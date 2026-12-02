@@ -272,6 +272,7 @@ export function CurrentlyReadingPage({
               books={rowBooks}
               badgeByBookId={badgeByBookId}
               progressMap={progressMap}
+              compact
               onSelectBook={onSelectBook}
             />
           ))}
@@ -288,6 +289,7 @@ export function CurrentlyReadingPage({
               books={genreBooks.slice(0, 6)}
               badgeByBookId={badgeByBookId}
               progressMap={progressMap}
+              compact
               onSelectBook={onSelectBook}
             />
           ))}

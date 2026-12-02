@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { BookEntry, LastReadProgress } from '../types/book';
+import { isDirectCorsCoverUrl } from '../three/coverImageCache';
 import { EditorialCover } from './EditorialCover';
 
 interface EditorialHeroProps {
@@ -210,6 +211,7 @@ export function EditorialHero({
                   <img
                     src={book.coverUrl}
                     alt={`${book.title} by ${book.author}`}
+                    crossOrigin={isDirectCorsCoverUrl(book.coverUrl) ? 'anonymous' : undefined}
                     draggable={false}
                     onLoad={(e) => {
                       if (e.currentTarget.naturalWidth <= 10) {

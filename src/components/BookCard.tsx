@@ -2,6 +2,7 @@ import { useState, type MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Trash2 } from 'lucide-react';
 import type { BookEntry } from '../types/book';
+import { isDirectCorsCoverUrl } from '../three/coverImageCache';
 import { EditorialCover } from './EditorialCover';
 
 interface BookCardProps {
@@ -34,7 +35,7 @@ export function BookCard({ book, badge, progressLabel, onSelect, onRemove }: Boo
   const showImage = Boolean(book.coverUrl) && !coverFailed;
 
   return (
-    <div className="group relative flex flex-col items-stretch">
+    <div className="group relative mx-auto flex w-full max-w-[144px] flex-col items-stretch">
       <Link
         to={`/book/${book.id}`}
         onClick={() => onSelect?.(book)}
@@ -63,11 +64,10 @@ export function BookCard({ book, badge, progressLabel, onSelect, onRemove }: Boo
 
           {badge && (
             <span
-              className={`absolute top-2 right-2 z-20 rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase backdrop-blur-xs ${
-                badge === '3D'
-                  ? 'bg-[#ffdcbd] text-[#2c1600]'
-                  : 'bg-[#fdf9f3]/90 text-[#1c1c18] dark:bg-[#1c1a17]/90 dark:text-[#f4efe6]'
-              }`}
+              className={`absolute top-2 right-2 z-20 rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase backdrop-blur-xs ${badge === '3D'
+                ? 'bg-[#ffdcbd] text-[#2c1600]'
+                : 'bg-[#fdf9f3]/90 text-[#1c1c18] dark:bg-[#1c1a17]/90 dark:text-[#f4efe6]'
+                }`}
             >
               {badge}
             </span>
@@ -77,6 +77,7 @@ export function BookCard({ book, badge, progressLabel, onSelect, onRemove }: Boo
             <img
               src={book.coverUrl}
               alt={`${book.title} by ${book.author} book cover`}
+              crossOrigin={isDirectCorsCoverUrl(book.coverUrl) ? 'anonymous' : undefined}
               loading="lazy"
               onLoad={(e) => {
                 const img = e.currentTarget;

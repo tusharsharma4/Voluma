@@ -24,6 +24,7 @@ import { Link } from 'react-router-dom';
 import { TOP_100_BOOKS } from '../data/top100Books';
 import { getCachedBook, loadBookPages } from '../services/bookLoader';
 import { fetchOpenLibraryDetails } from '../services/gutendexCatalog';
+import { isDirectCorsCoverUrl, preloadCoverImage } from '../three/coverImageCache';
 import type {
   BookEntry,
   LastReadProgress,
@@ -164,6 +165,9 @@ export function BookDetailsView({
     setQuickReadError(null);
     setActiveTab('overview');
     setShowAllChapters(false);
+
+    // Pre-decode WebGL-ready cover image while user inspects details so 3D cover loads instantly
+    void preloadCoverImage(book);
 
     const cached = getCachedBook(book.id);
     if (cached) {
@@ -411,6 +415,7 @@ export function BookDetailsView({
                     <img
                       src={book.coverUrl}
                       alt={`${book.title} by ${book.author}`}
+                      crossOrigin={isDirectCorsCoverUrl(book.coverUrl) ? 'anonymous' : undefined}
                       onLoad={(e) => {
                         if (e.currentTarget.naturalWidth <= 10) setImgFailed(true);
                       }}

@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { getCachedBook, loadBookPages } from '../services/bookLoader';
 import { Book3D } from '../three/Book3D';
+import { preloadCoverImage } from '../three/coverImageCache';
 import { ErrorBoundary } from './ErrorBoundary';
 import type { BookEntry, LastReadProgress, LoadedBook, ReadingTheme } from '../types/book';
 import { pageRustleAudio } from '../utils/audioRustle';
@@ -225,6 +226,7 @@ export function BookReaderModal({
   useEffect(() => {
     initialSpreadAppliedRef.current = false;
     setLoadError(null);
+    void preloadCoverImage(book);
 
     const prefetched = initialLoadedBookRef.current;
     if (prefetched && prefetched.bookId === book.id) {

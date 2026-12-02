@@ -22,11 +22,11 @@ const COVER_H = PAGE_H + COVER_OVERHANG * 2;
 const BOARD_T = 0.044;
 const SPINE_GAP = 0.012;
 const SPINE_W = 0.28;
-const STACK_MAX_T = 0.145;
+const STACK_MAX_T = 0.24;
 const FLIP_DURATION_SEC = 0.5;
 const RIFFLE_SHEET_DURATION_SEC = 0.34;
 const MAX_RIFFLE_SHEETS = 5;
-const TURN_ELEVATION = 0.012;
+const TURN_ELEVATION = 0.014;
 const HOVER_PEEL_AMOUNT = 0.13;
 
 export type CornerOrigin = 'bottom-right' | 'top-right' | 'bottom-left' | 'top-left';
@@ -96,75 +96,167 @@ function easeInOutSine(t: number): number {
   return 0.5 - 0.5 * Math.cos(Math.PI * t);
 }
 
-function restingArchY(distFromSpine: number): number {
-  const rise = 1 - Math.exp(-distFromSpine * 11.0);
-  const taper = 1 - Math.pow(distFromSpine, 1.35);
-  return rise * taper * 0.0055;
+function spineAnchorY(leftH: number, rightH: number, isClosedCover: boolean): number {
+  if (isClosedCover) return rightH;
+  return Math.min(leftH, rightH) * 0.28 + 0.016;
 }
 
-function createForeEdgeSkirtGeometry(side: 'left' | 'right'): THREE.BufferGeometry {
-  const halfZ = PAGE_H / 2;
-  const xDir = side === 'right' ? 1 : -1;
-  const steps: Array<[number, number]> = [
-    [0.0, 1.0],
-    [0.36, 0.72],
-    [0.72, 0.38],
-    [1.0, 0.0],
-  ];
+function pageProfileY(distFromSpine: number, spineY: number, edgeY: number): number {
+  const blend = 1 - Math.exp(-distFromSpine * 6.4);
+  const archBump =
+    (1 - Math.exp(-distFromSpine * 10.5)) * (1 - Math.pow(distFromSpine, 1.35)) * 0.008;
+  return THREE.MathUtils.lerp(spineY, edgeY, blend) + archBump;
+}
 
-  const positions: number[] = [];
-  const uvs: number[] = [];
+function createSculptedRestingPageGeometry(side: 'left' | 'right'): {
+  geo: THREE.BufferGeometry;
+  baseU: Float32Array;
+} {
+  const segX = 32;
+  const segZ = 2;
+  const geo = new THREE.PlaneGeometry(PAGE_W, PAGE_H, segX, segZ);
+  geo.rotateX(-Math.PI / 2);
+
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const baseU = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    const u = (pos.getX(i) + PAGE_W / 2) / PAGE_W;
+    baseU[i] = u;
+    const worldX = side === 'right' ? u * PAGE_W : (u - 1) * PAGE_W;
+    pos.setX(i, worldX);
+  }
+  return { geo, baseU };
+}
+
+function updateSculptedRestingPageGeometry(
+  geo: THREE.BufferGeometry,
+  baseU: Float32Array,
+  side: 'left' | 'right',
+  spineY: number,
+  edgeY: number
+): void {
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const u = baseU[i] ?? 0;
+    const dist = side === 'right' ? u : 1 - u;
+    pos.setY(i, pageProfileY(dist, spineY, edgeY));
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+}
+
+function createSculptedPageBlockGeometry(side: 'left' | 'right'): THREE.BufferGeometry {
+  const segX = 32;
+  const foreSteps = 3;
+  // Front wall (segX+1)*2 + Back wall (segX+1)*2 + Fore-edge (foreSteps+1)*2
+  const vertexCount = (segX + 1) * 4 + (foreSteps + 1) * 2;
+  const positions = new Float32Array(vertexCount * 3);
+  const uvs = new Float32Array(vertexCount * 2);
   const indices: number[] = [];
 
-  for (let i = 0; i < steps.length - 1; i++) {
-    const [x0, y0] = steps[i]!;
-    const [x1, y1] = steps[i + 1]!;
-    const base = positions.length / 3;
-
-    positions.push(
-      x0 * xDir, y0, -halfZ,
-      x0 * xDir, y0, halfZ,
-      x1 * xDir, y1, halfZ,
-      x1 * xDir, y1, -halfZ
-    );
-    uvs.push(
-      0, (1 - y0) * 1.4,
-      1, (1 - y0) * 1.4,
-      1, (1 - y1) * 1.4,
-      0, (1 - y1) * 1.4
-    );
-
+  const frontStart = 0;
+  for (let i = 0; i < segX; i++) {
+    const b0 = frontStart + i * 2;
+    const t0 = b0 + 1;
+    const b1 = b0 + 2;
+    const t1 = b0 + 3;
     if (side === 'right') {
-      indices.push(base, base + 1, base + 3, base + 1, base + 2, base + 3);
+      indices.push(b0, b1, t0, t0, b1, t1);
     } else {
-      indices.push(base, base + 3, base + 1, base + 3, base + 2, base + 1);
+      indices.push(b0, t0, b1, t0, t1, b1);
     }
   }
 
-  const capBase = positions.length / 3;
-  positions.push(
-    0, 0, -halfZ,
-    0, 1, -halfZ,
-    xDir, 0, -halfZ,
-    0, 0, halfZ,
-    0, 1, halfZ,
-    xDir, 0, halfZ
-  );
-  uvs.push(0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0);
-  if (side === 'right') {
-    indices.push(capBase, capBase + 1, capBase + 2);
-    indices.push(capBase + 3, capBase + 5, capBase + 4);
-  } else {
-    indices.push(capBase, capBase + 2, capBase + 1);
-    indices.push(capBase + 3, capBase + 4, capBase + 5);
+  const backStart = (segX + 1) * 2;
+  for (let i = 0; i < segX; i++) {
+    const b0 = backStart + i * 2;
+    const t0 = b0 + 1;
+    const b1 = b0 + 2;
+    const t1 = b0 + 3;
+    if (side === 'right') {
+      indices.push(b0, t0, b1, t0, t1, b1);
+    } else {
+      indices.push(b0, b1, t0, t0, b1, t1);
+    }
+  }
+
+  const foreStart = (segX + 1) * 4;
+  for (let k = 0; k < foreSteps; k++) {
+    const a = foreStart + k * 2; // -halfZ
+    const b = a + 1; // +halfZ
+    const c = a + 2; // next -halfZ
+    const d = a + 3; // next +halfZ
+    if (side === 'right') {
+      indices.push(a, b, c, b, d, c);
+    } else {
+      indices.push(a, c, b, b, c, d);
+    }
   }
 
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geo.setIndex(indices);
-  geo.computeVertexNormals();
   return geo;
+}
+
+function updateSculptedPageBlockGeometry(
+  geo: THREE.BufferGeometry,
+  side: 'left' | 'right',
+  spineY: number,
+  edgeY: number,
+  splayW: number
+): void {
+  const segX = 32;
+  const foreSteps = 3;
+  const halfZ = PAGE_H / 2;
+  const dir = side === 'right' ? 1 : -1;
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+
+  // Front (+Z) & Back (-Z) curved walls matching resting page arch
+  for (const [wallIdx, z] of [
+    [0, halfZ],
+    [1, -halfZ],
+  ] as const) {
+    const base = wallIdx * (segX + 1) * 2;
+    for (let i = 0; i <= segX; i++) {
+      const dist = i / segX;
+      const xTop = dir * dist * PAGE_W;
+      const xBot = dir * (dist * PAGE_W + Math.pow(dist, 4) * splayW);
+      const yTop = Math.max(0.002, pageProfileY(dist, spineY, edgeY) - 0.0005);
+      const vTop = Math.max(0.3, yTop * 4.5);
+
+      pos.setXYZ(base + i * 2, xBot, 0, z);
+      uv.setXY(base + i * 2, dist, 0);
+      pos.setXYZ(base + i * 2 + 1, xTop, yTop, z);
+      uv.setXY(base + i * 2 + 1, dist, vTop);
+    }
+  }
+
+  // Outer stepped fore-edge wall facing outward + slightly upward
+  const foreStart = (segX + 1) * 4;
+  const stepProfile: Array<[number, number]> = [
+    [0.0, 1.0],
+    [0.34, 0.72],
+    [0.7, 0.36],
+    [1.0, 0.0],
+  ];
+  const foreUvRepeat = Math.max(0.4, edgeY * 5.2);
+  for (let k = 0; k <= foreSteps; k++) {
+    const [sx, sy] = stepProfile[k]!;
+    const x = dir * (PAGE_W + sx * splayW);
+    const y = Math.max(0, sy * (edgeY - 0.0005));
+    const vCoord = sy * foreUvRepeat;
+    pos.setXYZ(foreStart + k * 2, x, y, -halfZ);
+    uv.setXY(foreStart + k * 2, 0, vCoord);
+    pos.setXYZ(foreStart + k * 2 + 1, x, y, halfZ);
+    uv.setXY(foreStart + k * 2 + 1, 1, vCoord);
+  }
+
+  pos.needsUpdate = true;
+  uv.needsUpdate = true;
+  geo.computeVertexNormals();
 }
 
 function createOuterCoverOverlayGeometry(variant: 'front' | 'back'): THREE.BufferGeometry {
@@ -226,79 +318,17 @@ function createOuterCoverOverlayGeometry(variant: 'front' | 'back'): THREE.Buffe
   return geo;
 }
 
-function createCurvedRestingPageGeometry(side: 'left' | 'right'): THREE.BufferGeometry {
-  const segX = 32;
-  const segZ = 2;
-  const geo = new THREE.PlaneGeometry(PAGE_W, PAGE_H, segX, segZ);
-  geo.rotateX(-Math.PI / 2);
-
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const localX = pos.getX(i);
-    const u = (localX + PAGE_W / 2) / PAGE_W;
-    const distFromSpine = side === 'right' ? u : 1 - u;
-
-    const worldX = side === 'right' ? u * PAGE_W : (u - 1) * PAGE_W;
-    pos.setX(i, worldX);
-    pos.setY(i, restingArchY(distFromSpine));
-  }
-
-  geo.computeVertexNormals();
-  return geo;
-}
-
-function createPageArchFillGeometry(side: 'left' | 'right'): THREE.BufferGeometry {
-  const segX = 32;
-  const halfZ = PAGE_H / 2;
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-
-  for (const zSign of [-1, 1]) {
-    const z = zSign * halfZ;
-    const baseVertex = positions.length / 3;
-    for (let i = 0; i <= segX; i++) {
-      const dist = i / segX;
-      const x = side === 'right' ? dist * PAGE_W : -dist * PAGE_W;
-      const yTop = restingArchY(dist);
-      positions.push(x, 0, z);
-      uvs.push(dist, 0);
-      positions.push(x, yTop, z);
-      uvs.push(dist, yTop * 4);
-    }
-
-    for (let i = 0; i < segX; i++) {
-      const a = baseVertex + i * 2;
-      const b = a + 1;
-      const c = a + 2;
-      const d = a + 3;
-      const flipWinding = (side === 'right' && zSign < 0) || (side === 'left' && zSign > 0);
-      if (flipWinding) {
-        indices.push(a, c, b, b, c, d);
-      } else {
-        indices.push(a, b, c, b, d, c);
-      }
-    }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
-}
-
 function createSilkRibbonGeometry(): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 0.032, PAGE_H * 0.44),
-    new THREE.Vector3(0.015, 0.014, PAGE_H * 0.505),
-    new THREE.Vector3(0.055, -0.024, PAGE_H * 0.545),
-    new THREE.Vector3(0.115, -BOARD_T + 0.005, PAGE_H * 0.615),
-    new THREE.Vector3(0.185, -BOARD_T + 0.004, PAGE_H * 0.695),
+    new THREE.Vector3(0.004, 0.012, PAGE_H * 0.455),
+    new THREE.Vector3(0.008, 0.016, PAGE_H * 0.498),
+    new THREE.Vector3(0.018, 0.012, COVER_H * 0.5 + 0.006),
+    new THREE.Vector3(0.042, -0.012, COVER_H * 0.5 + 0.042),
+    new THREE.Vector3(0.095, -BOARD_T + 0.005, PAGE_H * 0.61),
+    new THREE.Vector3(0.155, -BOARD_T + 0.004, PAGE_H * 0.68),
   ]);
 
-  const segments = 24;
+  const segments = 28;
   const halfW = 0.028;
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -387,6 +417,7 @@ function deformFlippingPair(
   progress: number,
   stackTopRightY: number,
   stackTopLeftY: number,
+  spineY: number,
   cornerOrigin: CornerOrigin = 'bottom-right',
   layerOffsetY = 0
 ): void {
@@ -405,9 +436,9 @@ function deformFlippingPair(
   const endBaseY = isFromLeft ? stackTopRightY : stackTopLeftY;
 
   const zSign = isBottomCorner ? 1 : -1;
-  // Diagonal dog-ear tilt during initial corner peel, leveling cleanly to straight cylindrical sweep by mid-turn
+  // Gentle diagonal dog-ear lead during initial peel, leveling cleanly to straight sweep by mid-turn
   const pSweep = Math.min(1, p / 0.96);
-  const alpha = 0.36 * Math.pow(Math.max(0, 1 - pSweep / 0.62), 1.65);
+  const alpha = 0.22 * Math.pow(Math.max(0, 1 - pSweep / 0.65), 1.5);
   const cosA = Math.cos(alpha);
   const sinA = Math.sin(alpha);
   const nx = dirSign * cosA;
@@ -417,11 +448,11 @@ function deformFlippingPair(
   const sCornerNow = PAGE_W * cosA + PAGE_H * 0.5 * sinA;
   const foldDist = sCornerNow * (1 - Math.pow(pSweep, 0.92));
 
-  // Compact cylindrical paper curl radius so turning leaves stay smoothly inside the viewport
-  const curlRadius = 0.21 * Math.sin(Math.PI * pSweep);
+  // Sleek low-profile cylindrical lip paired with a full-sheet spine-hinged arch (eliminates bulbous bumps)
+  const curlRadius = 0.065 * Math.sin(Math.PI * pSweep);
   const curlArcLen = Math.PI * curlRadius;
-  const drapeWeight = THREE.MathUtils.smoothstep(pSweep, 0.4, 0.95);
-  const maxDrapeLen = PAGE_W * 0.82;
+  const drapeWeight = THREE.MathUtils.smoothstep(pSweep, 0.32, 0.95);
+  const maxDrapeLen = PAGE_W * 0.85;
 
   // Centerline vertex pass
   for (let i = 0; i < frontPos.count; i++) {
@@ -448,41 +479,48 @@ function deformFlippingPair(
         const theta = s / curlRadius;
         alongN = curlRadius * Math.sin(theta);
         curlLiftY = curlRadius * (1 - Math.cos(theta));
-        stackBlend = (s / curlArcLen) * 0.45 * drapeWeight;
+        stackBlend = (s / curlArcLen) * 0.4 * drapeWeight;
       } else {
         const sRem = s - curlArcLen;
         alongN = -sRem;
         const drapeRatio = THREE.MathUtils.clamp(sRem / maxDrapeLen, 0, 1);
         const drapeFactor = 1 - drapeWeight * (0.5 - 0.5 * Math.cos(Math.PI * drapeRatio));
         curlLiftY = 2 * curlRadius * drapeFactor;
-        stackBlend = THREE.MathUtils.lerp(0.45, 1, drapeRatio) * drapeWeight;
+        stackBlend = THREE.MathUtils.lerp(0.4, 1, drapeRatio) * drapeWeight;
       }
 
       px = foldOriginX + alongN * nx;
       pz = THREE.MathUtils.clamp(foldOriginZ + alongN * nz, -PAGE_H * 0.515, PAGE_H * 0.515);
     }
 
-    const startArch = restingArchY(u);
+    const startSurfaceY = pageProfileY(u, spineY, startBaseY);
     const localU = THREE.MathUtils.clamp(Math.abs(px) / PAGE_W, 0, 1);
-    const destArch = restingArchY(localU);
+    const destSurfaceY = pageProfileY(localU, spineY, endBaseY);
 
     let py: number;
     if (s <= 0 || p <= 0.0001) {
-      py = startBaseY + startArch + TURN_ELEVATION + layerOffsetY;
+      py = startSurfaceY + TURN_ELEVATION + layerOffsetY;
     } else if (p >= 0.9999) {
-      py = endBaseY + startArch + TURN_ELEVATION + layerOffsetY;
+      py = destSurfaceY + TURN_ELEVATION + layerOffsetY;
     } else {
-      const targetBase = THREE.MathUtils.lerp(startBaseY, endBaseY, stackBlend);
-      const targetArch = THREE.MathUtils.lerp(startArch, destArch, stackBlend);
-      const rawY = targetBase + targetArch + curlLiftY + TURN_ELEVATION + layerOffsetY;
+      const liftBlend = THREE.MathUtils.smoothstep(s, 0, Math.max(0.08, curlArcLen + 0.14));
+      const hingeArc =
+        0.14 *
+        Math.sin(Math.PI * pSweep) *
+        Math.sin(Math.PI * localU) *
+        liftBlend *
+        (1 - drapeWeight * 0.65);
+      const rawY =
+        THREE.MathUtils.lerp(startSurfaceY, destSurfaceY, stackBlend) +
+        curlLiftY +
+        hingeArc +
+        TURN_ELEVATION +
+        layerOffsetY;
 
-      // Only guard lifted/peeling vertices against whichever stack half they are currently above
-      const onStartSide = isFromLeft ? px <= 0 : px >= 0;
-      const floorBase = onStartSide
-        ? Math.max(startBaseY, endBaseY * THREE.MathUtils.smoothstep(stackBlend, 0.35, 0.85))
-        : endBaseY;
-      const minSafeY = floorBase + destArch + TURN_ELEVATION * 0.8 + layerOffsetY;
-      py = Math.max(rawY, minSafeY);
+      // Continuous floor across spine: left and right profiles meet seamlessly at spineY
+      const floorEdgeY = px >= 0 ? stackTopRightY : stackTopLeftY;
+      const floorY = pageProfileY(localU, spineY, floorEdgeY);
+      py = Math.max(rawY, floorY + TURN_ELEVATION * 0.85 + layerOffsetY);
     }
 
     frontPos.setXYZ(i, px, py, pz);
@@ -582,8 +620,7 @@ function BookScene({
   const rootGroupRef = useRef<THREE.Group>(null);
   const frontBoardGroupRef = useRef<THREE.Group>(null);
   const leftPageMeshRef = useRef<THREE.Mesh>(null);
-  const leftStackMeshRef = useRef<THREE.Group>(null);
-  const leftArchFillMeshRef = useRef<THREE.Mesh>(null);
+  const leftStackMeshRef = useRef<THREE.Mesh>(null);
   const turningGroupRef = useRef<THREE.Group>(null);
   const staticLeftMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const staticRightMatRef = useRef<THREE.MeshStandardMaterial>(null);
@@ -682,20 +719,18 @@ function BookScene({
     return () => headbandTexture.dispose();
   }, [headbandTexture]);
 
-  const leftRestingGeo = useMemo(() => createCurvedRestingPageGeometry('left'), []);
-  const rightRestingGeo = useMemo(() => createCurvedRestingPageGeometry('right'), []);
-  const leftArchFillGeo = useMemo(() => createPageArchFillGeometry('left'), []);
-  const rightArchFillGeo = useMemo(() => createPageArchFillGeometry('right'), []);
-  const leftForeEdgeGeo = useMemo(() => createForeEdgeSkirtGeometry('left'), []);
-  const rightForeEdgeGeo = useMemo(() => createForeEdgeSkirtGeometry('right'), []);
+  const leftRestingPair = useMemo(() => createSculptedRestingPageGeometry('left'), []);
+  const rightRestingPair = useMemo(() => createSculptedRestingPageGeometry('right'), []);
+  const leftBlockGeo = useMemo(() => createSculptedPageBlockGeometry('left'), []);
+  const rightBlockGeo = useMemo(() => createSculptedPageBlockGeometry('right'), []);
   const ribbonGeo = useMemo(() => createSilkRibbonGeometry(), []);
   const frontCoverOverlayGeo = useMemo(() => createOuterCoverOverlayGeometry('front'), []);
   const backCoverOverlayGeo = useMemo(() => createOuterCoverOverlayGeometry('back'), []);
   const flipGeoPairs = useMemo(
     () => [
-      createFlippingGeometryPair(26, 20),
+      createFlippingGeometryPair(36, 28),
       ...Array.from({ length: MAX_RIFFLE_SHEETS - 1 }, () =>
-        createFlippingGeometryPair(18, 12)
+        createFlippingGeometryPair(24, 16)
       ),
     ],
     []
@@ -703,12 +738,10 @@ function BookScene({
 
   useEffect(() => {
     return () => {
-      leftRestingGeo.dispose();
-      rightRestingGeo.dispose();
-      leftArchFillGeo.dispose();
-      rightArchFillGeo.dispose();
-      leftForeEdgeGeo.dispose();
-      rightForeEdgeGeo.dispose();
+      leftRestingPair.geo.dispose();
+      rightRestingPair.geo.dispose();
+      leftBlockGeo.dispose();
+      rightBlockGeo.dispose();
       ribbonGeo.dispose();
       frontCoverOverlayGeo.dispose();
       backCoverOverlayGeo.dispose();
@@ -718,12 +751,10 @@ function BookScene({
       });
     };
   }, [
-    leftRestingGeo,
-    rightRestingGeo,
-    leftArchFillGeo,
-    rightArchFillGeo,
-    leftForeEdgeGeo,
-    rightForeEdgeGeo,
+    leftRestingPair,
+    rightRestingPair,
+    leftBlockGeo,
+    rightBlockGeo,
     ribbonGeo,
     frontCoverOverlayGeo,
     backCoverOverlayGeo,
@@ -953,12 +984,12 @@ function BookScene({
 
   const getStackHeights = (spread: number) => {
     const ratio = totalSpreads > 1 ? spread / (totalSpreads - 1) : 0;
-    const maxT = isPaperDesk ? 0.115 : STACK_MAX_T;
-    const minT = isPaperDesk ? 0.01 : 0.016;
+    const maxT = isPaperDesk ? 0.145 : STACK_MAX_T;
+    const minT = isPaperDesk ? 0.022 : 0.036;
     const leftH =
-      spread === 0 ? 0.004 : Math.max(minT, maxT * (0.08 + 0.92 * ratio));
+      spread === 0 ? 0.004 : Math.max(minT, maxT * (0.1 + 0.9 * ratio));
     const rightH =
-      spread >= totalSpreads - 1 ? minT : Math.max(minT, maxT * (0.08 + 0.92 * (1 - ratio)));
+      spread >= totalSpreads - 1 ? minT : Math.max(minT, maxT * (0.1 + 0.9 * (1 - ratio)));
     return { leftH, rightH };
   };
 
@@ -973,6 +1004,7 @@ function BookScene({
     initialProgressOffset = 0
   ) => {
     const safeDur = Math.max(0.001, duration);
+    const activeSpineY = spineAnchorY(endLeftH, startRightH, false);
     if (sheetCount <= 1) {
       const linearT = THREE.MathUtils.clamp(elapsed / safeDur, 0, 1);
       const t = easeInOutSine(linearT);
@@ -989,6 +1021,7 @@ function BookScene({
         localProgress,
         startRightH,
         endLeftH,
+        activeSpineY,
         cornerOrigin,
         0
       );
@@ -1017,6 +1050,7 @@ function BookScene({
         localProgress,
         startRightH,
         endLeftH,
+        activeSpineY,
         cornerOrigin,
         layerOffsetY
       );
@@ -1413,9 +1447,6 @@ function BookScene({
     if (leftPageMeshRef.current) {
       leftPageMeshRef.current.visible = leftVisible;
     }
-    if (leftArchFillMeshRef.current) {
-      leftArchFillMeshRef.current.visible = leftVisible;
-    }
     if (leftStackMeshRef.current) {
       leftStackMeshRef.current.visible =
         leftVisible &&
@@ -1581,6 +1612,8 @@ function BookScene({
 
       const { leftH: fromLeftH, rightH: fromRightH } = getStackHeights(peel.fromSpread);
       const { leftH: toLeftH, rightH: toRightH } = getStackHeights(peel.toSpread);
+      const maxPeelRightH = Math.max(fromRightH, toRightH);
+      const maxPeelLeftH = Math.max(fromLeftH, toLeftH);
       const pair = flipGeoPairs[0]!;
       deformFlippingPair(
         pair.frontGeo,
@@ -1588,8 +1621,9 @@ function BookScene({
         pair.baseU,
         pair.baseZ,
         peel.currentProgress,
-        Math.max(fromRightH, toRightH),
-        Math.max(fromLeftH, toLeftH),
+        maxPeelRightH,
+        maxPeelLeftH,
+        spineAnchorY(maxPeelLeftH, maxPeelRightH, false),
         peel.cornerOrigin,
         0
       );
@@ -1661,6 +1695,8 @@ function BookScene({
       texturePool.prewarmSpread(pages, toSpread, theme, fontScale);
       const { leftH: fromLeftH, rightH: fromRightH } = getStackHeights(fromSpread);
       const { leftH: toLeftH, rightH: toRightH } = getStackHeights(toSpread);
+      const maxPeelRightH = Math.max(fromRightH, toRightH);
+      const maxPeelLeftH = Math.max(fromLeftH, toLeftH);
       const pair = flipGeoPairs[0]!;
       deformFlippingPair(
         pair.frontGeo,
@@ -1668,8 +1704,9 @@ function BookScene({
         pair.baseU,
         pair.baseZ,
         peel.currentProgress,
-        Math.max(fromRightH, toRightH),
-        Math.max(fromLeftH, toLeftH),
+        maxPeelRightH,
+        maxPeelLeftH,
+        spineAnchorY(maxPeelLeftH, maxPeelRightH, false),
         cornerOrigin,
         0
       );
@@ -1928,24 +1965,17 @@ function BookScene({
   const stackBlockMaterials = useMemo(() => {
     const sideMat = new THREE.MeshStandardMaterial({
       map: edgeTexture,
-      roughness: 0.92,
+      bumpMap: paperMaps.bumpMap,
+      bumpScale: 0.0024,
+      roughnessMap: paperMaps.roughnessMap,
+      roughness: 0.94,
       metalness: 0.0,
-      envMapIntensity: 0.15,
+      envMapIntensity: 0.14,
       toneMapped: false,
     });
     const hiddenTopMat = new THREE.MeshBasicMaterial({ visible: false });
     return [sideMat, sideMat, hiddenTopMat, sideMat, sideMat, sideMat];
-  }, [edgeTexture]);
-
-  const stackLedgeMaterials = useMemo(() => {
-    const edgeMat = new THREE.MeshStandardMaterial({
-      color: palette.paperEdge,
-      roughness: 0.97,
-      metalness: 0.0,
-    });
-    const hiddenTopMat = new THREE.MeshBasicMaterial({ visible: false });
-    return [edgeMat, edgeMat, hiddenTopMat, edgeMat, edgeMat, edgeMat];
-  }, [palette.paperEdge]);
+  }, [edgeTexture, paperMaps.bumpMap, paperMaps.roughnessMap]);
 
   useEffect(() => {
     return () => {
@@ -1960,13 +1990,6 @@ function BookScene({
       stackBlockMaterials[2]?.dispose();
     };
   }, [stackBlockMaterials]);
-
-  useEffect(() => {
-    return () => {
-      stackLedgeMaterials[0]?.dispose();
-      stackLedgeMaterials[2]?.dispose();
-    };
-  }, [stackLedgeMaterials]);
 
   const lightConfig =
     theme === 'night'
@@ -1999,10 +2022,50 @@ function BookScene({
             spotColor: '#FFFFFF',
           };
 
-  const gutterBridgeH = Math.max(0.004, Math.min(leftStackH, rightStackH));
-  const gutterCreaseTop = Math.max(leftStackH, rightStackH) + 0.0008;
-  const leftSplayW = Math.min(0.023, 0.004 + leftStackH * 0.16);
-  const rightSplayW = isClosedCover ? 0 : Math.min(0.023, 0.004 + rightStackH * 0.16);
+  const activeSpineY = spineAnchorY(leftStackH, rightStackH, isClosedCover);
+  const leftSplayW = Math.min(0.032, 0.006 + leftStackH * 0.14);
+  const rightSplayW = isClosedCover ? 0 : Math.min(0.032, 0.006 + rightStackH * 0.14);
+
+  useLayoutEffect(() => {
+    updateSculptedRestingPageGeometry(
+      leftRestingPair.geo,
+      leftRestingPair.baseU,
+      'left',
+      activeSpineY,
+      leftStackH
+    );
+    updateSculptedRestingPageGeometry(
+      rightRestingPair.geo,
+      rightRestingPair.baseU,
+      'right',
+      activeSpineY,
+      rightStackH
+    );
+    updateSculptedPageBlockGeometry(
+      leftBlockGeo,
+      'left',
+      activeSpineY,
+      leftStackH,
+      leftSplayW
+    );
+    updateSculptedPageBlockGeometry(
+      rightBlockGeo,
+      'right',
+      activeSpineY,
+      rightStackH,
+      rightSplayW
+    );
+  }, [
+    leftRestingPair,
+    rightRestingPair,
+    leftBlockGeo,
+    rightBlockGeo,
+    activeSpineY,
+    leftStackH,
+    rightStackH,
+    leftSplayW,
+    rightSplayW,
+  ]);
 
   return (
     <>
@@ -2070,65 +2133,20 @@ function BookScene({
           </mesh>
 
           {!isClosedCover && (
-            <group ref={leftStackMeshRef} visible>
-              <mesh
-                position={[-(PAGE_W / 2), Math.max(0.002, leftStackH - 0.004) / 2, 0]}
-                castShadow
-                receiveShadow
-                material={stackBlockMaterials}
-              >
-                <boxGeometry args={[PAGE_W, Math.max(0.004, leftStackH - 0.004), PAGE_H]} />
-              </mesh>
-              <mesh
-                geometry={leftForeEdgeGeo}
-                position={[-PAGE_W, 0, 0]}
-                scale={[leftSplayW, Math.max(0.004, leftStackH - 0.003), 1]}
-                castShadow
-                receiveShadow
-                material={stackBlockMaterials[0]}
-              />
-              {!isPaperDesk && (
-                <>
-                  <mesh
-                    position={[-(PAGE_W / 2) - 0.004, Math.max(0.002, leftStackH - 0.006), 0]}
-                    material={stackLedgeMaterials}
-                  >
-                    <boxGeometry args={[PAGE_W + 0.008, 0.003, PAGE_H + 0.004]} />
-                  </mesh>
-                  <mesh
-                    position={[-(PAGE_W / 2) - 0.008, Math.max(0.001, leftStackH - 0.011), 0]}
-                    material={stackLedgeMaterials}
-                  >
-                    <boxGeometry args={[PAGE_W + 0.016, 0.003, PAGE_H + 0.008]} />
-                  </mesh>
-                </>
-              )}
-            </group>
-          )}
-
-          {!isClosedCover && (
             <mesh
-              ref={leftArchFillMeshRef}
-              geometry={leftArchFillGeo}
-              position={[0, leftStackH, 0]}
+              ref={leftStackMeshRef}
+              geometry={leftBlockGeo}
+              castShadow
               receiveShadow
-            >
-              <meshStandardMaterial
-                map={edgeTexture}
-                roughness={0.94}
-                metalness={0.0}
-                envMapIntensity={0.15}
-                toneMapped={false}
-                side={THREE.DoubleSide}
-              />
-            </mesh>
+              material={stackBlockMaterials[0]}
+            />
           )}
 
           {!isClosedCover && (
             <mesh
               ref={leftPageMeshRef}
-              geometry={leftRestingGeo}
-              position={[0, leftStackH, 0]}
+              geometry={leftRestingPair.geo}
+              position={[0, 0, 0]}
               receiveShadow
               onPointerMove={(e) => handlePagePointerMove('left', e)}
               onPointerLeave={clearHoverPeel}
@@ -2139,9 +2157,11 @@ function BookScene({
               <meshStandardMaterial
                 ref={staticLeftMatRef}
                 map={staticLeftTex}
-                roughness={0.92}
+                bumpMap={isPaperDesk ? undefined : paperMaps.bumpMap}
+                bumpScale={isPaperDesk ? 0 : 0.0014}
+                roughness={0.93}
                 metalness={0.0}
-                envMapIntensity={0.15}
+                envMapIntensity={0.14}
                 toneMapped={false}
               />
             </mesh>
@@ -2199,8 +2219,8 @@ function BookScene({
         )}
 
         {!isClosedCover && !isPaperDesk && (
-          <mesh position={[0, (gutterBridgeH - 0.006) / 2 - 0.003, 0]} receiveShadow>
-            <boxGeometry args={[0.028, Math.max(0.002, gutterBridgeH - 0.006), PAGE_H - 0.02]} />
+          <mesh position={[0, Math.max(0.002, activeSpineY - 0.002) / 2, 0]} receiveShadow>
+            <boxGeometry args={[0.022, Math.max(0.002, activeSpineY - 0.002), PAGE_H - 0.02]} />
             <meshStandardMaterial color={palette.paperEdge} roughness={0.95} metalness={0.0} />
           </mesh>
         )}
@@ -2218,14 +2238,20 @@ function BookScene({
           </>
         )}
 
-        {/* Crisp Physical Center Spine Binding Partition Seam */}
+        {/* Flush Center Spine Seam Strip */}
         {!isClosedCover && (
-          <mesh position={[0, gutterCreaseTop / 2, 0]}>
-            <boxGeometry args={[0.007, Math.max(0.002, gutterCreaseTop), PAGE_H - 0.004]} />
+          <mesh position={[0, isPaperDesk ? activeSpineY + 0.0005 : activeSpineY / 2, 0]}>
+            <boxGeometry
+              args={[
+                0.005,
+                isPaperDesk ? 0.0012 : Math.max(0.002, activeSpineY - 0.001),
+                PAGE_H - 0.012,
+              ]}
+            />
             <meshBasicMaterial
               color={theme === 'night' ? '#0C0B0A' : theme === 'sepia' ? '#8F7350' : '#A8ADB5'}
               transparent
-              opacity={theme === 'night' ? 0.8 : 0.55}
+              opacity={theme === 'night' ? 0.78 : 0.52}
               toneMapped={false}
             />
           </mesh>
@@ -2252,59 +2278,19 @@ function BookScene({
           </>
         )}
 
-        {/* Right stacked paper block */}
+        {/* Right sculpted stacked paper block */}
         <mesh
-          position={[PAGE_W / 2, Math.max(0.002, rightStackH - 0.004) / 2, 0]}
+          geometry={rightBlockGeo}
           castShadow
           receiveShadow
-          material={stackBlockMaterials}
-        >
-          <boxGeometry args={[PAGE_W, Math.max(0.004, rightStackH - 0.004), PAGE_H]} />
-        </mesh>
-        {!isClosedCover && (
-          <mesh
-            geometry={rightForeEdgeGeo}
-            position={[PAGE_W, 0, 0]}
-            scale={[rightSplayW, Math.max(0.004, rightStackH - 0.003), 1]}
-            castShadow
-            receiveShadow
-            material={stackBlockMaterials[0]}
-          />
-        )}
-        {!isClosedCover && !isPaperDesk && (
-          <>
-            <mesh
-              position={[PAGE_W / 2 + 0.004, Math.max(0.002, rightStackH - 0.006), 0]}
-              material={stackLedgeMaterials}
-            >
-              <boxGeometry args={[PAGE_W + 0.008, 0.003, PAGE_H + 0.004]} />
-            </mesh>
-            <mesh
-              position={[PAGE_W / 2 + 0.008, Math.max(0.001, rightStackH - 0.011), 0]}
-              material={stackLedgeMaterials}
-            >
-              <boxGeometry args={[PAGE_W + 0.016, 0.003, PAGE_H + 0.008]} />
-            </mesh>
-          </>
-        )}
-        {!isClosedCover && (
-          <mesh geometry={rightArchFillGeo} position={[0, rightStackH, 0]} receiveShadow>
-            <meshStandardMaterial
-              map={edgeTexture}
-              roughness={0.94}
-              metalness={0.0}
-              envMapIntensity={0.15}
-              toneMapped={false}
-              side={THREE.DoubleSide}
-            />
-          </mesh>
-        )}
+          material={stackBlockMaterials[0]}
+        />
 
         {/* Layer 2: Static Right Open Page */}
         {!isClosedCover && (
           <mesh
-            geometry={rightRestingGeo}
-            position={[0, rightStackH, 0]}
+            geometry={rightRestingPair.geo}
+            position={[0, 0, 0]}
             receiveShadow
             onPointerMove={(e) => handlePagePointerMove('right', e)}
             onPointerLeave={clearHoverPeel}
@@ -2315,9 +2301,11 @@ function BookScene({
             <meshStandardMaterial
               ref={staticRightMatRef}
               map={staticRightTex}
-              roughness={0.92}
+              bumpMap={isPaperDesk ? undefined : paperMaps.bumpMap}
+              bumpScale={isPaperDesk ? 0 : 0.0014}
+              roughness={0.93}
               metalness={0.0}
-              envMapIntensity={0.15}
+              envMapIntensity={0.14}
               toneMapped={false}
             />
           </mesh>
@@ -2337,9 +2325,11 @@ function BookScene({
                         flipFrontMatRefs.current[idx] = el;
                       }}
                       map={texPair.front}
-                      roughness={0.92}
+                      bumpMap={isPaperDesk ? undefined : paperMaps.bumpMap}
+                      bumpScale={isPaperDesk ? 0 : 0.0014}
+                      roughness={0.93}
                       metalness={0.0}
-                      envMapIntensity={0.15}
+                      envMapIntensity={0.14}
                       toneMapped={false}
                       side={THREE.FrontSide}
                     />
@@ -2350,9 +2340,11 @@ function BookScene({
                         flipBackMatRefs.current[idx] = el;
                       }}
                       map={texPair.back}
-                      roughness={0.92}
+                      bumpMap={isPaperDesk ? undefined : paperMaps.bumpMap}
+                      bumpScale={isPaperDesk ? 0 : 0.0014}
+                      roughness={0.93}
                       metalness={0.0}
-                      envMapIntensity={0.15}
+                      envMapIntensity={0.14}
                       toneMapped={false}
                       side={THREE.BackSide}
                     />

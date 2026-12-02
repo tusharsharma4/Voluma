@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { BookEntry, LastReadProgress } from '../types/book';
+import { isDirectCorsCoverUrl } from '../three/coverImageCache';
 import { EditorialCover } from './EditorialCover';
 
 interface ShelfBookCardProps {
@@ -30,6 +31,7 @@ function ShelfBookItem({
           <img
             src={book.coverUrl}
             alt={`${book.title} by ${book.author}`}
+            crossOrigin={isDirectCorsCoverUrl(book.coverUrl) ? 'anonymous' : undefined}
             loading="lazy"
             onLoad={(e) => {
               const img = e.currentTarget;
@@ -52,11 +54,10 @@ function ShelfBookItem({
 
         {badge && (
           <span
-            className={`absolute top-2 right-2 rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase backdrop-blur-xs ${
-              badge === '3D'
-                ? 'bg-[#ffdcbd] text-[#2c1600]'
-                : 'bg-[#fdf9f3]/90 text-[#1c1c18] dark:bg-[#1c1a17]/90 dark:text-[#f4efe6]'
-            }`}
+            className={`absolute top-2 right-2 rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase backdrop-blur-xs ${badge === '3D'
+              ? 'bg-[#ffdcbd] text-[#2c1600]'
+              : 'bg-[#fdf9f3]/90 text-[#1c1c18] dark:bg-[#1c1a17]/90 dark:text-[#f4efe6]'
+              }`}
           >
             {badge}
           </span>
@@ -135,11 +136,10 @@ export function BookshelfRow({
                     key={chip}
                     type="button"
                     onClick={() => onSelectChip(chip)}
-                    className={`rounded-full px-3 py-1 text-[11px] font-semibold transition-all ${
-                      isActive
-                        ? 'bg-white text-[#1c1c18] shadow-[0_1px_3px_rgba(28,25,23,0.06)] dark:bg-[#1c1a17] dark:text-[#f4efe6]'
-                        : 'text-[#4d4540] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:text-[#f4efe6]'
-                    }`}
+                    className={`rounded-full px-3 py-1 text-[11px] font-semibold transition-all ${isActive
+                      ? 'bg-white text-[#1c1c18] shadow-[0_1px_3px_rgba(28,25,23,0.06)] dark:bg-[#1c1a17] dark:text-[#f4efe6]'
+                      : 'text-[#4d4540] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:text-[#f4efe6]'
+                      }`}
                   >
                     {chip}
                   </button>
@@ -164,9 +164,8 @@ export function BookshelfRow({
       {/* Standing Books + Physical Light Oak Ledge */}
       <div className="relative pt-1">
         <div
-          className={`relative z-10 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 ${
-            compact ? 'gap-4 px-2 sm:gap-5 sm:px-4 lg:px-6' : 'gap-5 px-3 sm:gap-6 sm:px-6 lg:px-8'
-          }`}
+          className={`relative z-10 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 ${compact ? 'gap-4 px-2 sm:gap-5 sm:px-4 lg:px-6' : 'gap-5 px-3 sm:gap-6 sm:px-6 lg:px-8'
+            }`}
         >
           {books.map((book) => (
             <ShelfBookItem
@@ -183,13 +182,12 @@ export function BookshelfRow({
         <div className="relative mt-2">
           <div className="h-1 w-full bg-gradient-to-r from-[#F7EFE3] via-[#F2E5D3] to-[#F7EFE3] dark:from-[#3d3124] dark:via-[#493a2b] dark:to-[#3d3124]" />
           <div
-            className={`w-full bg-gradient-to-b from-[#E7D6C0] to-[#D5C0A5] dark:from-[#5c452f] dark:to-[#443121] ${
-              progressMap
-                ? 'flex min-h-[22px] items-center px-3 py-1 sm:px-6 lg:px-8'
-                : compact
-                  ? 'h-3'
-                  : 'h-4'
-            }`}
+            className={`w-full bg-gradient-to-b from-[#E7D6C0] to-[#D5C0A5] dark:from-[#5c452f] dark:to-[#443121] ${progressMap
+              ? 'flex min-h-[22px] items-center px-3 py-1 sm:px-6 lg:px-8'
+              : compact
+                ? 'h-3'
+                : 'h-4'
+              }`}
           >
             {progressMap && (
               <div className="grid w-full grid-cols-2 gap-5 sm:grid-cols-3 sm:gap-6 md:grid-cols-4 lg:grid-cols-6">

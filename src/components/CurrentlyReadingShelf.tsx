@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { isDirectCorsCoverUrl } from '../three/coverImageCache';
 import { EditorialCover } from './EditorialCover';
 import type { BookEntry, LastReadProgress } from '../types/book';
 
@@ -313,6 +314,7 @@ function SpineShelfBookCard({
               <img
                 src={book.coverUrl}
                 alt={`${book.title} cover`}
+                crossOrigin={isDirectCorsCoverUrl(book.coverUrl) ? 'anonymous' : undefined}
                 onLoad={(e) => {
                   const img = e.currentTarget;
                   if (img.naturalWidth <= 10 || img.naturalHeight <= 10) {
