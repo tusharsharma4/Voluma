@@ -548,6 +548,16 @@ export function BookReaderModal({
     });
   }, [loadedBook, isClosedCover, currentSpread]);
 
+  const handleCloseToCover = useCallback(() => {
+    setIsClosedCover(true);
+    pageRustleAudio.playFlip('backward');
+  }, []);
+
+  const handleOpenFromCover = useCallback(() => {
+    setIsClosedCover(false);
+    pageRustleAudio.playFlip('forward');
+  }, []);
+
   const jumpToPage = useCallback(
     (pageNumber: number) => {
       const maxPages = loadedBook?.pages.length ?? 1;
@@ -707,6 +717,12 @@ export function BookReaderModal({
         } else {
           handleFlipPrev();
         }
+      } else if (event.key === 'Home') {
+        event.preventDefault();
+        jumpToSpread(0);
+      } else if (event.key === 'End') {
+        event.preventDefault();
+        jumpToSpread(Math.max(0, totalSpreads - 1));
       } else if (event.key === '=' || event.key === '+') {
         event.preventDefault();
         handleAdjustZoom(ZOOM_STEP);
@@ -730,6 +746,8 @@ export function BookReaderModal({
     isDrawerOpen,
     isStudioMenuOpen,
     direction,
+    totalSpreads,
+    jumpToSpread,
     handleFlipNext,
     handleFlipPrev,
     handleAdjustZoom,
@@ -1106,14 +1124,8 @@ export function BookReaderModal({
                   onFlipPrev={handleFlipPrev}
                   onNavigateToPage={jumpToPage}
                   onHoverLinkChange={setHoveredLink}
-                  onCloseToCover={() => {
-                    setIsClosedCover(true);
-                    pageRustleAudio.playFlip('backward');
-                  }}
-                  onOpenFromCover={() => {
-                    setIsClosedCover(false);
-                    pageRustleAudio.playFlip('forward');
-                  }}
+                  onCloseToCover={handleCloseToCover}
+                  onOpenFromCover={handleOpenFromCover}
                 />
               </ErrorBoundary>
             ) : (

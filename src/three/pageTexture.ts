@@ -19,16 +19,72 @@ export const PAGE_LOGICAL_WIDTH = 1024;
 export const PAGE_LOGICAL_HEIGHT = 1440;
 export const PAGE_TEX_WIDTH = 1536;
 export const PAGE_TEX_HEIGHT = 2160;
-export const PDF_TEX_WIDTH = 1600;
-export const PDF_TEX_HEIGHT = 2250;
-export const PDF_HI_TEX_WIDTH = 2240;
-export const PDF_HI_TEX_HEIGHT = 3150;
-const MAX_CACHED_PAGE_TEXTURES = 8;
+const BASE_PAGE_TEX_WIDTH = 1024;
+const MAX_CACHED_PAGE_TEXTURES = 18;
+const MAX_CACHE_PIXEL_BUDGET = 96_000_000;
+const MAX_SINGLE_TEX_PIXELS = 8_600_000;
 
 export interface PageTextureOptions {
   highlights?: readonly PageHighlightBox[];
+  dpr?: number;
+  zoom?: number;
+  pageAspectRatio?: number;
   highRes?: boolean;
   gutterSide?: 'left' | 'right' | 'none';
+  syncFull?: boolean;
+}
+
+export interface TextureUpdateEvent {
+  type: 'preview' | 'upgrade' | 'cover';
+  baseKey?: string;
+  pageIndex?: number;
+  side?: 'left' | 'right';
+}
+
+export function quantizeZoomScale(zoom = 1): number {
+  const clamped = Math.max(1, Math.min(2.2, zoom));
+  if (clamped <= 1.25) return 1;
+  if (clamped <= 1.7) return 1.5;
+  return 2;
+}
+
+export function computePageTextureDimensions({
+  dpr = 1,
+  zoom = 1,
+  pageAspectRatio = PAGE_LOGICAL_WIDTH / PAGE_LOGICAL_HEIGHT,
+  scaleMultiplier = 1,
+  maxTextureSize = 4096,
+}: {
+  dpr?: number;
+  zoom?: number;
+  pageAspectRatio?: number;
+  scaleMultiplier?: number;
+  maxTextureSize?: number;
+}): [number, number] {
+  const safeDpr = Math.max(1, Math.min(2.5, Math.round(dpr * 4) / 4));
+  const safeZoom = quantizeZoomScale(zoom);
+  const safeAspect = Math.max(0.48, Math.min(1.75, pageAspectRatio));
+  const effectiveFactor = Math.max(1.2, safeDpr * safeZoom) * scaleMultiplier;
+
+  let w = Math.max(420, Math.round(BASE_PAGE_TEX_WIDTH * effectiveFactor));
+  let h = Math.max(580, Math.round(w / safeAspect));
+
+  const maxDim = Math.max(1024, Math.min(maxTextureSize, 4096));
+  const longest = Math.max(w, h);
+  if (longest > maxDim) {
+    const ratio = maxDim / longest;
+    w = Math.max(1, Math.floor(w * ratio));
+    h = Math.max(1, Math.floor(h * ratio));
+  }
+
+  const pixels = w * h;
+  if (pixels > MAX_SINGLE_TEX_PIXELS) {
+    const ratio = Math.sqrt(MAX_SINGLE_TEX_PIXELS / pixels);
+    w = Math.max(1, Math.floor(w * ratio));
+    h = Math.max(1, Math.floor(h * ratio));
+  }
+
+  return [w, h];
 }
 
 function getHighlightSignature(highlights?: readonly PageHighlightBox[]): string {
@@ -521,11 +577,13 @@ function paintBodyOrColophonPage(
   ctx.stroke();
 
   let cursorY = 166;
+  let hasChapterBanner = false;
 
   if (page.chapterTitle && page.chapterTitle !== 'Title Page') {
     const firstPara = page.text.split(/\n\n/)[0] ?? '';
     const showBanner = page.pageNumber === 2 || firstPara.length < 220;
     if (showBanner && page.chapterTitle.length <= 58) {
+      hasChapterBanner = true;
       ctx.fillStyle = palette.accentInk;
       ctx.font = '600 26px "Newsreader", Georgia, serif';
       ctx.textAlign = 'center';
@@ -535,11 +593,12 @@ function paintBodyOrColophonPage(
     }
   }
 
-  // Body Typography (line-height ~1.56 for razor-sharp readability, scaled by fontScale)
+  // Body Typography (line-height ~1.56 for razor-sharp readability, scaled by fontScale, with chapter Drop Caps)
   const clampedScale = Math.max(0.82, Math.min(1.28, fontScale));
   const bodyFontSize = Math.round(28 * clampedScale);
+  const bodyFont = `600 ${bodyFontSize}px "Lora", Georgia, serif`;
   ctx.fillStyle = palette.ink;
-  ctx.font = `500 ${bodyFontSize}px "Lora", Georgia, serif`;
+  ctx.font = bodyFont;
   ctx.textAlign = 'left';
 
   const lineHeight = Math.round(bodyFontSize * 1.56);
@@ -549,9 +608,62 @@ function paintBodyOrColophonPage(
   const paragraphs = page.text.split(/\n\s*\n+/).filter((p) => p.trim().length > 0);
 
   for (let pIdx = 0; pIdx < paragraphs.length; pIdx++) {
-    const para = paragraphs[pIdx] ?? '';
+    const rawPara = paragraphs[pIdx] ?? '';
+    const trimmedPara = rawPara.trim();
+    const useDropCap =
+      pIdx === 0 &&
+      hasChapterBanner &&
+      trimmedPara.length > 40 &&
+      /^[A-Za-z]$/.test(trimmedPara[0] ?? '');
+
+    if (useDropCap && cursorY + lineHeight * 2 <= maxY) {
+      const dropChar = trimmedPara[0]!.toUpperCase();
+      const restText = trimmedPara.slice(1).trimStart();
+      const dropFontSize = Math.round(lineHeight * 1.92);
+      ctx.save();
+      ctx.fillStyle = palette.accentInk;
+      ctx.font = `700 ${dropFontSize}px "Newsreader", "Playfair Display", Georgia, serif`;
+      const dropMetrics = ctx.measureText(dropChar);
+      const dropAdvance = Math.max(Math.round(bodyFontSize * 1.45), Math.ceil(dropMetrics.width) + 12);
+      ctx.fillText(dropChar, marginLeft, cursorY + Math.round(lineHeight * 0.94));
+      ctx.restore();
+
+      ctx.fillStyle = palette.ink;
+      ctx.font = bodyFont;
+      const wrappedDropLines = wrapLines(ctx, restText, contentWidth - dropAdvance, 0);
+      const indentedCount = Math.min(2, wrappedDropLines.length);
+      for (let lIdx = 0; lIdx < indentedCount; lIdx++) {
+        if (cursorY > maxY) break;
+        const lineText = wrappedDropLines[lIdx] ?? '';
+        const isLast = lIdx === wrappedDropLines.length - 1;
+        drawJustifiedLine(
+          ctx,
+          lineText,
+          marginLeft + dropAdvance,
+          cursorY,
+          contentWidth - dropAdvance,
+          !isLast
+        );
+        cursorY += lineHeight;
+      }
+      if (wrappedDropLines.length > 2) {
+        const remainingWordsText = wrappedDropLines.slice(2).join(' ');
+        const fullWidthLines = wrapLines(ctx, remainingWordsText, contentWidth, 0);
+        for (let lIdx = 0; lIdx < fullWidthLines.length; lIdx++) {
+          if (cursorY > maxY) break;
+          const lineText = fullWidthLines[lIdx] ?? '';
+          const isLast = lIdx === fullWidthLines.length - 1;
+          drawJustifiedLine(ctx, lineText, marginLeft, cursorY, contentWidth, !isLast);
+          cursorY += lineHeight;
+        }
+      }
+      cursorY += paragraphGap;
+      if (cursorY > maxY) break;
+      continue;
+    }
+
     const firstLineIndent = pIdx === 0 ? 0 : firstIndentBase;
-    const lines = wrapLines(ctx, para, contentWidth, firstLineIndent);
+    const lines = wrapLines(ctx, rawPara, contentWidth, firstLineIndent);
 
     for (let lIdx = 0; lIdx < lines.length; lIdx++) {
       if (cursorY > maxY) break;
@@ -1141,10 +1253,21 @@ export function createHeadbandTexture(accentColor: string, anisotropy = 8): THRE
   return tex;
 }
 
+interface CachedPageEntry {
+  tex: THREE.CanvasTexture;
+  pixels: number;
+  baseKey: string;
+  resKey: string;
+  tier: 'preview' | 'full';
+}
+
 export class PageTexturePool {
-  private pageTextures = new Map<string, THREE.CanvasTexture>();
+  private pageTextures = new Map<string, CachedPageEntry>();
+  private totalCachedPixels = 0;
   private staticTextures = new Map<string, THREE.CanvasTexture>();
-  private pendingPdfRenders = new Set<string>();
+  private pendingControllers = new Map<string, AbortController>();
+  private activePageIndices = new Set<number>();
+  private pendingDisposeTimers = new Set<number>();
   private illustrationImages = new Map<string, HTMLImageElement | 'loading' | 'error'>();
   private pendingIllustrationWaiters = new Map<
     string,
@@ -1163,7 +1286,8 @@ export class PageTexturePool {
   private pdfDocument?: PDFDocumentProxy;
   private maxAnisotropy: number;
   private maxTextureSize: number;
-  private onTextureUpdated?: () => void;
+  private onTextureUpdated?: (event?: TextureUpdateEvent) => void;
+  private disposed = false;
 
   constructor(
     book: BookEntry,
@@ -1171,7 +1295,7 @@ export class PageTexturePool {
       pdfDocument?: PDFDocumentProxy;
       maxAnisotropy?: number;
       maxTextureSize?: number;
-      onTextureUpdated?: () => void;
+      onTextureUpdated?: (event?: TextureUpdateEvent) => void;
     }
   ) {
     this.book = book;
@@ -1203,25 +1327,112 @@ export class PageTexturePool {
     return [Math.max(1, Math.floor(targetW * ratio)), Math.max(1, Math.floor(targetH * ratio))];
   }
 
-  private setCachedPageTexture(key: string, tex: THREE.CanvasTexture): void {
-    this.pageTextures.delete(key);
-    this.pageTextures.set(key, tex);
+  private isProtectedPageIndex(baseKey: string): boolean {
+    if (this.activePageIndices.size === 0) return false;
+    const parts = baseKey.split(':');
+    if (parts[0] === 'pdf') {
+      return this.activePageIndices.has(Number(parts[1]) - 1);
+    }
+    if (parts[0] === 'page') {
+      return this.activePageIndices.has(Number(parts[1]));
+    }
+    if (parts[0] === 'cover-page') {
+      return this.activePageIndices.has(Number(parts[2]));
+    }
+    return false;
   }
 
-  private touchCachedPageTexture(key: string, tex: THREE.CanvasTexture): THREE.CanvasTexture {
-    this.pageTextures.delete(key);
-    this.pageTextures.set(key, tex);
-    return tex;
+  private findBestCachedForBaseKey(
+    baseKey: string,
+    tierFilter?: 'full' | 'any'
+  ): { key: string; entry: CachedPageEntry } | null {
+    let best: { key: string; entry: CachedPageEntry } | null = null;
+    for (const [k, entry] of this.pageTextures.entries()) {
+      if (entry.baseKey !== baseKey) continue;
+      if (tierFilter === 'full' && entry.tier !== 'full') continue;
+      if (!best) {
+        best = { key: k, entry };
+        continue;
+      }
+      if (entry.tier === 'full' && best.entry.tier !== 'full') {
+        best = { key: k, entry };
+      } else if (entry.tier === best.entry.tier && entry.pixels > best.entry.pixels) {
+        best = { key: k, entry };
+      }
+    }
+    return best;
   }
 
-  private enforceMaxPageTextures(maxEntries = MAX_CACHED_PAGE_TEXTURES): void {
-    while (this.pageTextures.size > maxEntries) {
-      const oldest = this.pageTextures.entries().next();
-      if (oldest.done) break;
-      const [evictedKey, evictedTex] = oldest.value;
-      evictedTex.dispose();
-      this.pageTextures.delete(evictedKey);
-      this.pendingPdfRenders.delete(evictedKey);
+  private releaseEntry(key: string, immediate = false): void {
+    const ctrl = this.pendingControllers.get(key);
+    if (ctrl) {
+      ctrl.abort();
+      this.pendingControllers.delete(key);
+    }
+    const existing = this.pageTextures.get(key);
+    if (!existing) return;
+    this.totalCachedPixels = Math.max(0, this.totalCachedPixels - existing.pixels);
+    this.pageTextures.delete(key);
+
+    const destroyResources = () => {
+      const canvas = existing.tex.image as HTMLCanvasElement | undefined;
+      existing.tex.dispose();
+      if (canvas && typeof canvas.width === 'number') {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    };
+
+    if (immediate || typeof window === 'undefined') {
+      destroyResources();
+    } else {
+      const timerId = window.setTimeout(() => {
+        this.pendingDisposeTimers.delete(timerId);
+        destroyResources();
+      }, 180);
+      this.pendingDisposeTimers.add(timerId);
+    }
+  }
+
+  private setCachedPageEntry(
+    key: string,
+    tex: THREE.CanvasTexture,
+    baseKey: string,
+    resKey: string,
+    tier: 'preview' | 'full'
+  ): void {
+    if (this.pageTextures.has(key)) {
+      this.releaseEntry(key);
+    }
+    const canvas = tex.image as HTMLCanvasElement | undefined;
+    const pixels = canvas ? Math.max(1, canvas.width * canvas.height) : 1;
+    this.pageTextures.set(key, { tex, pixels, baseKey, resKey, tier });
+    this.totalCachedPixels += pixels;
+    this.enforceBudget(new Set([key]));
+  }
+
+  private touchCachedPageEntry(key: string, entry: CachedPageEntry): THREE.CanvasTexture {
+    this.pageTextures.delete(key);
+    this.pageTextures.set(key, entry);
+    return entry.tex;
+  }
+
+  private enforceBudget(protectedKeys?: ReadonlySet<string>): void {
+    if (this.pageTextures.size <= MAX_CACHED_PAGE_TEXTURES && this.totalCachedPixels <= MAX_CACHE_PIXEL_BUDGET) {
+      return;
+    }
+    const keys = Array.from(this.pageTextures.keys());
+    for (const candidateKey of keys) {
+      if (
+        this.pageTextures.size <= MAX_CACHED_PAGE_TEXTURES &&
+        this.totalCachedPixels <= MAX_CACHE_PIXEL_BUDGET
+      ) {
+        break;
+      }
+      if (protectedKeys?.has(candidateKey)) continue;
+      const entry = this.pageTextures.get(candidateKey);
+      if (entry && this.isProtectedPageIndex(entry.baseKey)) continue;
+      this.releaseEntry(candidateKey);
     }
   }
 
@@ -1229,7 +1440,10 @@ export class PageTexturePool {
     if (this.pdfDocument !== pdfDocument) {
       this.pdfDocument = pdfDocument;
       this.pdfCoverCanvas = null;
-      this.pendingPdfRenders.clear();
+      for (const ctrl of this.pendingControllers.values()) {
+        ctrl.abort();
+      }
+      this.pendingControllers.clear();
       if (pdfDocument && !this.coverImage && !this.book.coverUrl) {
         this.loadPdfCoverAsync(pdfDocument);
       }
@@ -1242,11 +1456,11 @@ export class PageTexturePool {
     void import('../services/pdfLoader')
       .then(({ renderPdfCoverToCanvas }) => renderPdfCoverToCanvas(pdfDoc, canvas))
       .then(() => {
-        if (this.pdfDocument !== pdfDoc) return;
+        if (this.disposed || this.pdfDocument !== pdfDoc) return;
         this.pdfCoverCanvas = canvas;
         this.coverColorHex = sampleDominantCoverHex(canvas, this.book.accentColor);
         this.repaintCoverAwareTextures();
-        this.onTextureUpdated?.();
+        this.onTextureUpdated?.({ type: 'cover' });
       })
       .catch(() => { });
   }
@@ -1260,12 +1474,12 @@ export class PageTexturePool {
     }
 
     void preloadCoverImage(book).then((img) => {
-      if (this.book.id !== book.id) return;
+      if (this.disposed || this.book.id !== book.id) return;
       if (img) {
         this.coverImage = img;
         this.coverColorHex = sampleDominantCoverHex(img, this.book.accentColor);
         this.repaintCoverAwareTextures();
-        this.onTextureUpdated?.();
+        this.onTextureUpdated?.({ type: 'cover' });
       } else if (this.pdfDocument && !this.pdfCoverCanvas) {
         this.loadPdfCoverAsync(this.pdfDocument);
       }
@@ -1308,14 +1522,14 @@ export class PageTexturePool {
       }
     }
 
-    for (const [key, tex] of this.pageTextures.entries()) {
-      if (key.startsWith('cover-page:')) {
-        const theme = key.split(':')[1] as ReadingTheme;
-        const canvas = tex.image as HTMLCanvasElement;
+    for (const [, entry] of this.pageTextures.entries()) {
+      if (entry.baseKey.startsWith('cover-page:')) {
+        const theme = entry.baseKey.split(':')[1] as ReadingTheme;
+        const canvas = entry.tex.image as HTMLCanvasElement;
         const ctx = canvas.getContext('2d');
         if (ctx) {
           paintCoverPage(ctx, this.book, THEME_PALETTES[theme], this.coverImage);
-          tex.needsUpdate = true;
+          entry.tex.needsUpdate = true;
         }
       }
     }
@@ -1380,6 +1594,78 @@ export class PageTexturePool {
     return texture;
   }
 
+  private resolveDimensions(options?: PageTextureOptions, scaleMultiplier = 1): [number, number] {
+    const dpr = options?.dpr ?? (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+    const zoom = options?.zoom ?? (options?.highRes ? 1.5 : 1);
+    const pageAspect = options?.pageAspectRatio ?? PAGE_LOGICAL_WIDTH / PAGE_LOGICAL_HEIGHT;
+    return computePageTextureDimensions({
+      dpr,
+      zoom,
+      pageAspectRatio: pageAspect,
+      scaleMultiplier,
+      maxTextureSize: this.maxTextureSize,
+    });
+  }
+
+  private schedulePdfFullRender(
+    pdfDoc: PDFDocumentProxy,
+    pdfPageNum: number,
+    fullKey: string,
+    previewKey: string,
+    baseKey: string,
+    resKey: string,
+    fullW: number,
+    fullH: number,
+    side: 'left' | 'right',
+    gutterSide: 'left' | 'right' | 'none',
+    theme: ReadingTheme,
+    highlights: readonly PageHighlightBox[] | undefined,
+    pageIndex: number
+  ): void {
+    if (this.pendingControllers.has(fullKey) || this.disposed) return;
+
+    const palette = THEME_PALETTES[theme];
+    const controller = new AbortController();
+    this.pendingControllers.set(fullKey, controller);
+
+    const [fullCanvas] = createCanvas(fullW, fullH);
+    void import('../services/pdfLoader')
+      .then(({ renderPdfPageToCanvas }) =>
+        renderPdfPageToCanvas(
+          pdfDoc,
+          pdfPageNum,
+          fullCanvas,
+          palette.paper,
+          palette.gutterColor,
+          gutterSide,
+          highlights,
+          controller.signal
+        )
+      )
+      .then(() => {
+        this.pendingControllers.delete(fullKey);
+        if (this.disposed || controller.signal.aborted || this.pdfDocument !== pdfDoc) {
+          fullCanvas.width = 0;
+          fullCanvas.height = 0;
+          return;
+        }
+        const fullTex = configureTexture(fullCanvas, this.maxAnisotropy);
+        this.setCachedPageEntry(fullKey, fullTex, baseKey, resKey, 'full');
+        if (this.pageTextures.has(previewKey)) {
+          this.releaseEntry(previewKey);
+        }
+        this.onTextureUpdated?.({ type: 'upgrade', baseKey, pageIndex, side });
+      })
+      .catch((err) => {
+        this.pendingControllers.delete(fullKey);
+        fullCanvas.width = 0;
+        fullCanvas.height = 0;
+        if (!controller.signal.aborted && !this.disposed) {
+          console.warn(`Failed rendering PDF page ${pdfPageNum}:`, err);
+        }
+      });
+  }
+
   getPageTexture(
     pages: readonly BookPage[],
     pageIndex: number,
@@ -1398,87 +1684,159 @@ export class PageTexturePool {
 
     const highlights = options?.highlights;
     const hlSig = getHighlightSignature(highlights);
-    const highRes = Boolean(options?.highRes);
-    const resFlag = highRes ? 'hi' : 'std';
     const gutterSide = options?.gutterSide ?? side;
+    const [fullW, fullH] = this.resolveDimensions(options, 1.0);
+    const [prevW, prevH] = this.resolveDimensions(options, 0.5);
+    const resKey = `${fullW}x${fullH}`;
 
     if (page.kind === 'pdf' && this.pdfDocument && page.pdfPageNumber) {
-      const key = `pdf:${page.pdfPageNumber}:${gutterSide}:${theme}:${resFlag}:${hlSig}`;
-      const existing = this.pageTextures.get(key);
-      if (existing) return this.touchCachedPageTexture(key, existing);
+      const baseKey = `pdf:${page.pdfPageNumber}:${gutterSide}:${theme}:${hlSig}`;
+      const fullKey = `${baseKey}:${resKey}:full`;
+      const previewKey = `${baseKey}:${resKey}:preview`;
+
+      const fullHit = this.pageTextures.get(fullKey);
+      if (fullHit) return this.touchCachedPageEntry(fullKey, fullHit);
+
+      // Reuse existing higher-or-equal resolution render cleanly (zero work on zoom out),
+      // or keep an existing crisp lower-res render visible while rendering the higher-res tier in background.
+      const bestExisting = this.findBestCachedForBaseKey(baseKey, 'any');
+      const targetPixels = fullW * fullH;
+      if (bestExisting && bestExisting.entry.tier === 'full' && bestExisting.entry.pixels >= targetPixels * 0.85) {
+        return this.touchCachedPageEntry(bestExisting.key, bestExisting.entry);
+      }
+
+      if (bestExisting) {
+        this.schedulePdfFullRender(
+          this.pdfDocument,
+          page.pdfPageNumber,
+          fullKey,
+          previewKey,
+          baseKey,
+          resKey,
+          fullW,
+          fullH,
+          side,
+          gutterSide,
+          theme,
+          highlights,
+          pageIndex
+        );
+        return this.touchCachedPageEntry(bestExisting.key, bestExisting.entry);
+      }
+
+      if (options?.syncFull) {
+        this.schedulePdfFullRender(
+          this.pdfDocument,
+          page.pdfPageNumber,
+          fullKey,
+          previewKey,
+          baseKey,
+          resKey,
+          fullW,
+          fullH,
+          side,
+          gutterSide,
+          theme,
+          highlights,
+          pageIndex
+        );
+        return this.getBlankSpreadPageTexture(theme, side);
+      }
 
       const palette = THEME_PALETTES[theme];
-      const targetW = highRes ? PDF_HI_TEX_WIDTH : PDF_TEX_WIDTH;
-      const targetH = highRes ? PDF_HI_TEX_HEIGHT : PDF_TEX_HEIGHT;
-      const [pw, ph] = this.fitTextureSize(targetW, targetH);
-      const [canvas, ctx] = createCanvas(pw, ph);
-      paintPaperGrain(ctx, pw, ph, palette, side);
-      ctx.fillStyle = palette.mutedInk;
-      ctx.font = `500 ${Math.round(pw * 0.025)}px "Plus Jakarta Sans", "Inter", system-ui, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.fillText(`Rendering page ${page.pdfPageNumber}…`, pw / 2, ph / 2);
+      const [prevCanvas, prevCtx] = createCanvas(prevW, prevH);
+      paintPaperGrain(prevCtx, prevW, prevH, palette, side);
+      const previewTex = configureTexture(prevCanvas, this.maxAnisotropy);
+      this.setCachedPageEntry(previewKey, previewTex, baseKey, resKey, 'preview');
 
-      const tex = configureTexture(canvas, this.maxAnisotropy);
-      this.setCachedPageTexture(key, tex);
+      const pdfDoc = this.pdfDocument;
+      const pdfPageNum = page.pdfPageNumber;
+      const prevCtrl = new AbortController();
+      this.pendingControllers.set(previewKey, prevCtrl);
 
-      if (!this.pendingPdfRenders.has(key) && this.pdfDocument && page.pdfPageNumber) {
-        const pdfDoc = this.pdfDocument;
-        const pdfPageNum = page.pdfPageNumber;
-        this.pendingPdfRenders.add(key);
-        void import('../services/pdfLoader')
-          .then(({ renderPdfPageToCanvas }) =>
-            renderPdfPageToCanvas(
-              pdfDoc,
-              pdfPageNum,
-              canvas,
-              palette.paper,
-              palette.gutterColor,
-              gutterSide,
-              highlights
-            )
+      void import('../services/pdfLoader')
+        .then(({ renderPdfPageToCanvas }) =>
+          renderPdfPageToCanvas(
+            pdfDoc,
+            pdfPageNum,
+            prevCanvas,
+            palette.paper,
+            palette.gutterColor,
+            gutterSide,
+            highlights,
+            prevCtrl.signal
           )
-          .then(() => {
-            this.pendingPdfRenders.delete(key);
-            if (this.pageTextures.get(key) === tex) {
-              tex.needsUpdate = true;
-              this.onTextureUpdated?.();
-            }
-          })
-          .catch((err) => {
-            console.warn(`Failed rendering PDF page ${pdfPageNum}:`, err);
-            this.pendingPdfRenders.delete(key);
-            if (this.pageTextures.get(key) === tex) {
-              tex.dispose();
-              this.pageTextures.delete(key);
-            }
-          });
-      }
-      return tex;
+        )
+        .then(() => {
+          this.pendingControllers.delete(previewKey);
+          if (
+            !this.disposed &&
+            !prevCtrl.signal.aborted &&
+            this.pageTextures.get(previewKey)?.tex === previewTex
+          ) {
+            previewTex.needsUpdate = true;
+            this.onTextureUpdated?.({ type: 'preview', baseKey, pageIndex, side });
+          }
+        })
+        .catch(() => {
+          this.pendingControllers.delete(previewKey);
+        });
+
+      this.schedulePdfFullRender(
+        pdfDoc,
+        pdfPageNum,
+        fullKey,
+        previewKey,
+        baseKey,
+        resKey,
+        fullW,
+        fullH,
+        side,
+        gutterSide,
+        theme,
+        highlights,
+        pageIndex
+      );
+
+      return previewTex;
     }
 
     if (page.kind === 'cover-page') {
-      const key = `cover-page:${theme}:${pageIndex}`;
-      const existing = this.pageTextures.get(key);
-      if (existing) return this.touchCachedPageTexture(key, existing);
+      const baseKey = `cover-page:${theme}:${pageIndex}`;
+      const fullKey = `${baseKey}:${resKey}:full`;
+      const existing = this.pageTextures.get(fullKey);
+      if (existing) return this.touchCachedPageEntry(fullKey, existing);
 
-      const [cw, ch] = this.fitTextureSize(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
-      const [canvas, ctx] = createCanvas(cw, ch);
-      paintCoverPage(ctx, this.book, THEME_PALETTES[theme], this.coverImage);
-      const tex = configureTexture(canvas, this.maxAnisotropy);
-      this.setCachedPageTexture(key, tex);
+      const [cw, ch] = createCanvas(fullW, fullH);
+      paintCoverPage(ch, this.book, THEME_PALETTES[theme], this.coverImage);
+      const tex = configureTexture(cw, this.maxAnisotropy);
+      this.setCachedPageEntry(fullKey, tex, baseKey, resKey, 'full');
       return tex;
     }
 
     const scaleKey = fontScale.toFixed(2);
-    const key = `page:${pageIndex}:${side}:${theme}:${scaleKey}`;
-    const existing = this.pageTextures.get(key);
-    if (existing) return this.touchCachedPageTexture(key, existing);
+    const baseKey = `page:${pageIndex}:${side}:${theme}:${scaleKey}`;
+    const fullKey = `${baseKey}:${resKey}:full`;
+    const previewKey = `${baseKey}:${resKey}:preview`;
+
+    const existing = this.pageTextures.get(fullKey);
+    if (existing) return this.touchCachedPageEntry(fullKey, existing);
+
+    const bestProseExisting = !page.illustrationUrl
+      ? this.findBestCachedForBaseKey(baseKey, 'any')
+      : null;
+    if (
+      bestProseExisting &&
+      bestProseExisting.entry.tier === 'full' &&
+      bestProseExisting.entry.pixels >= fullW * fullH * 0.85
+    ) {
+      return this.touchCachedPageEntry(bestProseExisting.key, bestProseExisting.entry);
+    }
 
     if (page.illustrationUrl) {
       const url = page.illustrationUrl;
       const cachedImg = this.illustrationImages.get(url);
-      const [cw, ch] = this.fitTextureSize(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
-      const [canvas, ctx] = createCanvas(cw, ch);
+      const [canvas, ctx] = createCanvas(fullW, fullH);
 
       if (cachedImg && cachedImg !== 'loading' && cachedImg !== 'error') {
         paintIllustrationPage(
@@ -1492,7 +1850,7 @@ export class PageTexturePool {
           cachedImg
         );
         const tex = configureTexture(canvas, this.maxAnisotropy);
-        this.setCachedPageTexture(key, tex);
+        this.setCachedPageEntry(fullKey, tex, baseKey, resKey, 'full');
         return tex;
       }
 
@@ -1508,7 +1866,7 @@ export class PageTexturePool {
           null
         );
         const tex = configureTexture(canvas, this.maxAnisotropy);
-        this.setCachedPageTexture(key, tex);
+        this.setCachedPageEntry(fullKey, tex, baseKey, resKey, 'full');
         return tex;
       }
 
@@ -1523,10 +1881,10 @@ export class PageTexturePool {
         null
       );
       const tex = configureTexture(canvas, this.maxAnisotropy);
-      this.setCachedPageTexture(key, tex);
+      this.setCachedPageEntry(fullKey, tex, baseKey, resKey, 'full');
 
       const waiters = this.pendingIllustrationWaiters.get(url) ?? [];
-      waiters.push({ key, page, side, theme, tex });
+      waiters.push({ key: fullKey, page, side, theme, tex });
       this.pendingIllustrationWaiters.set(url, waiters);
 
       if (cachedImg !== 'loading') {
@@ -1537,7 +1895,7 @@ export class PageTexturePool {
           this.pendingIllustrationWaiters.delete(url);
           let updated = false;
           for (const entry of pending) {
-            if (this.pageTextures.get(entry.key) !== entry.tex) continue;
+            if (this.pageTextures.get(entry.key)?.tex !== entry.tex) continue;
             const entryCanvas = entry.tex.image as HTMLCanvasElement;
             const entryCtx = entryCanvas.getContext('2d');
             if (!entryCtx) continue;
@@ -1555,7 +1913,7 @@ export class PageTexturePool {
             updated = true;
           }
           if (updated) {
-            this.onTextureUpdated?.();
+            this.onTextureUpdated?.({ type: 'upgrade' });
           }
         };
 
@@ -1605,20 +1963,73 @@ export class PageTexturePool {
       return tex;
     }
 
-    const [cw, ch] = this.fitTextureSize(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
-    const [canvas, ctx] = createCanvas(cw, ch);
-    paintBodyOrColophonPage(
-      ctx,
-      page,
-      pages.length,
-      this.book,
-      THEME_PALETTES[theme],
-      side,
-      fontScale
-    );
-    const tex = configureTexture(canvas, this.maxAnisotropy);
-    this.setCachedPageTexture(key, tex);
-    return tex;
+    // Synchronous full-res for idle prewarm, progressive 0.5x -> full-res swap for interactive views
+    if (options?.syncFull) {
+      const [canvas, ctx] = createCanvas(fullW, fullH);
+      paintBodyOrColophonPage(
+        ctx,
+        page,
+        pages.length,
+        this.book,
+        THEME_PALETTES[theme],
+        side,
+        fontScale
+      );
+      const tex = configureTexture(canvas, this.maxAnisotropy);
+      this.setCachedPageEntry(fullKey, tex, baseKey, resKey, 'full');
+      if (this.pageTextures.has(previewKey)) {
+        this.releaseEntry(previewKey);
+      }
+      return tex;
+    }
+
+    const fallbackOrPrev = bestProseExisting ?? (this.pageTextures.get(previewKey) ? { key: previewKey, entry: this.pageTextures.get(previewKey)! } : null);
+    if (!fallbackOrPrev) {
+      const [prevCanvas, prevCtx] = createCanvas(prevW, prevH);
+      paintBodyOrColophonPage(
+        prevCtx,
+        page,
+        pages.length,
+        this.book,
+        THEME_PALETTES[theme],
+        side,
+        fontScale
+      );
+      const previewTex = configureTexture(prevCanvas, this.maxAnisotropy);
+      this.setCachedPageEntry(previewKey, previewTex, baseKey, resKey, 'preview');
+    }
+
+    if (!this.pendingControllers.has(fullKey) && !this.disposed) {
+      const ctrl = new AbortController();
+      this.pendingControllers.set(fullKey, ctrl);
+      const scheduleFn =
+        typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
+          ? window.requestAnimationFrame
+          : (cb: () => void) => setTimeout(cb, 0);
+      scheduleFn(() => {
+        this.pendingControllers.delete(fullKey);
+        if (this.disposed || ctrl.signal.aborted || this.pageTextures.has(fullKey)) return;
+        const [fullCanvas, fullCtx] = createCanvas(fullW, fullH);
+        paintBodyOrColophonPage(
+          fullCtx,
+          page,
+          pages.length,
+          this.book,
+          THEME_PALETTES[theme],
+          side,
+          fontScale
+        );
+        const fullTex = configureTexture(fullCanvas, this.maxAnisotropy);
+        this.setCachedPageEntry(fullKey, fullTex, baseKey, resKey, 'full');
+        if (this.pageTextures.has(previewKey)) {
+          this.releaseEntry(previewKey);
+        }
+        this.onTextureUpdated?.({ type: 'upgrade', baseKey, pageIndex, side });
+      });
+    }
+
+    const activeFallback = fallbackOrPrev ?? { key: previewKey, entry: this.pageTextures.get(previewKey)! };
+    return this.touchCachedPageEntry(activeFallback.key, activeFallback.entry);
   }
 
   prewarmSpread(
@@ -1628,13 +2039,20 @@ export class PageTexturePool {
     fontScale = 1,
     displayMode: 'double' | 'single' = 'double',
     highlightsByPage?: ReadonlyMap<number, readonly PageHighlightBox[]>,
-    highRes = false
+    options?: Pick<PageTextureOptions, 'dpr' | 'zoom' | 'pageAspectRatio' | 'highRes' | 'syncFull'>
   ): void {
+    const baseOpts = {
+      dpr: options?.dpr,
+      zoom: options?.zoom,
+      pageAspectRatio: options?.pageAspectRatio,
+      highRes: options?.highRes,
+      syncFull: options?.syncFull ?? true,
+    };
     if (displayMode === 'single') {
       const pageNum = spreadIndex + 1;
       this.getPageTexture(pages, spreadIndex, 'right', theme, fontScale, {
+        ...baseOpts,
         highlights: highlightsByPage?.get(pageNum),
-        highRes,
         gutterSide: 'none',
       });
       return;
@@ -1642,13 +2060,13 @@ export class PageTexturePool {
     const leftIdx = spreadIndex * 2 - 1;
     const rightIdx = spreadIndex * 2;
     this.getPageTexture(pages, leftIdx, 'left', theme, fontScale, {
+      ...baseOpts,
       highlights: leftIdx >= 0 ? highlightsByPage?.get(leftIdx + 1) : undefined,
-      highRes,
       gutterSide: 'left',
     });
     this.getPageTexture(pages, rightIdx, 'right', theme, fontScale, {
+      ...baseOpts,
       highlights: rightIdx >= 0 ? highlightsByPage?.get(rightIdx + 1) : undefined,
-      highRes,
       gutterSide: 'right',
     });
   }
@@ -1659,82 +2077,134 @@ export class PageTexturePool {
     activeFontScale = 1,
     displayMode: 'double' | 'single' = 'double',
     highlightsByPage?: ReadonlyMap<number, readonly PageHighlightBox[]>,
-    highRes = false
+    options?: Pick<PageTextureOptions, 'dpr' | 'zoom' | 'pageAspectRatio' | 'highRes'>,
+    spreadRadius = 2
   ): void {
     const activeScaleKey = activeFontScale.toFixed(2);
-    const activeResFlag = highRes ? 'hi' : 'std';
-    const minSpread = Math.max(0, activeSpread - 1);
-    const maxSpread = activeSpread + 1;
+    const [fullW, fullH] = this.resolveDimensions(options, 1.0);
+    const activeResKey = `${fullW}x${fullH}`;
+    const minSpread = Math.max(0, activeSpread - spreadRadius);
+    const maxSpread = activeSpread + spreadRadius;
     const allowedIndices = new Set<number>();
+    const activeIndices = new Set<number>();
 
     if (displayMode === 'single') {
+      activeIndices.add(activeSpread);
       for (let s = minSpread; s <= maxSpread; s++) {
         allowedIndices.add(s);
       }
     } else {
+      activeIndices.add(activeSpread * 2 - 1);
+      activeIndices.add(activeSpread * 2);
       for (let s = minSpread; s <= maxSpread; s++) {
         allowedIndices.add(s * 2 - 1);
         allowedIndices.add(s * 2);
       }
     }
+    this.activePageIndices = new Set(activeIndices);
 
-    for (const [key, tex] of this.pageTextures.entries()) {
-      const parts = key.split(':');
+    const bestKeyPerBase = new Map<string, string>();
+    for (const [k, entry] of this.pageTextures.entries()) {
+      const prevBestKey = bestKeyPerBase.get(entry.baseKey);
+      if (!prevBestKey) {
+        bestKeyPerBase.set(entry.baseKey, k);
+        continue;
+      }
+      const prevEntry = this.pageTextures.get(prevBestKey);
+      if (!prevEntry) {
+        bestKeyPerBase.set(entry.baseKey, k);
+        continue;
+      }
+      if (entry.resKey === activeResKey && entry.tier === 'full') {
+        bestKeyPerBase.set(entry.baseKey, k);
+      } else if (
+        !(prevEntry.resKey === activeResKey && prevEntry.tier === 'full') &&
+        (entry.tier === 'full' ? prevEntry.tier !== 'full' || entry.pixels >= prevEntry.pixels : false)
+      ) {
+        bestKeyPerBase.set(entry.baseKey, k);
+      }
+    }
+
+    const protectedKeys = new Set<string>();
+    for (const [key, entry] of Array.from(this.pageTextures.entries())) {
+      const parts = entry.baseKey.split(':');
+      const isBestForBase = bestKeyPerBase.get(entry.baseKey) === key;
+      const keepRes = entry.resKey === activeResKey || isBestForBase;
       if (parts[0] === 'cover-page') {
-        const theme = parts[1] as ReadingTheme;
+        const entryTheme = parts[1] as ReadingTheme;
         const idx = Number(parts[2]);
-        if (theme !== activeTheme || !allowedIndices.has(idx)) {
-          tex.dispose();
-          this.pageTextures.delete(key);
+        if (entryTheme !== activeTheme || !keepRes || !allowedIndices.has(idx)) {
+          this.releaseEntry(key);
+        } else if (activeIndices.has(idx)) {
+          protectedKeys.add(key);
         }
         continue;
       }
 
       if (parts[0] === 'pdf') {
         const pdfPageNum = Number(parts[1]);
-        const theme = parts[3] as ReadingTheme;
-        const resFlag = parts[4] ?? 'std';
-        const hlSig = parts[5] ?? 'none';
+        const entryTheme = parts[3] as ReadingTheme;
+        const hlSig = parts[4] ?? 'none';
         const expectedHlSig = getHighlightSignature(highlightsByPage?.get(pdfPageNum));
         const idx = pdfPageNum - 1;
         if (
-          theme !== activeTheme ||
-          resFlag !== activeResFlag ||
+          entryTheme !== activeTheme ||
+          !keepRes ||
           hlSig !== expectedHlSig ||
           !allowedIndices.has(idx)
         ) {
-          tex.dispose();
-          this.pageTextures.delete(key);
-          this.pendingPdfRenders.delete(key);
+          this.releaseEntry(key);
+        } else if (activeIndices.has(idx)) {
+          protectedKeys.add(key);
         }
         continue;
       }
 
       if (parts[0] === 'page') {
         const idx = Number(parts[1]);
-        const theme = parts[3] as ReadingTheme;
+        const entryTheme = parts[3] as ReadingTheme;
         const scaleKey = parts[4];
-        if (theme !== activeTheme || scaleKey !== activeScaleKey || !allowedIndices.has(idx)) {
-          tex.dispose();
-          this.pageTextures.delete(key);
+        if (
+          entryTheme !== activeTheme ||
+          scaleKey !== activeScaleKey ||
+          !keepRes ||
+          !allowedIndices.has(idx)
+        ) {
+          this.releaseEntry(key);
+        } else if (activeIndices.has(idx)) {
+          protectedKeys.add(key);
         }
       }
     }
 
-    this.enforceMaxPageTextures(MAX_CACHED_PAGE_TEXTURES);
+    this.enforceBudget(protectedKeys);
   }
 
   disposeAll(): void {
-    this.pendingPdfRenders.clear();
+    this.disposed = true;
+    for (const timerId of this.pendingDisposeTimers) {
+      window.clearTimeout(timerId);
+    }
+    this.pendingDisposeTimers.clear();
+    for (const ctrl of this.pendingControllers.values()) {
+      ctrl.abort();
+    }
+    this.pendingControllers.clear();
     this.pendingIllustrationWaiters.clear();
     this.illustrationImages.clear();
-    for (const tex of this.pageTextures.values()) {
-      tex.dispose();
+    for (const key of Array.from(this.pageTextures.keys())) {
+      this.releaseEntry(key, true);
     }
     this.pageTextures.clear();
+    this.totalCachedPixels = 0;
 
     for (const tex of this.staticTextures.values()) {
+      const canvas = tex.image as HTMLCanvasElement | undefined;
       tex.dispose();
+      if (canvas && typeof canvas.width === 'number') {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
     }
     this.staticTextures.clear();
   }

@@ -360,7 +360,7 @@ async function renderPdfTextFallback(
 }
 
 /**
- * Render a PDF page cleanly onto an HTML canvas without 3D spine shadows.
+ * Render a PDF page directly onto an HTML canvas (single pass, no double-canvas copy or ctx.filter).
  */
 export async function renderPdfPageFlatToCanvas(
   pdfDocument: PDFDocumentProxy,
@@ -385,74 +385,58 @@ export async function renderPdfPageFlatToCanvas(
 
   if (unscaled.width > 0 && unscaled.height > 0) {
     const fitScale = Math.min(width / unscaled.width, height / unscaled.height);
-    const clampedScale = Math.min(3.2, Math.max(fitScale, 1));
-    const viewport = page.getViewport({ scale: clampedScale });
+    const viewport = page.getViewport({ scale: Math.max(0.1, fitScale) });
+    const offsetX = Math.floor((width - viewport.width) / 2);
+    const offsetY = Math.floor((height - viewport.height) / 2);
 
-    const fitRatio = Math.min(width / viewport.width, height / viewport.height);
-    const destW = Math.round(viewport.width * fitRatio);
-    const destH = Math.round(viewport.height * fitRatio);
-    const offsetX = Math.floor((width - destW) / 2);
-    const offsetY = Math.floor((height - destH) / 2);
+    let renderTask: ReturnType<typeof page.render> | null = null;
+    const onAbort = () => {
+      renderTask?.cancel();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
 
-    const renderCanvas = document.createElement('canvas');
-    renderCanvas.width = Math.max(1, Math.ceil(viewport.width));
-    renderCanvas.height = Math.max(1, Math.ceil(viewport.height));
-    const renderCtx = renderCanvas.getContext('2d', { alpha: false });
-    if (renderCtx) {
-      let renderTask: ReturnType<typeof page.render> | null = null;
-      const onAbort = () => {
-        renderTask?.cancel();
-      };
-      signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, width, height);
 
-      try {
-        renderCtx.fillStyle = '#FFFFFF';
-        renderCtx.fillRect(0, 0, renderCanvas.width, renderCanvas.height);
+      renderTask = page.render({
+        canvasContext: ctx,
+        canvas,
+        viewport,
+        transform: offsetX !== 0 || offsetY !== 0 ? [1, 0, 0, 1, offsetX, offsetY] : undefined,
+        intent: 'display',
+      });
+      await renderTask.promise;
 
-        renderTask = page.render({
-          canvasContext: renderCtx,
-          viewport,
-          canvas: renderCanvas,
-          intent: 'display',
-        });
-        await renderTask.promise;
-
-        if (!signal?.aborted) {
-          hasInk = hasVisiblePdfContent(renderCanvas);
-          if (hasInk) {
-            ctx.fillStyle = paperColor;
-            ctx.fillRect(0, 0, width, height);
+      if (!signal?.aborted) {
+        hasInk = hasVisiblePdfContent(canvas);
+        if (hasInk) {
+          const upperPaper = paperColor.toUpperCase();
+          if (upperPaper === '#F1E6CE') {
             ctx.save();
-            ctx.imageSmoothingEnabled = true;
-            ctx.imageSmoothingQuality = 'high';
-            const upperPaper = paperColor.toUpperCase();
-            if (upperPaper === '#F1E6CE') {
-              ctx.filter = 'contrast(1.22)';
-              ctx.globalCompositeOperation = 'multiply';
-            } else if (upperPaper === '#1E1D1B') {
-              ctx.filter = 'invert(0.91) hue-rotate(180deg) contrast(1.08)';
-              ctx.globalCompositeOperation = 'lighten';
-            } else {
-              ctx.filter = 'contrast(1.22)';
-            }
-            if (destW === renderCanvas.width && destH === renderCanvas.height) {
-              ctx.drawImage(renderCanvas, offsetX, offsetY);
-            } else {
-              ctx.drawImage(renderCanvas, offsetX, offsetY, destW, destH);
-            }
+            ctx.globalCompositeOperation = 'multiply';
+            ctx.fillStyle = '#F1E6CE';
+            ctx.fillRect(0, 0, width, height);
+            ctx.restore();
+          } else if (upperPaper === '#1E1D1B') {
+            ctx.save();
+            ctx.globalCompositeOperation = 'difference';
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, width, height);
+            ctx.globalCompositeOperation = 'lighten';
+            ctx.fillStyle = '#1E1D1B';
+            ctx.fillRect(0, 0, width, height);
             ctx.restore();
           }
-          renderedOk = true;
         }
-      } catch (err) {
-        if (!signal?.aborted) {
-          console.warn(`PDF.js canvas render failed on page ${pdfPageNumber}:`, err);
-        }
-      } finally {
-        signal?.removeEventListener('abort', onAbort);
-        renderCanvas.width = 0;
-        renderCanvas.height = 0;
+        renderedOk = true;
       }
+    } catch (err) {
+      if (!signal?.aborted) {
+        console.warn(`PDF.js canvas render failed on page ${pdfPageNumber}:`, err);
+      }
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
     }
   }
 
@@ -503,9 +487,11 @@ export async function renderPdfPageToCanvas(
   paperColor: string,
   gutterColor: string,
   side: 'left' | 'right' | 'none',
-  highlights?: readonly PageHighlightBox[]
+  highlights?: readonly PageHighlightBox[],
+  signal?: AbortSignal
 ): Promise<void> {
-  await renderPdfPageFlatToCanvas(pdfDocument, pdfPageNumber, canvas, paperColor);
+  await renderPdfPageFlatToCanvas(pdfDocument, pdfPageNumber, canvas, paperColor, signal);
+  if (signal?.aborted) return;
 
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
