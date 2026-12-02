@@ -1,6 +1,15 @@
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import type { BookEntry, BookPage, LoadedBook } from '../types/book';
+import type {
+  BookEntry,
+  BookPage,
+  LoadedBook,
+  PageHighlightBox,
+  PdfLinkAnnotation,
+  PdfOutlineItem,
+  PdfPageSearchIndex,
+  PdfWordBox,
+} from '../types/book';
 import { validateUploadedBookFile } from '../utils/fileValidation';
 import { createLocalBookId } from '../utils/uploadedBooksStorage';
 
@@ -9,32 +18,128 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   import.meta.url
 ).toString();
 
-export async function loadPdfFromBuffer(
-  buffer: ArrayBuffer,
-  book: Pick<BookEntry, 'id' | 'title' | 'author'>
-): Promise<LoadedBook> {
-  // Pass a detached-safe copy so the caller's stored ArrayBuffer remains intact for IndexedDB
-  const data = new Uint8Array(buffer.slice(0));
+const pdfLinkCache = new WeakMap<PDFDocumentProxy, Map<number, readonly PdfLinkAnnotation[]>>();
+const pdfSearchCache = new WeakMap<PDFDocumentProxy, Map<number, PdfPageSearchIndex>>();
+
+function getPdfJsDocumentAssets() {
   const assetOrigin =
     typeof window !== 'undefined' && window.location?.origin
       ? `${window.location.origin}/pdfjs`
       : '/pdfjs';
-  const pdfDocument: PDFDocumentProxy = await pdfjsLib.getDocument({
-    data,
+  return {
     cMapUrl: `${assetOrigin}/cmaps/`,
     cMapPacked: true,
     standardFontDataUrl: `${assetOrigin}/standard_fonts/`,
     iccUrl: `${assetOrigin}/iccs/`,
     wasmUrl: `${assetOrigin}/wasm/`,
-  }).promise;
+  };
+}
 
-  const pages: BookPage[] = Array.from({ length: pdfDocument.numPages }, (_, index) => ({
-    pageNumber: index + 1,
-    kind: 'pdf',
-    pdfPageNumber: index + 1,
-    chapterTitle: `Page ${index + 1}`,
-    text: '',
-  }));
+async function resolveDestinationPage(
+  pdfDocument: PDFDocumentProxy,
+  dest: unknown
+): Promise<number | null> {
+  try {
+    let resolved = dest;
+    if (typeof resolved === 'string') {
+      resolved = await pdfDocument.getDestination(resolved);
+    }
+    if (!Array.isArray(resolved) || resolved.length === 0) return null;
+    const ref = resolved[0];
+    if (typeof ref === 'number' && Number.isFinite(ref)) {
+      return Math.max(1, Math.min(pdfDocument.numPages, Math.floor(ref) + 1));
+    }
+    if (ref && typeof ref === 'object') {
+      const idx = await pdfDocument.getPageIndex(ref as Parameters<PDFDocumentProxy['getPageIndex']>[0]);
+      if (Number.isFinite(idx)) {
+        return Math.max(1, Math.min(pdfDocument.numPages, idx + 1));
+      }
+    }
+  } catch {
+    // Ignore malformed PDF destinations
+  }
+  return null;
+}
+
+export async function extractPdfOutline(
+  pdfDocument: PDFDocumentProxy
+): Promise<PdfOutlineItem[]> {
+  try {
+    const rawOutline = await pdfDocument.getOutline();
+    if (!rawOutline || rawOutline.length === 0) return [];
+
+    const items: PdfOutlineItem[] = [];
+    const maxItems = 350;
+
+    const walk = async (
+      nodes: NonNullable<Awaited<ReturnType<PDFDocumentProxy['getOutline']>>>,
+      level: number
+    ) => {
+      for (const node of nodes) {
+        if (items.length >= maxItems) return;
+        const title = node.title?.trim();
+        if (title) {
+          const pageNum = await resolveDestinationPage(pdfDocument, node.dest);
+          if (pageNum !== null) {
+            items.push({
+              id: `outline-${items.length}-${pageNum}`,
+              title,
+              pageNumber: pageNum,
+              level,
+            });
+          }
+        }
+        if (node.items && node.items.length > 0 && level < 3) {
+          await walk(node.items, level + 1);
+        }
+      }
+    };
+
+    await walk(rawOutline, 0);
+    return items;
+  } catch {
+    return [];
+  }
+}
+
+async function finalizeLoadedPdfDocument(
+  pdfDocument: PDFDocumentProxy,
+  book: Pick<BookEntry, 'id' | 'title' | 'author'>
+): Promise<LoadedBook> {
+  let pageAspectRatio = 2.08 / 2.94;
+  try {
+    const firstPage = await pdfDocument.getPage(1);
+    const vp = firstPage.getViewport({ scale: 1 });
+    if (vp.width > 0 && vp.height > 0) {
+      pageAspectRatio = Math.min(1.5, Math.max(0.54, vp.width / vp.height));
+    }
+  } catch {
+    // Fallback to standard folio ratio
+  }
+
+  const outline = await extractPdfOutline(pdfDocument);
+  const chapterByPage = new Map<number, string>();
+  for (const item of outline) {
+    if (!chapterByPage.has(item.pageNumber)) {
+      chapterByPage.set(item.pageNumber, item.title);
+    }
+  }
+
+  let activeChapterTitle = '';
+  const pages: BookPage[] = Array.from({ length: pdfDocument.numPages }, (_, index) => {
+    const pageNumber = index + 1;
+    const matchedOutline = chapterByPage.get(pageNumber);
+    if (matchedOutline) {
+      activeChapterTitle = matchedOutline;
+    }
+    return {
+      pageNumber,
+      kind: 'pdf',
+      pdfPageNumber: pageNumber,
+      chapterTitle: activeChapterTitle || `Page ${pageNumber}`,
+      text: '',
+    };
+  });
 
   return {
     bookId: book.id,
@@ -44,7 +149,40 @@ export async function loadPdfFromBuffer(
     source: 'pdf',
     totalWords: pdfDocument.numPages * 250,
     pdfDocument,
+    outline,
+    pageAspectRatio,
   };
+}
+
+export async function loadPdfFromUrl(
+  url: string,
+  book: Pick<BookEntry, 'id' | 'title' | 'author'>
+): Promise<LoadedBook> {
+  const assets = getPdfJsDocumentAssets();
+  const pdfDocument: PDFDocumentProxy = await pdfjsLib.getDocument({
+    url,
+    rangeChunkSize: 65536,
+    disableAutoFetch: true,
+    disableStream: false,
+    ...assets,
+  }).promise;
+
+  return finalizeLoadedPdfDocument(pdfDocument, book);
+}
+
+export async function loadPdfFromBuffer(
+  buffer: ArrayBuffer,
+  book: Pick<BookEntry, 'id' | 'title' | 'author'>
+): Promise<LoadedBook> {
+  // Pass a detached-safe copy so the caller's stored ArrayBuffer remains intact for IndexedDB
+  const data = new Uint8Array(buffer.slice(0));
+  const assets = getPdfJsDocumentAssets();
+  const pdfDocument: PDFDocumentProxy = await pdfjsLib.getDocument({
+    data,
+    ...assets,
+  }).promise;
+
+  return finalizeLoadedPdfDocument(pdfDocument, book);
 }
 
 export async function parseLocalPdfFile(
@@ -287,8 +425,12 @@ export async function renderPdfPageFlatToCanvas(
             ctx.save();
             ctx.imageSmoothingEnabled = true;
             ctx.imageSmoothingQuality = 'high';
-            if (paperColor.toUpperCase() === '#F1E6CE') {
+            const upperPaper = paperColor.toUpperCase();
+            if (upperPaper === '#F1E6CE') {
               ctx.globalCompositeOperation = 'multiply';
+            } else if (upperPaper === '#1E1D1B') {
+              ctx.filter = 'invert(0.91) hue-rotate(180deg) contrast(0.96)';
+              ctx.globalCompositeOperation = 'lighten';
             }
             if (destW === renderCanvas.width && destH === renderCanvas.height) {
               ctx.drawImage(renderCanvas, offsetX, offsetY);
@@ -318,13 +460,47 @@ export async function renderPdfPageFlatToCanvas(
   }
 }
 
+export function drawSearchHighlightsOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  highlights: readonly PageHighlightBox[] | undefined,
+  isNight = false
+): void {
+  if (!highlights || highlights.length === 0) return;
+  ctx.save();
+  ctx.lineWidth = Math.max(1.5, width * 0.0014);
+  for (const box of highlights) {
+    const x = (box.x / 100) * width;
+    const y = (box.y / 100) * height;
+    const w = Math.max(4, (box.w / 100) * width);
+    const h = Math.max(6, (box.h / 100) * height);
+    ctx.fillStyle = box.active
+      ? isNight
+        ? 'rgba(249, 115, 22, 0.45)'
+        : 'rgba(249, 115, 22, 0.38)'
+      : isNight
+        ? 'rgba(250, 204, 21, 0.34)'
+        : 'rgba(250, 204, 21, 0.42)';
+    ctx.strokeStyle = box.active
+      ? 'rgba(234, 88, 12, 0.92)'
+      : isNight
+        ? 'rgba(251, 191, 36, 0.8)'
+        : 'rgba(202, 138, 4, 0.72)';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeRect(x, y, w, h);
+  }
+  ctx.restore();
+}
+
 export async function renderPdfPageToCanvas(
   pdfDocument: PDFDocumentProxy,
   pdfPageNumber: number,
   canvas: HTMLCanvasElement,
   paperColor: string,
   gutterColor: string,
-  side: 'left' | 'right'
+  side: 'left' | 'right' | 'none',
+  highlights?: readonly PageHighlightBox[]
 ): Promise<void> {
   await renderPdfPageFlatToCanvas(pdfDocument, pdfPageNumber, canvas, paperColor);
 
@@ -333,6 +509,16 @@ export async function renderPdfPageToCanvas(
 
   const width = canvas.width;
   const height = canvas.height;
+
+  drawSearchHighlightsOnCanvas(
+    ctx,
+    width,
+    height,
+    highlights,
+    paperColor.toUpperCase() === '#1E1D1B'
+  );
+
+  if (side === 'none') return;
 
   // Tight, realistic center spine fold concentrated in the innermost 6% + crisp binding seam
   const gutterW = Math.round(width * 0.06);
@@ -349,4 +535,281 @@ export async function renderPdfPageToCanvas(
 
   ctx.fillStyle = gutterColor;
   ctx.fillRect(side === 'left' ? width - 2 : 0, 0, 2, height);
+}
+
+export async function renderPdfPageThumbnail(
+  pdfDocument: PDFDocumentProxy,
+  pdfPageNumber: number,
+  targetWidth = 180,
+  paperColor = '#FFFFFF'
+): Promise<string | null> {
+  try {
+    const page = await pdfDocument.getPage(pdfPageNumber);
+    const unscaled = page.getViewport({ scale: 1 });
+    if (unscaled.width <= 0 || unscaled.height <= 0) return null;
+    const scale = targetWidth / unscaled.width;
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(viewport.width));
+    canvas.height = Math.max(1, Math.round(viewport.height));
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) return null;
+    ctx.fillStyle = paperColor;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({
+      canvasContext: ctx,
+      viewport,
+      canvas,
+      intent: 'display',
+    }).promise;
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.78);
+    canvas.width = 0;
+    canvas.height = 0;
+    return dataUrl;
+  } catch {
+    return null;
+  }
+}
+
+export async function extractPdfPageLinks(
+  pdfDocument: PDFDocumentProxy,
+  pdfPageNumber: number
+): Promise<readonly PdfLinkAnnotation[]> {
+  let perDoc = pdfLinkCache.get(pdfDocument);
+  if (!perDoc) {
+    perDoc = new Map();
+    pdfLinkCache.set(pdfDocument, perDoc);
+  }
+  const cached = perDoc.get(pdfPageNumber);
+  if (cached) return cached;
+
+  try {
+    const page = await pdfDocument.getPage(pdfPageNumber);
+    const viewport = page.getViewport({ scale: 1 });
+    if (viewport.width <= 0 || viewport.height <= 0) {
+      perDoc.set(pdfPageNumber, []);
+      return [];
+    }
+
+    const annotations = await page.getAnnotations({ intent: 'display' });
+    const links: PdfLinkAnnotation[] = [];
+
+    for (const annot of annotations) {
+      if (annot?.subtype !== 'Link' || !Array.isArray(annot.rect) || annot.rect.length !== 4) {
+        continue;
+      }
+
+      const [rx1, ry1, rx2, ry2] = annot.rect as [number, number, number, number];
+      const [x1, y1] = viewport.convertToViewportPoint(rx1, ry1);
+      const [x2, y2] = viewport.convertToViewportPoint(rx2, ry2);
+      const minX = Math.max(0, Math.min(x1, x2)) / viewport.width;
+      const maxX = Math.min(viewport.width, Math.max(x1, x2)) / viewport.width;
+      const minY = Math.max(0, Math.min(y1, y2)) / viewport.height;
+      const maxY = Math.min(viewport.height, Math.max(y1, y2)) / viewport.height;
+      const w = maxX - minX;
+      const h = maxY - minY;
+      if (w <= 0.002 || h <= 0.002) continue;
+
+      const rawUrl = typeof annot.url === 'string' ? annot.url.trim() : '';
+      if (rawUrl) {
+        try {
+          const parsed = new URL(rawUrl);
+          if (
+            parsed.protocol === 'http:' ||
+            parsed.protocol === 'https:' ||
+            parsed.protocol === 'mailto:'
+          ) {
+            links.push({
+              x: minX,
+              y: minY,
+              w,
+              h,
+              kind: 'external',
+              url: parsed.toString(),
+            });
+          }
+        } catch {
+          // Skip invalid URLs
+        }
+        continue;
+      }
+
+      if (annot.dest !== undefined && annot.dest !== null) {
+        const targetPage = await resolveDestinationPage(pdfDocument, annot.dest);
+        if (targetPage !== null) {
+          links.push({
+            x: minX,
+            y: minY,
+            w,
+            h,
+            kind: 'internal',
+            targetPage,
+          });
+        }
+      }
+    }
+
+    perDoc.set(pdfPageNumber, links);
+    return links;
+  } catch {
+    perDoc.set(pdfPageNumber, []);
+    return [];
+  }
+}
+
+export function normalizeSearchToken(token: string): string {
+  return token
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{Nd}]+/gu, '');
+}
+
+export async function extractPdfPageSearchIndex(
+  pdfDocument: PDFDocumentProxy,
+  pdfPageNumber: number
+): Promise<PdfPageSearchIndex> {
+  let perDoc = pdfSearchCache.get(pdfDocument);
+  if (!perDoc) {
+    perDoc = new Map();
+    pdfSearchCache.set(pdfDocument, perDoc);
+  }
+  const cached = perDoc.get(pdfPageNumber);
+  if (cached) return cached;
+
+  try {
+    const page = await pdfDocument.getPage(pdfPageNumber);
+    const viewport = page.getViewport({ scale: 1 });
+    const content = await page.getTextContent();
+    const words: PdfWordBox[] = [];
+    const textChunks: string[] = [];
+
+    for (const item of content.items) {
+      if (!('str' in item) || !item.str) continue;
+      const rawStr = item.str;
+      if (!rawStr.trim()) {
+        if (item.hasEOL) textChunks.push('\n');
+        continue;
+      }
+
+      textChunks.push(rawStr + (item.hasEOL ? '\n' : ' '));
+
+      if (viewport.width > 0 && viewport.height > 0 && Array.isArray(item.transform)) {
+        const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
+        const fontH = Math.max(6, Math.hypot(tx[2] ?? 0, tx[3] ?? 0) || item.height || 12);
+        const itemW = Math.max(4, item.width || rawStr.length * fontH * 0.5);
+        const itemX = tx[4] ?? 0;
+        const itemY = (tx[5] ?? 0) - fontH * 0.85;
+
+        const tokenMatches = [...rawStr.matchAll(/\S+/g)];
+        const totalLen = Math.max(1, rawStr.length);
+        for (const match of tokenMatches) {
+          const wordStr = match[0];
+          const norm = normalizeSearchToken(wordStr);
+          if (!norm) continue;
+          const startIdx = match.index ?? 0;
+          const fracStart = startIdx / totalLen;
+          const fracWidth = Math.max(0.05, wordStr.length / totalLen);
+          const wx = ((itemX + itemW * fracStart) / viewport.width) * 100;
+          const wy = (itemY / viewport.height) * 100;
+          const ww = ((itemW * fracWidth) / viewport.width) * 100;
+          const wh = ((fontH * 1.15) / viewport.height) * 100;
+          if (wx >= -5 && wx <= 105 && wy >= -5 && wy <= 105) {
+            words.push({
+              x: Math.max(0, Math.min(99, wx)),
+              y: Math.max(0, Math.min(99, wy)),
+              w: Math.max(0.5, Math.min(100 - Math.max(0, wx), ww)),
+              h: Math.max(0.8, Math.min(100 - Math.max(0, wy), wh)),
+              norm,
+            });
+          }
+        }
+      }
+    }
+
+    const text = textChunks.join('').replace(/[ \t]+/g, ' ').trim();
+    const normalizedText = text
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+
+    const result: PdfPageSearchIndex = {
+      pageNumber: pdfPageNumber,
+      text,
+      normalizedText,
+      words,
+    };
+    perDoc.set(pdfPageNumber, result);
+    return result;
+  } catch {
+    const empty: PdfPageSearchIndex = {
+      pageNumber: pdfPageNumber,
+      text: '',
+      normalizedText: '',
+      words: [],
+    };
+    perDoc.set(pdfPageNumber, empty);
+    return empty;
+  }
+}
+
+export function findPdfPageHighlightBoxes(
+  index: PdfPageSearchIndex,
+  query: string
+): PageHighlightBox[] {
+  const qTokens = query
+    .trim()
+    .split(/\s+/)
+    .map(normalizeSearchToken)
+    .filter((t) => t.length >= 2);
+  if (qTokens.length === 0 || index.words.length === 0) return [];
+
+  const boxes: PageHighlightBox[] = [];
+  const words = index.words;
+  const qLen = qTokens.length;
+
+  for (let i = 0; i <= words.length - qLen; i++) {
+    let matched = true;
+    for (let k = 0; k < qLen; k++) {
+      const wordNorm = words[i + k]!.norm;
+      const target = qTokens[k]!;
+      if (qLen === 1) {
+        if (!wordNorm.includes(target)) {
+          matched = false;
+          break;
+        }
+      } else if (k === 0 || k === qLen - 1) {
+        if (!wordNorm.includes(target)) {
+          matched = false;
+          break;
+        }
+      } else if (wordNorm !== target) {
+        matched = false;
+        break;
+      }
+    }
+
+    if (matched) {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (let k = 0; k < qLen; k++) {
+        const w = words[i + k]!;
+        minX = Math.min(minX, w.x);
+        minY = Math.min(minY, w.y);
+        maxX = Math.max(maxX, w.x + w.w);
+        maxY = Math.max(maxY, w.y + w.h);
+      }
+      if (Number.isFinite(minX)) {
+        boxes.push({
+          x: minX,
+          y: minY,
+          w: maxX - minX,
+          h: maxY - minY,
+        });
+      }
+    }
+  }
+  return boxes;
 }

@@ -1,6 +1,11 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import * as THREE from 'three';
-import type { BookEntry, BookPage, ReadingTheme } from '../types/book';
+import type {
+  BookEntry,
+  BookPage,
+  PageHighlightBox,
+  ReadingTheme,
+} from '../types/book';
 import { createEditorialPlateDataUrl } from '../utils/editorialPlates';
 import { getCachedCoverImage, preloadCoverImage } from './coverImageCache';
 
@@ -10,7 +15,34 @@ export const PAGE_TEX_WIDTH = 1536;
 export const PAGE_TEX_HEIGHT = 2160;
 export const PDF_TEX_WIDTH = 1600;
 export const PDF_TEX_HEIGHT = 2250;
-const MAX_CACHED_PAGE_TEXTURES = 6;
+export const PDF_HI_TEX_WIDTH = 2240;
+export const PDF_HI_TEX_HEIGHT = 3150;
+const MAX_CACHED_PAGE_TEXTURES = 8;
+
+export interface PageTextureOptions {
+  highlights?: readonly PageHighlightBox[];
+  highRes?: boolean;
+  gutterSide?: 'left' | 'right' | 'none';
+}
+
+function getHighlightSignature(highlights?: readonly PageHighlightBox[]): string {
+  if (!highlights || highlights.length === 0) return 'none';
+  let hash = 2166136261;
+  for (const h of highlights) {
+    const ints = [
+      Math.round(h.x * 10000),
+      Math.round(h.y * 10000),
+      Math.round(h.w * 10000),
+      Math.round(h.h * 10000),
+      h.active ? 1 : 0,
+    ];
+    for (const v of ints) {
+      hash ^= v;
+      hash = Math.imul(hash, 16777619) >>> 0;
+    }
+  }
+  return `${highlights.length}_${hash.toString(36)}`;
+}
 
 interface ThemePalette {
   paper: string;
@@ -1288,7 +1320,8 @@ export class PageTexturePool {
     pageIndex: number,
     side: 'left' | 'right',
     theme: ReadingTheme,
-    fontScale = 1
+    fontScale = 1,
+    options?: PageTextureOptions
   ): THREE.CanvasTexture {
     if (pageIndex < 0) {
       return this.getEndpaperTexture(theme);
@@ -1298,13 +1331,21 @@ export class PageTexturePool {
       return this.getBlankSpreadPageTexture(theme, side);
     }
 
+    const highlights = options?.highlights;
+    const hlSig = getHighlightSignature(highlights);
+    const highRes = Boolean(options?.highRes);
+    const resFlag = highRes ? 'hi' : 'std';
+    const gutterSide = options?.gutterSide ?? side;
+
     if (page.kind === 'pdf' && this.pdfDocument && page.pdfPageNumber) {
-      const key = `pdf:${page.pdfPageNumber}:${side}:${theme}`;
+      const key = `pdf:${page.pdfPageNumber}:${gutterSide}:${theme}:${resFlag}:${hlSig}`;
       const existing = this.pageTextures.get(key);
       if (existing) return this.touchCachedPageTexture(key, existing);
 
       const palette = THEME_PALETTES[theme];
-      const [pw, ph] = this.fitTextureSize(PDF_TEX_WIDTH, PDF_TEX_HEIGHT);
+      const targetW = highRes ? PDF_HI_TEX_WIDTH : PDF_TEX_WIDTH;
+      const targetH = highRes ? PDF_HI_TEX_HEIGHT : PDF_TEX_HEIGHT;
+      const [pw, ph] = this.fitTextureSize(targetW, targetH);
       const [canvas, ctx] = createCanvas(pw, ph);
       paintPaperGrain(ctx, pw, ph, palette, side);
       ctx.fillStyle = palette.mutedInk;
@@ -1327,7 +1368,8 @@ export class PageTexturePool {
               canvas,
               palette.paper,
               palette.gutterColor,
-              side
+              gutterSide,
+              highlights
             )
           )
           .then(() => {
@@ -1518,27 +1560,57 @@ export class PageTexturePool {
     pages: readonly BookPage[],
     spreadIndex: number,
     theme: ReadingTheme,
-    fontScale = 1
+    fontScale = 1,
+    displayMode: 'double' | 'single' = 'double',
+    highlightsByPage?: ReadonlyMap<number, readonly PageHighlightBox[]>,
+    highRes = false
   ): void {
+    if (displayMode === 'single') {
+      const pageNum = spreadIndex + 1;
+      this.getPageTexture(pages, spreadIndex, 'right', theme, fontScale, {
+        highlights: highlightsByPage?.get(pageNum),
+        highRes,
+        gutterSide: 'none',
+      });
+      return;
+    }
     const leftIdx = spreadIndex * 2 - 1;
     const rightIdx = spreadIndex * 2;
-    this.getPageTexture(pages, leftIdx, 'left', theme, fontScale);
-    this.getPageTexture(pages, rightIdx, 'right', theme, fontScale);
+    this.getPageTexture(pages, leftIdx, 'left', theme, fontScale, {
+      highlights: leftIdx >= 0 ? highlightsByPage?.get(leftIdx + 1) : undefined,
+      highRes,
+      gutterSide: 'left',
+    });
+    this.getPageTexture(pages, rightIdx, 'right', theme, fontScale, {
+      highlights: rightIdx >= 0 ? highlightsByPage?.get(rightIdx + 1) : undefined,
+      highRes,
+      gutterSide: 'right',
+    });
   }
 
   pruneOutsideSpreadWindow(
     activeSpread: number,
     activeTheme: ReadingTheme,
-    activeFontScale = 1
+    activeFontScale = 1,
+    displayMode: 'double' | 'single' = 'double',
+    highlightsByPage?: ReadonlyMap<number, readonly PageHighlightBox[]>,
+    highRes = false
   ): void {
     const activeScaleKey = activeFontScale.toFixed(2);
+    const activeResFlag = highRes ? 'hi' : 'std';
     const minSpread = Math.max(0, activeSpread - 1);
     const maxSpread = activeSpread + 1;
     const allowedIndices = new Set<number>();
 
-    for (let s = minSpread; s <= maxSpread; s++) {
-      allowedIndices.add(s * 2 - 1);
-      allowedIndices.add(s * 2);
+    if (displayMode === 'single') {
+      for (let s = minSpread; s <= maxSpread; s++) {
+        allowedIndices.add(s);
+      }
+    } else {
+      for (let s = minSpread; s <= maxSpread; s++) {
+        allowedIndices.add(s * 2 - 1);
+        allowedIndices.add(s * 2);
+      }
     }
 
     for (const [key, tex] of this.pageTextures.entries()) {
@@ -1556,8 +1628,16 @@ export class PageTexturePool {
       if (parts[0] === 'pdf') {
         const pdfPageNum = Number(parts[1]);
         const theme = parts[3] as ReadingTheme;
+        const resFlag = parts[4] ?? 'std';
+        const hlSig = parts[5] ?? 'none';
+        const expectedHlSig = getHighlightSignature(highlightsByPage?.get(pdfPageNum));
         const idx = pdfPageNum - 1;
-        if (theme !== activeTheme || !allowedIndices.has(idx)) {
+        if (
+          theme !== activeTheme ||
+          resFlag !== activeResFlag ||
+          hlSig !== expectedHlSig ||
+          !allowedIndices.has(idx)
+        ) {
           tex.dispose();
           this.pageTextures.delete(key);
           this.pendingPdfRenders.delete(key);

@@ -3,31 +3,70 @@ import {
   ArrowLeft,
   Book,
   Bookmark,
+  BookmarkCheck,
   BookOpen,
   Camera,
   ChevronLeft,
   ChevronRight,
+  Download,
+  ExternalLink,
+  Grid,
   List,
   Lock,
   Maximize2,
   Minimize2,
   Moon,
   Move,
+  Pause,
+  Play,
   RotateCcw,
   ScrollText,
+  Search,
+  Share2,
   Sun,
   Unlock,
   Volume2,
   VolumeX,
-  X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { getCachedBook, loadBookPages } from '../services/bookLoader';
+import {
+  extractPdfPageSearchIndex,
+  findPdfPageHighlightBoxes,
+} from '../services/pdfLoader';
 import { Book3D } from '../three/Book3D';
 import { preloadCoverImage } from '../three/coverImageCache';
 import { ErrorBoundary } from './ErrorBoundary';
+import {
+  FlipbookDrawer,
+  type FlipbookChapterItem,
+  type FlipbookDrawerTab,
+  type FlipbookSearchResult,
+} from './FlipbookDrawer';
 import { Pdf2DPageCanvas } from './Pdf2DReader';
-import type { BookEntry, LastReadProgress, LoadedBook, ReadingTheme } from '../types/book';
+import type {
+  BookEntry,
+  FlipbookCoverStyle,
+  FlipbookDirection,
+  FlipbookDisplayMode,
+  LastReadProgress,
+  LoadedBook,
+  PageBookmark,
+  PageHighlightBox,
+  PdfLinkAnnotation,
+  PdfOutlineItem,
+  PdfPageSearchIndex,
+  ReadingTheme,
+} from '../types/book';
 import { pageRustleAudio } from '../utils/audioRustle';
+import {
+  readFlipbookPrefs,
+  readPageBookmarks,
+  removePageBookmark,
+  togglePageBookmark,
+  writeFlipbookPrefs,
+} from '../utils/readingStorage';
 
 function hasWebGLSupport(): boolean {
   if (typeof window === 'undefined') return true;
@@ -71,6 +110,37 @@ const THEMES: readonly { id: ReadingTheme; label: string; icon: typeof Sun }[] =
 const MIN_FONT_SCALE = 0.84;
 const MAX_FONT_SCALE = 1.24;
 const FONT_SCALE_STEP = 0.08;
+const MIN_ZOOM = 0.8;
+const MAX_ZOOM = 2.2;
+const ZOOM_STEP = 0.2;
+
+function pageNumToSpread(pageNum: number, displayMode: 'double' | 'single'): number {
+  const safePage = Math.max(1, Math.floor(pageNum));
+  if (displayMode === 'single') {
+    return safePage - 1;
+  }
+  return Math.floor(safePage / 2);
+}
+
+function flattenOutlineChapters(
+  items: readonly PdfOutlineItem[],
+  displayMode: 'double' | 'single'
+): ChapterSection[] {
+  const acc: ChapterSection[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]!;
+    if (item.pageNumber) {
+      acc.push({
+        id: item.id || `outline-${acc.length}-${item.pageNumber}`,
+        title: item.title,
+        startPage: item.pageNumber,
+        endPage: item.pageNumber,
+        spreadIndex: pageNumToSpread(item.pageNumber, displayMode),
+      });
+    }
+  }
+  return acc;
+}
 
 function extractChapters(loadedBook: LoadedBook | null): ChapterSection[] {
   if (!loadedBook || loadedBook.pages.length === 0) return [];
@@ -146,6 +216,7 @@ export function BookReaderModal({
   onUrlStateChange,
   onClose,
 }: BookReaderModalProps) {
+  const storedPrefs = useMemo(() => readFlipbookPrefs(), []);
   const [loadedBook, setLoadedBook] = useState<LoadedBook | null>(
     () => initialLoadedBook ?? getCachedBook(book.id) ?? null
   );
@@ -154,11 +225,31 @@ export function BookReaderModal({
   );
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
+  const [isNarrowViewport, setIsNarrowViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+  const [displayModePref, setDisplayModePref] = useState<FlipbookDisplayMode>(
+    () => book.flipbookConfig?.displayMode ?? storedPrefs.displayMode ?? 'auto'
+  );
+  const effectiveDisplayMode: 'double' | 'single' =
+    displayModePref === 'single' || (displayModePref === 'auto' && isNarrowViewport)
+      ? 'single'
+      : 'double';
+  const [coverStyle, setCoverStyle] = useState<FlipbookCoverStyle>(
+    () => book.flipbookConfig?.coverStyle ?? storedPrefs.coverStyle ?? 'hardcover'
+  );
+  const [direction, setDirection] = useState<FlipbookDirection>(
+    () => book.flipbookConfig?.direction ?? storedPrefs.direction ?? 'ltr'
+  );
   const [currentSpread, setCurrentSpread] = useState(initialSpread);
   const [sliderPreviewSpread, setSliderPreviewSpread] = useState<number | null>(null);
+  const [hoverScrubSpread, setHoverScrubSpread] = useState<number | null>(null);
   const [jumpNonce, setJumpNonce] = useState(0);
-  const [theme, setTheme] = useState<ReadingTheme>('paper');
+  const [theme, setTheme] = useState<ReadingTheme>(
+    () => book.flipbookConfig?.defaultTheme ?? storedPrefs.theme ?? 'paper'
+  );
   const [fontScale, setFontScale] = useState(1);
+  const [zoomLevel, setZoomLevel] = useState(1);
   const [isClosedCover, setIsClosedCover] = useState(() => initialSpread === 0);
   const [isFullView, setIsFullView] = useState(initialFullView);
   const [isViewLocked, setIsViewLocked] = useState(false);
@@ -166,10 +257,24 @@ export function BookReaderModal({
   const [interactionMode, setInteractionMode] = useState<'orbit' | 'pan'>('orbit');
   const [isMuted, setIsMuted] = useState(() => pageRustleAudio.isMuted());
   const [resetCameraNonce, setResetCameraNonce] = useState(0);
-  const [isTocOpen, setIsTocOpen] = useState(false);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<FlipbookDrawerTab>('contents');
   const [isStudioMenuOpen, setIsStudioMenuOpen] = useState(false);
   const [goToPageValue, setGoToPageValue] = useState('1');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [autoFlipEnabled, setAutoFlipEnabled] = useState(false);
+  const [pageBookmarks, setPageBookmarks] = useState<PageBookmark[]>(() =>
+    readPageBookmarks(book.id)
+  );
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<FlipbookSearchResult[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchProgress, setSearchProgress] = useState(0);
+  const [activeResultIndex, setActiveResultIndex] = useState(0);
+  const [pageHighlights, setPageHighlights] = useState<Map<number, readonly PageHighlightBox[]>>(
+    () => new Map()
+  );
+  const [hoveredLink, setHoveredLink] = useState<PdfLinkAnnotation | null>(null);
 
   const initialSpreadAppliedRef = useRef(false);
   const initialSpreadRef = useRef(initialSpread);
@@ -180,6 +285,16 @@ export function BookReaderModal({
   const sliderPreviewRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const studioMenuRef = useRef<HTMLDivElement>(null);
+  const thumbnailCacheRef = useRef<Map<number, string>>(new Map());
+  const pdfSearchCacheRef = useRef<Map<number, PdfPageSearchIndex>>(new Map());
+  const prevEffectiveModeRef = useRef(effectiveDisplayMode);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => setIsNarrowViewport(window.innerWidth < 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -197,10 +312,24 @@ export function BookReaderModal({
     setIsViewLocked(false);
     setInteractionMode('orbit');
     setSliderPreviewSpread(null);
-    setIsTocOpen(false);
+    setHoverScrubSpread(null);
+    setIsDrawerOpen(false);
     setIsStudioMenuOpen(false);
+    setAutoFlipEnabled(false);
+    setZoomLevel(1);
+    setSearchQuery('');
+    setSearchResults([]);
+    setPageHighlights(new Map());
+    setHoveredLink(null);
+    setPageBookmarks(readPageBookmarks(book.id));
+    thumbnailCacheRef.current.clear();
+    pdfSearchCacheRef.current.clear();
+    if (book.flipbookConfig?.coverStyle) setCoverStyle(book.flipbookConfig.coverStyle);
+    if (book.flipbookConfig?.displayMode) setDisplayModePref(book.flipbookConfig.displayMode);
+    if (book.flipbookConfig?.direction) setDirection(book.flipbookConfig.direction);
+    if (book.flipbookConfig?.defaultTheme) setTheme(book.flipbookConfig.defaultTheme);
     sliderPreviewRef.current = null;
-  }, [book.id, initialFullView]);
+  }, [book.id, book.flipbookConfig, initialFullView]);
 
   useEffect(() => {
     return () => {
@@ -277,17 +406,45 @@ export function BookReaderModal({
 
   const totalSpreads = useMemo(() => {
     const count = loadedBook?.pages.length ?? 1;
+    if (effectiveDisplayMode === 'single') {
+      return Math.max(1, count);
+    }
     return Math.max(1, Math.ceil((count + 1) / 2));
-  }, [loadedBook?.pages.length]);
+  }, [loadedBook?.pages.length, effectiveDisplayMode]);
+
+  useEffect(() => {
+    const prevMode = prevEffectiveModeRef.current;
+    if (prevMode === effectiveDisplayMode) return;
+    prevEffectiveModeRef.current = effectiveDisplayMode;
+    setCurrentSpread((prev) => {
+      const approxPage = prevMode === 'single' ? prev + 1 : prev === 0 ? 1 : prev * 2;
+      return Math.min(totalSpreads - 1, pageNumToSpread(approxPage, effectiveDisplayMode));
+    });
+    setJumpNonce((n) => n + 1);
+  }, [effectiveDisplayMode, totalSpreads]);
+
+  useEffect(() => {
+    writeFlipbookPrefs({
+      theme,
+      coverStyle,
+      displayMode: displayModePref,
+      direction,
+    });
+  }, [theme, coverStyle, displayModePref, direction]);
 
   useEffect(() => {
     if (!isLoading && loadedBook && !initialSpreadAppliedRef.current) {
       initialSpreadAppliedRef.current = true;
       if (initialSpreadRef.current > 0) {
-        setCurrentSpread(Math.min(initialSpreadRef.current, totalSpreads - 1));
+        const requestedPage = initialSpreadRef.current * 2;
+        const target =
+          effectiveDisplayMode === 'single'
+            ? pageNumToSpread(requestedPage, 'single')
+            : initialSpreadRef.current;
+        setCurrentSpread(Math.min(target, totalSpreads - 1));
       }
     }
-  }, [isLoading, loadedBook, totalSpreads]);
+  }, [isLoading, loadedBook, totalSpreads, effectiveDisplayMode]);
 
   useEffect(() => {
     setCurrentSpread((prev) => Math.min(prev, totalSpreads - 1));
@@ -296,21 +453,34 @@ export function BookReaderModal({
   useEffect(() => {
     if (!loadedBook || !initialSpreadAppliedRef.current) return;
     const currentPage =
-      currentSpread === 0 ? 1 : Math.min(loadedBook.pages.length, currentSpread * 2);
+      effectiveDisplayMode === 'single'
+        ? Math.min(loadedBook.pages.length, currentSpread + 1)
+        : currentSpread === 0
+          ? 1
+          : Math.min(loadedBook.pages.length, currentSpread * 2);
 
     onUrlStateChange?.(currentPage, isFullView);
 
     if (onProgressChange) {
       onProgressChange({
         bookId: book.id,
-        currentSpread,
-        totalSpreads,
+        currentSpread: pageNumToSpread(currentPage, 'double'),
+        totalSpreads: Math.max(1, Math.ceil((loadedBook.pages.length + 1) / 2)),
         currentPage,
         totalPages: loadedBook.pages.length,
         updatedAt: Date.now(),
       });
     }
-  }, [book.id, currentSpread, totalSpreads, isFullView, loadedBook, onProgressChange, onUrlStateChange]);
+  }, [
+    book.id,
+    currentSpread,
+    totalSpreads,
+    effectiveDisplayMode,
+    isFullView,
+    loadedBook,
+    onProgressChange,
+    onUrlStateChange,
+  ]);
 
   const jumpToSpread = useCallback(
     (targetSpread: number) => {
@@ -367,6 +537,138 @@ export function BookReaderModal({
     });
   }, [loadedBook, isClosedCover, currentSpread]);
 
+  const jumpToPage = useCallback(
+    (pageNumber: number) => {
+      const maxPages = loadedBook?.pages.length ?? 1;
+      const clampedPage = Math.max(1, Math.min(maxPages, Math.floor(pageNumber)));
+      const targetSpread = pageNumToSpread(clampedPage, effectiveDisplayMode);
+      jumpToSpread(targetSpread);
+    },
+    [loadedBook?.pages.length, effectiveDisplayMode, jumpToSpread]
+  );
+
+  useEffect(() => {
+    if (!autoFlipEnabled || !loadedBook || isDrawerOpen || isStudioMenuOpen) return;
+    const intervalId = window.setInterval(() => {
+      if (isClosedCover) {
+        setIsClosedCover(false);
+        pageRustleAudio.playFlip('forward');
+        return;
+      }
+      setCurrentSpread((prev) => {
+        if (prev >= totalSpreads - 1) {
+          setAutoFlipEnabled(false);
+          showToast('Auto-flip finished at final page');
+          return prev;
+        }
+        pageRustleAudio.playFlip('forward');
+        return prev + 1;
+      });
+    }, 4500);
+    return () => window.clearInterval(intervalId);
+  }, [autoFlipEnabled, loadedBook, isDrawerOpen, isStudioMenuOpen, isClosedCover, totalSpreads, showToast]);
+
+  // Progressive full-text search across PDF pages & text volumes
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!loadedBook || trimmed.length < 2) {
+      setSearchResults([]);
+      setIsSearching(false);
+      setSearchProgress(0);
+      setActiveResultIndex(0);
+      setPageHighlights(new Map());
+      return;
+    }
+
+    let cancelled = false;
+    setIsSearching(true);
+    setSearchProgress(0);
+
+    const timer = window.setTimeout(() => {
+      const lowerQuery = trimmed.toLowerCase();
+      const pages = loadedBook.pages;
+      const pdfDoc = loadedBook.pdfDocument;
+
+      const runSearch = async () => {
+        const results: FlipbookSearchResult[] = [];
+        const hlMap = new Map<number, PageHighlightBox[]>();
+        const batchSize = 5;
+
+        for (let i = 0; i < pages.length; i++) {
+          if (cancelled) return;
+          const page = pages[i]!;
+          const pageNumber = i + 1;
+
+          if (page.kind === 'pdf' && pdfDoc && page.pdfPageNumber) {
+            let index = pdfSearchCacheRef.current.get(page.pdfPageNumber);
+            if (!index) {
+              index = await extractPdfPageSearchIndex(pdfDoc, page.pdfPageNumber);
+              if (cancelled) return;
+              pdfSearchCacheRef.current.set(page.pdfPageNumber, index);
+            }
+            const boxes = findPdfPageHighlightBoxes(index, trimmed);
+            if (boxes.length > 0) {
+              hlMap.set(pageNumber, boxes);
+              const firstIdx = index.normalizedText.toLowerCase().indexOf(lowerQuery);
+              const snippetStart = Math.max(0, firstIdx - 38);
+              const snippet = index.normalizedText
+                .slice(snippetStart, snippetStart + 130)
+                .trim();
+              results.push({
+                pageNumber,
+                snippet: `${snippetStart > 0 ? '…' : ''}${snippet}…`,
+                matchCount: boxes.length,
+              });
+            }
+          } else if (page.text) {
+            const lowerText = page.text.toLowerCase();
+            let pos = lowerText.indexOf(lowerQuery);
+            if (pos !== -1) {
+              let count = 0;
+              let cursor = pos;
+              while (cursor !== -1 && count < 40) {
+                count += 1;
+                cursor = lowerText.indexOf(lowerQuery, cursor + lowerQuery.length);
+              }
+              const snippetStart = Math.max(0, pos - 38);
+              const snippet = page.text
+                .slice(snippetStart, snippetStart + 130)
+                .replace(/\s+/g, ' ')
+                .trim();
+              results.push({
+                pageNumber,
+                snippet: `${snippetStart > 0 ? '…' : ''}${snippet}…`,
+                matchCount: count,
+              });
+            }
+          }
+
+          if (i % batchSize === batchSize - 1 || i === pages.length - 1) {
+            if (cancelled) return;
+            setSearchProgress(Math.round(((i + 1) / pages.length) * 100));
+            setSearchResults([...results]);
+            setPageHighlights(new Map(hlMap));
+            await new Promise<void>((resolve) => {
+              window.setTimeout(resolve, 0);
+            });
+          }
+        }
+
+        if (!cancelled) {
+          setIsSearching(false);
+          setActiveResultIndex(0);
+        }
+      };
+
+      void runSearch();
+    }, 240);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [searchQuery, loadedBook]);
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -375,9 +677,16 @@ export function BookReaderModal({
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLSelectElement;
 
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+        event.preventDefault();
+        setDrawerTab('search');
+        setIsDrawerOpen(true);
+        return;
+      }
+
       if (event.key === 'Escape') {
-        if (isTocOpen) {
-          setIsTocOpen(false);
+        if (isDrawerOpen) {
+          setIsDrawerOpen(false);
           return;
         }
         if (isStudioMenuOpen) {
@@ -396,10 +705,27 @@ export function BookReaderModal({
 
       if (event.key === 'ArrowRight') {
         event.preventDefault();
-        handleFlipNext();
+        if (direction === 'rtl') {
+          handleFlipPrev();
+        } else {
+          handleFlipNext();
+        }
       } else if (event.key === 'ArrowLeft') {
         event.preventDefault();
-        handleFlipPrev();
+        if (direction === 'rtl') {
+          handleFlipNext();
+        } else {
+          handleFlipPrev();
+        }
+      } else if (event.key === '=' || event.key === '+') {
+        event.preventDefault();
+        setZoomLevel((z) => Number(Math.min(MAX_ZOOM, z + ZOOM_STEP).toFixed(2)));
+      } else if (event.key === '-') {
+        event.preventDefault();
+        setZoomLevel((z) => Number(Math.max(MIN_ZOOM, z - ZOOM_STEP).toFixed(2)));
+      } else if (event.key === '0') {
+        event.preventDefault();
+        setZoomLevel(1);
       } else if (event.key === 'f' || event.key === 'F') {
         event.preventDefault();
         setIsFullView((v) => !v);
@@ -408,7 +734,15 @@ export function BookReaderModal({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, isFullView, isTocOpen, isStudioMenuOpen, handleFlipNext, handleFlipPrev]);
+  }, [
+    onClose,
+    isFullView,
+    isDrawerOpen,
+    isStudioMenuOpen,
+    direction,
+    handleFlipNext,
+    handleFlipPrev,
+  ]);
 
   const handleToggleMute = () => {
     const nextMuted = pageRustleAudio.toggleMute();
@@ -432,13 +766,67 @@ export function BookReaderModal({
     });
   };
 
-  const chapters = useMemo(() => extractChapters(loadedBook), [loadedBook]);
+  const chapters = useMemo(() => {
+    if (loadedBook?.outline && loadedBook.outline.length > 0) {
+      const flat = flattenOutlineChapters(loadedBook.outline, effectiveDisplayMode);
+      const total = loadedBook.pages.length;
+      for (let i = 0; i < flat.length; i++) {
+        flat[i]!.endPage = i + 1 < flat.length ? Math.max(flat[i]!.startPage, flat[i + 1]!.startPage - 1) : total;
+      }
+      if (flat.length > 0) return flat;
+    }
+    return extractChapters(loadedBook).map((c) => ({
+      ...c,
+      spreadIndex: pageNumToSpread(c.startPage, effectiveDisplayMode),
+    }));
+  }, [loadedBook, effectiveDisplayMode]);
+
+  const drawerChapters: FlipbookChapterItem[] = useMemo(
+    () =>
+      chapters.map((c) => ({
+        title: c.title,
+        spread: c.spreadIndex,
+        pageNumber: c.startPage,
+      })),
+    [chapters]
+  );
+
   const totalPages = loadedBook?.pages.length ?? 0;
   const displayedSpread = sliderPreviewSpread ?? currentSpread;
   const activePageNumber =
-    displayedSpread === 0 ? 1 : Math.min(totalPages, displayedSpread * 2);
+    effectiveDisplayMode === 'single'
+      ? Math.min(totalPages, Math.max(1, displayedSpread + 1))
+      : displayedSpread === 0
+        ? 1
+        : Math.min(totalPages, displayedSpread * 2);
   const spreadRightPage =
-    displayedSpread === 0 ? 1 : Math.min(totalPages, displayedSpread * 2 + 1);
+    effectiveDisplayMode === 'single'
+      ? activePageNumber
+      : displayedSpread === 0
+        ? 1
+        : Math.min(totalPages, displayedSpread * 2 + 1);
+
+  const activeHighlights = useMemo(() => {
+    const selectedPage = searchResults[activeResultIndex]?.pageNumber;
+    if (!selectedPage || pageHighlights.size === 0) return pageHighlights;
+    const merged = new Map<number, readonly PageHighlightBox[]>();
+    for (const [pageNum, boxes] of pageHighlights.entries()) {
+      if (pageNum === selectedPage) {
+        merged.set(
+          pageNum,
+          boxes.map((b) => ({ ...b, active: true }))
+        );
+      } else {
+        merged.set(pageNum, boxes);
+      }
+    }
+    return merged;
+  }, [pageHighlights, searchResults, activeResultIndex]);
+
+  const isCurrentPageBookmarked = useMemo(
+    () => pageBookmarks.some((b) => b.pageNumber === activePageNumber),
+    [pageBookmarks, activePageNumber]
+  );
 
   useEffect(() => {
     setGoToPageValue(String(activePageNumber));
@@ -487,9 +875,62 @@ export function BookReaderModal({
       return;
     }
     const clampedPage = Math.max(1, Math.min(totalPages, parsed));
-    const targetSpread = Math.floor(clampedPage / 2);
-    jumpToSpread(targetSpread);
+    jumpToPage(clampedPage);
     showToast(`Turned to folio page ${clampedPage}`);
+  };
+
+  const handleToggleCurrentPageBookmark = () => {
+    const label = activeChapter?.title || `Page ${activePageNumber}`;
+    const { bookmarks, added } = togglePageBookmark({
+      bookId: book.id,
+      pageNumber: activePageNumber,
+      label,
+    });
+    setPageBookmarks(bookmarks);
+    showToast(
+      added
+        ? `Bookmarked page ${activePageNumber}`
+        : `Removed bookmark on page ${activePageNumber}`
+    );
+  };
+
+  const handleShareLink = async () => {
+    const shareUrl = `${window.location.origin}/read/${book.id}?page=${activePageNumber}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: `${book.title} — Page ${activePageNumber}`,
+          url: shareUrl,
+        });
+        return;
+      }
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        showToast(`Copied link to page ${activePageNumber}`);
+        return;
+      }
+    } catch {
+      // Ignore canceled share sheets
+    }
+    showToast(`Page URL ready: /read/${book.id}?page=${activePageNumber}`);
+  };
+
+  const handleSelectSearchResult = (idx: number) => {
+    const match = searchResults[idx];
+    if (!match) return;
+    setActiveResultIndex(idx);
+    jumpToPage(match.pageNumber);
+    showToast(`Match ${idx + 1}/${searchResults.length} on page ${match.pageNumber}`);
+  };
+
+  const handleAdjustZoom = (delta: number) => {
+    setZoomLevel((prev) => {
+      const next = Number(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, prev + delta)).toFixed(2));
+      if (next !== prev) {
+        showToast(`Zoom ${Math.round(next * 100)}%`);
+      }
+      return next;
+    });
   };
 
   const handleBookmarkClick = () => {
@@ -544,11 +985,16 @@ export function BookReaderModal({
   const isPdfBook = loadedBook?.source === 'pdf';
   const webglAvailable = useMemo(() => hasWebGLSupport(), []);
   const leftFallbackPage =
-    loadedBook && displayedSpread > 0 ? loadedBook.pages[displayedSpread * 2 - 1] ?? null : null;
+    loadedBook && effectiveDisplayMode === 'double' && displayedSpread > 0
+      ? loadedBook.pages[displayedSpread * 2 - 1] ?? null
+      : null;
   const rightFallbackPage =
-    loadedBook ? loadedBook.pages[displayedSpread * 2] ?? null : null;
+    loadedBook
+      ? loadedBook.pages[effectiveDisplayMode === 'single' ? displayedSpread : displayedSpread * 2] ?? null
+      : null;
 
-  const fallbackPaperColor = theme === 'sepia' ? '#F1E6CE' : '#FFFFFF';
+  const fallbackPaperColor =
+    theme === 'night' ? '#1E1D1B' : theme === 'sepia' ? '#F1E6CE' : '#FFFFFF';
 
   const fallback2DReader = (
     <div className="mx-auto flex h-full max-w-5xl items-center justify-center px-4 pt-24 pb-28 sm:px-8">
@@ -744,6 +1190,90 @@ export function BookReaderModal({
               </button>
             </div>
 
+            {/* Zoom Controls (- / 100% / +) */}
+            <div
+              className={`hidden items-center rounded-full border p-0.5 sm:flex ${isNight
+                ? 'border-white/12 bg-white/6'
+                : 'border-[#1D1C16]/10 bg-white/75'
+                }`}
+              title={`Zoom (${Math.round(zoomLevel * 100)}%)`}
+            >
+              <button
+                type="button"
+                onClick={() => handleAdjustZoom(-ZOOM_STEP)}
+                disabled={zoomLevel <= MIN_ZOOM + 0.001}
+                className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
+                  }`}
+                aria-label="Zoom out (-)"
+              >
+                <ZoomOut className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoomLevel(1)}
+                className={`cursor-pointer rounded-full px-1.5 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
+                  }`}
+                title="Reset zoom to 100% (Press 0)"
+              >
+                {Math.round(zoomLevel * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => handleAdjustZoom(ZOOM_STEP)}
+                disabled={zoomLevel >= MAX_ZOOM - 0.001}
+                className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
+                  }`}
+                aria-label="Zoom in (+)"
+              >
+                <ZoomIn className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            {/* In-Book Full-Text Search Trigger */}
+            <button
+              type="button"
+              onClick={() => {
+                setDrawerTab('search');
+                setIsDrawerOpen(true);
+              }}
+              className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${searchQuery.trim().length >= 2
+                ? 'border-[#AA361E] bg-[#AA361E]/15 text-[#AA361E]'
+                : pillControlSurface
+                }`}
+              aria-label="Search inside book (Ctrl+F)"
+              title="Search text (Ctrl+F)"
+            >
+              <Search className="h-3.5 w-3.5" />
+            </button>
+
+            {/* Share Direct Page Link */}
+            <button
+              type="button"
+              onClick={() => {
+                void handleShareLink();
+              }}
+              className={`hidden h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all lg:inline-flex ${pillControlSurface}`}
+              aria-label="Share link to current page"
+              title="Copy link to current page"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+            </button>
+
+            {/* Download Original PDF (when external PDF URL is available) */}
+            {book.contentUrl && book.contentType === 'pdf' && (
+              <a
+                href={book.contentUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                download
+                className={`hidden h-8 w-8 items-center justify-center rounded-full border transition-all lg:inline-flex ${pillControlSurface}`}
+                aria-label="Download source PDF"
+                title="Open / Download PDF"
+              >
+                <Download className="h-3.5 w-3.5" />
+              </a>
+            )}
+
             {/* Sound Mute Toggle */}
             <button
               type="button"
@@ -759,7 +1289,7 @@ export function BookReaderModal({
               )}
             </button>
 
-            {/* Studio Camera Controls Popover (Orbit / Pan / Lock / Reset) */}
+            {/* Studio Camera & Flipbook Controls Popover */}
             <div ref={studioMenuRef} className="relative">
               <button
                 type="button"
@@ -768,8 +1298,8 @@ export function BookReaderModal({
                   ? 'border-[#AA361E]/40 bg-[#AA361E]/15 text-[#AA361E]'
                   : pillControlSurface
                   }`}
-                aria-label="Camera and studio controls"
-                title="Camera & view controls"
+                aria-label="Flipbook studio settings"
+                title="Flipbook & camera settings"
               >
                 {isViewLocked ? (
                   <Lock className="h-3.5 w-3.5" />
@@ -780,10 +1310,10 @@ export function BookReaderModal({
 
               {isStudioMenuOpen && (
                 <div
-                  className={`absolute right-0 top-11 z-50 w-56 rounded-2xl border p-2 shadow-2xl backdrop-blur-xl ${hudSurface}`}
+                  className={`absolute right-0 top-11 z-50 w-64 rounded-2xl border p-2.5 shadow-2xl backdrop-blur-xl ${hudSurface}`}
                 >
                   <p
-                    className={`px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] ${mutedInk}`}
+                    className={`px-2 py-1 text-[10px] font-bold uppercase tracking-[0.14em] ${mutedInk}`}
                   >
                     Framing Preset
                   </p>
@@ -794,7 +1324,7 @@ export function BookReaderModal({
                         setCameraView('desk');
                         setIsStudioMenuOpen(false);
                       }}
-                      className={`flex cursor-pointer items-center justify-center rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${cameraView === 'desk'
+                      className={`flex cursor-pointer items-center justify-center rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors ${cameraView === 'desk'
                         ? isNight
                           ? 'bg-[#FEF9F0] text-[#1D1C16]'
                           : 'bg-[#1D1C16] text-[#FEF9F0]'
@@ -809,7 +1339,7 @@ export function BookReaderModal({
                         setCameraView('angled');
                         setIsStudioMenuOpen(false);
                       }}
-                      className={`flex cursor-pointer items-center justify-center rounded-xl px-2.5 py-2 text-xs font-medium transition-colors ${cameraView === 'angled'
+                      className={`flex cursor-pointer items-center justify-center rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors ${cameraView === 'angled'
                         ? isNight
                           ? 'bg-[#FEF9F0] text-[#1D1C16]'
                           : 'bg-[#1D1C16] text-[#FEF9F0]'
@@ -821,7 +1351,84 @@ export function BookReaderModal({
                   </div>
 
                   <p
-                    className={`px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] ${mutedInk}`}
+                    className={`px-2 py-1 text-[10px] font-bold uppercase tracking-[0.14em] ${mutedInk}`}
+                  >
+                    Binding &amp; Layout
+                  </p>
+                  <div className="mt-1 mb-2 grid grid-cols-2 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setCoverStyle('hardcover')}
+                      className={`flex cursor-pointer items-center justify-center rounded-xl px-2 py-1.5 text-xs font-medium transition-colors ${coverStyle === 'hardcover'
+                        ? isNight
+                          ? 'bg-[#FEF9F0] text-[#1D1C16]'
+                          : 'bg-[#1D1C16] text-[#FEF9F0]'
+                        : pillControlSurface
+                        }`}
+                    >
+                      Hardcover
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCoverStyle('softcover')}
+                      className={`flex cursor-pointer items-center justify-center rounded-xl px-2 py-1.5 text-xs font-medium transition-colors ${coverStyle === 'softcover'
+                        ? isNight
+                          ? 'bg-[#FEF9F0] text-[#1D1C16]'
+                          : 'bg-[#1D1C16] text-[#FEF9F0]'
+                        : pillControlSurface
+                        }`}
+                    >
+                      Paperback
+                    </button>
+                  </div>
+
+                  <div className="mb-2 grid grid-cols-3 gap-1">
+                    {(['auto', 'double', 'single'] as const).map((modeOption) => (
+                      <button
+                        key={modeOption}
+                        type="button"
+                        onClick={() => setDisplayModePref(modeOption)}
+                        className={`flex cursor-pointer items-center justify-center rounded-xl px-2 py-1.5 text-[11px] font-medium capitalize transition-colors ${displayModePref === modeOption
+                          ? isNight
+                            ? 'bg-[#FEF9F0] text-[#1D1C16]'
+                            : 'bg-[#1D1C16] text-[#FEF9F0]'
+                          : pillControlSurface
+                          }`}
+                      >
+                        {modeOption === 'double' ? 'Spread' : modeOption}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="mb-2 grid grid-cols-2 gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setDirection('ltr')}
+                      className={`flex cursor-pointer items-center justify-center rounded-xl px-2 py-1.5 text-[11px] font-medium transition-colors ${direction === 'ltr'
+                        ? isNight
+                          ? 'bg-[#FEF9F0] text-[#1D1C16]'
+                          : 'bg-[#1D1C16] text-[#FEF9F0]'
+                        : pillControlSurface
+                        }`}
+                    >
+                      LTR (Left→Right)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDirection('rtl')}
+                      className={`flex cursor-pointer items-center justify-center rounded-xl px-2 py-1.5 text-[11px] font-medium transition-colors ${direction === 'rtl'
+                        ? isNight
+                          ? 'bg-[#FEF9F0] text-[#1D1C16]'
+                          : 'bg-[#1D1C16] text-[#FEF9F0]'
+                        : pillControlSurface
+                        }`}
+                    >
+                      RTL (Manga)
+                    </button>
+                  </div>
+
+                  <p
+                    className={`px-2 py-1 text-[10px] font-bold uppercase tracking-[0.14em] ${mutedInk}`}
                   >
                     Camera Stage
                   </p>
@@ -1015,6 +1622,12 @@ export function BookReaderModal({
                   theme={theme}
                   fontScale={fontScale}
                   cameraView={cameraView}
+                  coverStyle={coverStyle}
+                  displayMode={effectiveDisplayMode}
+                  direction={direction}
+                  pageAspectRatio={loadedBook.pageAspectRatio}
+                  zoomLevel={zoomLevel}
+                  pageHighlights={activeHighlights}
                   isClosedCover={isClosedCover}
                   isFullView={isFullView}
                   isViewLocked={isViewLocked}
@@ -1023,6 +1636,8 @@ export function BookReaderModal({
                   jumpNonce={jumpNonce}
                   onFlipNext={handleFlipNext}
                   onFlipPrev={handleFlipPrev}
+                  onNavigateToPage={jumpToPage}
+                  onHoverLinkChange={setHoveredLink}
                   onCloseToCover={() => {
                     setIsClosedCover(true);
                     pageRustleAudio.playFlip('backward');
@@ -1042,9 +1657,16 @@ export function BookReaderModal({
               <div className="pointer-events-none fixed left-3 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-2 sm:left-5 lg:left-7">
                 <button
                   type="button"
-                  onClick={handleFlipPrev}
-                  aria-label={displayedSpread <= 0 ? 'Close front cover' : 'Previous spread'}
-                  className={`pointer-events-auto group flex h-20 w-10 cursor-pointer items-center justify-center rounded-2xl border shadow-xl backdrop-blur-md transition-all duration-300 hover:scale-105 active:scale-95 sm:h-28 sm:w-12 ${isPaper
+                  onClick={direction === 'rtl' ? handleFlipNext : handleFlipPrev}
+                  disabled={direction === 'rtl' && displayedSpread >= totalSpreads - 1}
+                  aria-label={
+                    direction === 'rtl'
+                      ? 'Next spread'
+                      : displayedSpread <= 0
+                        ? 'Close front cover'
+                        : 'Previous spread'
+                  }
+                  className={`pointer-events-auto group flex h-20 w-10 cursor-pointer items-center justify-center rounded-2xl border shadow-xl backdrop-blur-md transition-all duration-300 hover:scale-105 active:scale-95 disabled:pointer-events-none disabled:opacity-25 sm:h-28 sm:w-12 ${isPaper
                     ? 'border-black/10 bg-white/70 text-[#1D1C16]/80 hover:bg-white hover:text-[#1D1C16]'
                     : 'border-white/12 bg-black/35 text-white/80 hover:bg-black/60 hover:text-white'
                     }`}
@@ -1064,9 +1686,19 @@ export function BookReaderModal({
             <div className="pointer-events-none fixed right-3 top-1/2 z-20 flex -translate-y-1/2 flex-col items-center gap-2 sm:right-5 lg:right-7">
               <button
                 type="button"
-                onClick={handleFlipNext}
-                disabled={!isClosedCover && displayedSpread >= totalSpreads - 1}
-                aria-label={isClosedCover ? 'Open cover' : 'Next spread'}
+                onClick={direction === 'rtl' ? handleFlipPrev : handleFlipNext}
+                disabled={
+                  direction === 'rtl'
+                    ? !isClosedCover && displayedSpread <= 0
+                    : !isClosedCover && displayedSpread >= totalSpreads - 1
+                }
+                aria-label={
+                  isClosedCover
+                    ? 'Open cover'
+                    : direction === 'rtl'
+                      ? 'Previous spread'
+                      : 'Next spread'
+                }
                 className={`pointer-events-auto group flex h-20 w-10 cursor-pointer items-center justify-center rounded-2xl border shadow-xl backdrop-blur-md transition-all duration-300 hover:scale-105 active:scale-95 disabled:pointer-events-none disabled:opacity-25 sm:h-28 sm:w-12 ${isPaper
                   ? 'border-black/10 bg-white/70 text-[#1D1C16]/80 hover:bg-white hover:text-[#1D1C16]'
                   : 'border-white/12 bg-black/35 text-white/80 hover:bg-black/60 hover:text-white'
@@ -1096,6 +1728,23 @@ export function BookReaderModal({
         )}
       </main>
 
+      {/* Hovered PDF Link Annotation Tooltip */}
+      {hoveredLink && (
+        <div
+          role="status"
+          className="pointer-events-none fixed bottom-24 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-[#AA361E]/30 bg-[#1C1B1A]/95 px-3.5 py-1.5 text-xs font-medium text-[#FEF9F0] shadow-xl backdrop-blur-md"
+        >
+          <ExternalLink className="h-3.5 w-3.5 text-[#E0A96D]" />
+          <span>
+            {hoveredLink.targetPage
+              ? `Click link to jump to page ${hoveredLink.targetPage}`
+              : hoveredLink.url
+                ? `Open ${hoveredLink.url.replace(/^https?:\/\//i, '').slice(0, 44)}`
+                : 'Open link'}
+          </span>
+        </div>
+      )}
+
       {/* Non-intrusive Reading Chamber Toast */}
       {toastMessage && (
         <div
@@ -1114,29 +1763,82 @@ export function BookReaderModal({
             }`}
         >
           <div
-            className={`pointer-events-auto flex w-full max-w-[980px] flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl border px-4 py-2.5 shadow-[0_24px_60px_rgba(0,0,0,0.52)] backdrop-blur-xl transition-colors duration-300 md:flex-nowrap md:rounded-full md:px-5 md:py-2.5 ${hudSurface}`}
+            className={`pointer-events-auto flex w-full max-w-[1060px] flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-2xl border px-3.5 py-2.5 shadow-[0_24px_60px_rgba(0,0,0,0.52)] backdrop-blur-xl transition-colors duration-300 md:flex-nowrap md:rounded-full md:px-4 md:py-2 ${hudSurface}`}
           >
-            {/* Bookmark / Save Action */}
-            {onToggleSave && (
+            {/* Archive Save + Page Bookmark + Auto-Flip */}
+            <div className="flex shrink-0 items-center gap-1.5">
+              {onToggleSave && (
+                <button
+                  type="button"
+                  onClick={handleBookmarkClick}
+                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-semibold transition-all ${isSaved
+                    ? 'border-[#AA361E] bg-[#AA361E] text-white shadow-xs'
+                    : pillControlSurface
+                    }`}
+                  aria-pressed={isSaved}
+                  aria-label={isSaved ? 'Bookmarked in archive' : 'Bookmark book'}
+                >
+                  <Bookmark
+                    className="h-3.5 w-3.5"
+                    fill={isSaved ? 'currentColor' : 'none'}
+                  />
+                  <span className="hidden lg:inline">
+                    {isSaved ? 'Saved' : 'Save'}
+                  </span>
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={handleBookmarkClick}
-                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all ${isSaved
-                  ? 'border-[#AA361E] bg-[#AA361E] text-white shadow-xs'
+                onClick={handleToggleCurrentPageBookmark}
+                className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-all ${isCurrentPageBookmarked
+                  ? 'border-[#AA361E]/50 bg-[#AA361E]/15 text-[#AA361E] dark:border-[#E0A96D]/50 dark:text-[#E0A96D]'
                   : pillControlSurface
                   }`}
-                aria-pressed={isSaved}
-                aria-label={isSaved ? 'Bookmarked in archive' : 'Bookmark book'}
+                aria-label={
+                  isCurrentPageBookmarked
+                    ? `Remove bookmark on page ${activePageNumber}`
+                    : `Bookmark page ${activePageNumber}`
+                }
+                title={
+                  isCurrentPageBookmarked
+                    ? `Page ${activePageNumber} bookmarked`
+                    : `Bookmark page ${activePageNumber}`
+                }
               >
-                <Bookmark
-                  className="h-3.5 w-3.5"
-                  fill={isSaved ? 'currentColor' : 'none'}
-                />
-                <span className="hidden sm:inline">
-                  {isSaved ? 'Saved' : 'Bookmark'}
-                </span>
+                {isCurrentPageBookmarked ? (
+                  <BookmarkCheck className="h-3.5 w-3.5" />
+                ) : (
+                  <Bookmark className="h-3.5 w-3.5" />
+                )}
+                {pageBookmarks.length > 0 && (
+                  <span className="font-mono text-[10px]">{pageBookmarks.length}</span>
+                )}
               </button>
-            )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoFlipEnabled((prev) => {
+                    const next = !prev;
+                    showToast(next ? 'Auto-flip enabled (4.5s)' : 'Auto-flip paused');
+                    return next;
+                  });
+                }}
+                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${autoFlipEnabled
+                  ? 'border-[#AA361E] bg-[#AA361E] text-white'
+                  : pillControlSurface
+                  }`}
+                aria-label={autoFlipEnabled ? 'Pause auto-flip' : 'Start auto-flip'}
+                title={autoFlipEnabled ? 'Pause auto-flip' : 'Auto-flip pages'}
+              >
+                {autoFlipEnabled ? (
+                  <Pause className="h-3.5 w-3.5" />
+                ) : (
+                  <Play className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </div>
 
             {/* Spread Progress + Remaining Time Readout */}
             <div className="shrink-0 leading-tight">
@@ -1144,11 +1846,9 @@ export function BookReaderModal({
                 <span>
                   {isClosedCover
                     ? 'Cover'
-                    : displayedSpread === 0
-                      ? 'Page 1'
-                      : activePageNumber === spreadRightPage
-                        ? `Page ${activePageNumber}`
-                        : `Pages ${activePageNumber}–${spreadRightPage}`}
+                    : displayedSpread === 0 || activePageNumber === spreadRightPage
+                      ? `Page ${activePageNumber}`
+                      : `Pages ${activePageNumber}–${spreadRightPage}`}
                 </span>
                 <span className={mutedInk}>of {totalPages}</span>
                 <span className={`font-semibold tabular-nums ${accentInk}`}>
@@ -1165,8 +1865,23 @@ export function BookReaderModal({
               </p>
             </div>
 
-            {/* Scrubber Rail with Live Chapter Tick Marks */}
-            <div className="relative order-last flex h-7 w-full items-center md:order-none md:min-w-[180px] md:flex-1">
+            {/* Scrubber Rail with Hover Spread Preview & Live Chapter Tick Marks */}
+            <div className="relative order-last flex h-7 w-full items-center md:order-none md:min-w-[160px] md:flex-1">
+              {hoverScrubSpread !== null && totalSpreads > 1 && (
+                <div
+                  className={`pointer-events-none absolute bottom-9 z-40 -translate-x-1/2 whitespace-nowrap rounded-xl border px-2.5 py-1.5 text-[11px] font-medium shadow-xl backdrop-blur-md ${hudSurface}`}
+                  style={{
+                    left: `${Math.min(94, Math.max(6, (hoverScrubSpread / (totalSpreads - 1)) * 100))}%`,
+                  }}
+                >
+                  {effectiveDisplayMode === 'single'
+                    ? `Page ${Math.min(totalPages, hoverScrubSpread + 1)}`
+                    : hoverScrubSpread === 0
+                      ? 'Title Leaf · P. 1'
+                      : `Pages ${Math.min(totalPages, hoverScrubSpread * 2)}–${Math.min(totalPages, hoverScrubSpread * 2 + 1)}`}
+                </div>
+              )}
+
               <div
                 aria-hidden="true"
                 className={`relative h-1.5 w-full rounded-full ${isNight ? 'bg-white/12' : 'bg-[#D6CFC3]'
@@ -1200,10 +1915,18 @@ export function BookReaderModal({
                 max={Math.max(0, totalSpreads - 1)}
                 step={1}
                 value={displayedSpread}
+                onMouseMove={(event) => {
+                  if (totalSpreads <= 1) return;
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width)));
+                  setHoverScrubSpread(Math.round(ratio * (totalSpreads - 1)));
+                }}
+                onMouseLeave={() => setHoverScrubSpread(null)}
                 onChange={(event) => {
                   const nextSpread = Number(event.target.value);
                   sliderPreviewRef.current = nextSpread;
                   setSliderPreviewSpread(nextSpread);
+                  setHoverScrubSpread(nextSpread);
                   if (sliderDebounceRef.current !== null) {
                     window.clearTimeout(sliderDebounceRef.current);
                   }
@@ -1211,15 +1934,18 @@ export function BookReaderModal({
                     commitSliderPreview();
                   }, 140);
                 }}
-                onPointerUp={commitSliderPreview}
+                onPointerUp={() => {
+                  setHoverScrubSpread(null);
+                  commitSliderPreview();
+                }}
                 onKeyUp={commitSliderPreview}
                 aria-label="Scrub through spreads"
                 className="voluma-scrubber absolute inset-0 h-full w-full cursor-pointer appearance-none bg-transparent"
               />
             </div>
 
-            {/* Quick-Jump Go To Page Form + Contents Trigger */}
-            <div className="flex shrink-0 items-center gap-2">
+            {/* Quick-Jump Go To Page Form + Thumbnails + Contents Trigger */}
+            <div className="flex shrink-0 items-center gap-1.5">
               <form
                 onSubmit={handleGoToSubmit}
                 className="flex items-center gap-1.5 text-xs"
@@ -1245,7 +1971,7 @@ export function BookReaderModal({
                       parsed <= totalPages &&
                       parsed !== activePageNumber
                     ) {
-                      jumpToSpread(Math.floor(parsed / 2));
+                      jumpToPage(parsed);
                     } else {
                       setGoToPageValue(String(activePageNumber));
                     }
@@ -1263,10 +1989,26 @@ export function BookReaderModal({
 
               <button
                 type="button"
-                onClick={() => setIsTocOpen(true)}
+                onClick={() => {
+                  setDrawerTab('thumbnails');
+                  setIsDrawerOpen(true);
+                }}
                 className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${pillControlSurface}`}
-                aria-label="Open Folio Contents"
-                title="Table of Contents"
+                aria-label="Browse Page Thumbnails"
+                title="Page Thumbnails"
+              >
+                <Grid className="h-3.5 w-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerTab('contents');
+                  setIsDrawerOpen(true);
+                }}
+                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${pillControlSurface}`}
+                aria-label="Open Contents, Bookmarks & Search"
+                title="Contents, Bookmarks & Search"
               >
                 <List className="h-4 w-4" />
               </button>
@@ -1275,105 +2017,42 @@ export function BookReaderModal({
         </footer>
       )}
 
-      {/* Slide-Over Table of Contents Drawer ("Folio Contents") */}
-      {isTocOpen && (
-        <div
-          className="fixed inset-0 z-50 flex justify-end bg-black/55 backdrop-blur-xs transition-opacity"
-          onClick={() => setIsTocOpen(false)}
-        >
-          <aside
-            className={`flex h-full w-full max-w-[390px] flex-col border-l shadow-2xl ${isNight
-              ? 'border-white/10 bg-[#181716] text-[#F4EFE6]'
-              : theme === 'sepia'
-                ? 'border-[#DFC69A]/70 bg-[#F5E9D3] text-[#2A1D12]'
-                : 'border-[#1D1C16]/10 bg-[#FEF9F0] text-[#1D1C16]'
-              }`}
-            onClick={(e) => e.stopPropagation()}
-            aria-label="Folio Table of Contents"
-          >
-            <div
-              className={`flex items-start justify-between border-b px-6 py-5 ${isNight ? 'border-white/10' : 'border-[#1D1C16]/10'
-                }`}
-            >
-              <div>
-                <p
-                  className={`font-sans text-[10px] font-bold uppercase tracking-[0.18em] ${accentInk}`}
-                >
-                  Archival Index
-                </p>
-                <h2 className="mt-1 font-serif text-2xl font-medium">
-                  Folio Contents
-                </h2>
-                <p className={`mt-0.5 text-xs ${mutedInk}`}>
-                  {chapters.length} {chapters.length === 1 ? 'section' : 'sections'} •{' '}
-                  {totalPages} pages
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsTocOpen(false)}
-                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition ${pillControlSurface}`}
-                aria-label="Close Table of Contents"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto px-4 py-4">
-              {chapters.length === 0 ? (
-                <p className={`px-2 py-8 text-center text-sm ${mutedInk}`}>
-                  No section landmarks detected in this folio.
-                </p>
-              ) : (
-                <ul className="space-y-1.5">
-                  {chapters.map((ch, idx) => {
-                    const isActive = activeChapter?.id === ch.id;
-                    return (
-                      <li key={ch.id}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            jumpToSpread(ch.spreadIndex);
-                            setIsTocOpen(false);
-                            showToast(`Jumped to ${ch.title}`);
-                          }}
-                          className={`group flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-all ${isActive
-                            ? isNight
-                              ? 'border-[#E87A61]/50 bg-[#E87A61]/14 text-white'
-                              : 'border-[#AA361E]/35 bg-[#AA361E]/10 text-[#1D1C16]'
-                            : isNight
-                              ? 'border-transparent hover:border-white/10 hover:bg-white/6'
-                              : 'border-transparent hover:border-[#1D1C16]/10 hover:bg-white/75'
-                            }`}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              <span
-                                className={`font-mono text-[10px] font-bold uppercase ${isActive ? accentInk : mutedInk
-                                  }`}
-                              >
-                                {String(idx + 1).padStart(2, '0')}
-                              </span>
-                              <span className="truncate font-serif text-[15px] font-medium">
-                                {ch.title}
-                              </span>
-                            </div>
-                          </div>
-                          <span
-                            className={`shrink-0 font-mono text-[11px] tabular-nums ${isActive ? `${accentInk} font-semibold` : mutedInk
-                              }`}
-                          >
-                            P. {ch.startPage}
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          </aside>
-        </div>
+      {/* Slide-Over 4-Tab Flipbook Navigator (TOC / Thumbnails / Bookmarks / Search) */}
+      {loadedBook && (
+        <FlipbookDrawer
+          isOpen={isDrawerOpen}
+          onClose={() => setIsDrawerOpen(false)}
+          activeTab={drawerTab}
+          onTabChange={setDrawerTab}
+          theme={theme}
+          book={book}
+          pages={loadedBook.pages}
+          pdfDocument={loadedBook.pdfDocument}
+          outline={loadedBook.outline}
+          chapters={drawerChapters}
+          currentPageNumber={activePageNumber}
+          bookmarks={pageBookmarks}
+          onToggleCurrentBookmark={handleToggleCurrentPageBookmark}
+          onRemoveBookmark={(pageNumber) => {
+            setPageBookmarks(removePageBookmark(book.id, pageNumber));
+            showToast(`Removed bookmark on page ${pageNumber}`);
+          }}
+          onJumpToPage={(pageNumber) => {
+            jumpToPage(pageNumber);
+            showToast(`Turned to page ${pageNumber}`);
+          }}
+          onJumpToSpread={(spread) => {
+            jumpToSpread(spread);
+          }}
+          searchQuery={searchQuery}
+          onSearchQueryChange={setSearchQuery}
+          searchResults={searchResults}
+          isSearching={isSearching}
+          searchProgress={searchProgress}
+          activeResultIndex={activeResultIndex}
+          onSelectSearchResult={handleSelectSearchResult}
+          thumbnailCache={thumbnailCacheRef.current}
+        />
       )}
 
       {/* Scrubber Thumb Styling */}

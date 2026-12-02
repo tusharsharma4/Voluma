@@ -728,6 +728,22 @@ export function loadTxtFromContent(rawText: string, book: BookEntry): LoadedBook
 
 async function resolveAndCacheBook(book: BookEntry): Promise<LoadedBook> {
   if (book.contentUrl) {
+    const looksLikePdf =
+      book.contentType === 'pdf' || /\.pdf(?:$|\?)/i.test(book.contentUrl);
+
+    // Prefer HTTP Range streaming via PDF.js so multi-hundred-page PDFs open on page 1
+    // immediately without waiting for the entire document buffer to download.
+    if (looksLikePdf) {
+      try {
+        const { loadPdfFromUrl } = await import('./pdfLoader');
+        const streamedPdf = await loadPdfFromUrl(book.contentUrl, book);
+        bookCache.set(book.id, streamedPdf);
+        return streamedPdf;
+      } catch {
+        // Fall back to direct buffer fetch if CORS/Range headers prevent streaming
+      }
+    }
+
     const res = await fetchWithTimeout(book.contentUrl, 25000);
     if (!res.ok) {
       throw new Error(
@@ -736,10 +752,7 @@ async function resolveAndCacheBook(book: BookEntry): Promise<LoadedBook> {
     }
 
     const contentType = res.headers.get('Content-Type') ?? '';
-    const isPdf =
-      book.contentType === 'pdf' ||
-      /\.pdf(?:$|\?)/i.test(book.contentUrl) ||
-      contentType.includes('application/pdf');
+    const isPdf = looksLikePdf || contentType.includes('application/pdf');
 
     if (isPdf) {
       const buffer = await res.arrayBuffer();

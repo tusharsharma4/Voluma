@@ -1,10 +1,27 @@
-import type { LastReadProgress } from '../types/book';
+import type {
+  FlipbookCoverStyle,
+  FlipbookDirection,
+  FlipbookDisplayMode,
+  LastReadProgress,
+  PageBookmark,
+  ReadingTheme,
+} from '../types/book';
 import { isFunctionalStorageAllowed } from './consent';
 
 const LAST_READ_KEY = 'voluma:last-read';
 const PROGRESS_MAP_KEY = 'voluma:reading-progress-map';
 const SAVED_BOOKS_KEY = 'voluma:saved-books';
 const SITE_THEME_KEY = 'voluma:site-theme';
+const PAGE_BOOKMARKS_KEY = 'voluma:page-bookmarks';
+const FLIPBOOK_PREFS_KEY = 'voluma:flipbook-prefs';
+
+export interface StoredFlipbookPrefs {
+  theme?: ReadingTheme;
+  coverStyle?: FlipbookCoverStyle;
+  displayMode?: FlipbookDisplayMode;
+  direction?: FlipbookDirection;
+  autoFlipSeconds?: number;
+}
 
 export type SiteTheme = 'light' | 'dark';
 
@@ -133,6 +150,102 @@ export function clearBookProgress(bookId: number): void {
     if (last?.bookId === bookId) {
       window.localStorage.removeItem(LAST_READ_KEY);
     }
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+export function readPageBookmarks(bookId?: number): PageBookmark[] {
+  try {
+    if (!isFunctionalStorageAllowed()) return [];
+    const raw = window.localStorage.getItem(PAGE_BOOKMARKS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as PageBookmark[];
+    if (!Array.isArray(parsed)) return [];
+    const valid = parsed.filter(
+      (b) =>
+        b &&
+        typeof b.id === 'string' &&
+        typeof b.bookId === 'number' &&
+        typeof b.pageNumber === 'number'
+    );
+    return bookId !== undefined ? valid.filter((b) => b.bookId === bookId) : valid;
+  } catch {
+    return [];
+  }
+}
+
+function writeAllPageBookmarks(bookmarks: PageBookmark[]): void {
+  try {
+    if (!isFunctionalStorageAllowed()) return;
+    window.localStorage.setItem(PAGE_BOOKMARKS_KEY, JSON.stringify(bookmarks.slice(0, 500)));
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+export function addPageBookmark(
+  bookmark: Omit<PageBookmark, 'id' | 'createdAt'>
+): PageBookmark[] {
+  const all = readPageBookmarks();
+  const existingIdx = all.findIndex(
+    (b) => b.bookId === bookmark.bookId && b.pageNumber === bookmark.pageNumber
+  );
+  const entry: PageBookmark = {
+    ...bookmark,
+    id: `${bookmark.bookId}:${bookmark.pageNumber}`,
+    createdAt: Date.now(),
+  };
+  const next =
+    existingIdx >= 0
+      ? all.map((b, idx) => (idx === existingIdx ? entry : b))
+      : [entry, ...all];
+  writeAllPageBookmarks(next);
+  return next.filter((b) => b.bookId === bookmark.bookId);
+}
+
+export function removePageBookmark(bookId: number, pageNumber: number): PageBookmark[] {
+  const next = readPageBookmarks().filter(
+    (b) => !(b.bookId === bookId && b.pageNumber === pageNumber)
+  );
+  writeAllPageBookmarks(next);
+  return next.filter((b) => b.bookId === bookId);
+}
+
+export function togglePageBookmark(
+  bookmark: Omit<PageBookmark, 'id' | 'createdAt'>
+): { bookmarks: PageBookmark[]; added: boolean } {
+  const current = readPageBookmarks(bookmark.bookId);
+  const exists = current.some((b) => b.pageNumber === bookmark.pageNumber);
+  if (exists) {
+    return {
+      bookmarks: removePageBookmark(bookmark.bookId, bookmark.pageNumber),
+      added: false,
+    };
+  }
+  return {
+    bookmarks: addPageBookmark(bookmark),
+    added: true,
+  };
+}
+
+export function readFlipbookPrefs(): StoredFlipbookPrefs {
+  try {
+    if (!isFunctionalStorageAllowed()) return {};
+    const raw = window.localStorage.getItem(FLIPBOOK_PREFS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as StoredFlipbookPrefs;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function writeFlipbookPrefs(prefs: StoredFlipbookPrefs): void {
+  try {
+    if (!isFunctionalStorageAllowed()) return;
+    const prev = readFlipbookPrefs();
+    window.localStorage.setItem(FLIPBOOK_PREFS_KEY, JSON.stringify({ ...prev, ...prefs }));
   } catch {
     // Ignore storage failures
   }
