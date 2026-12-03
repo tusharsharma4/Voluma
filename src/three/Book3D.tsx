@@ -36,7 +36,6 @@ const COVER_W = PAGE_W + COVER_OVERHANG;
 const COVER_H = PAGE_H + COVER_OVERHANG * 2;
 const BOARD_T = 0.036;
 const SPINE_GAP = 0.012;
-const STACK_MAX_T = 0.2;
 const FLIP_DURATION_SEC = 1.00;
 const FLIP_STAGGER_SEC = 0.10;
 const RIFFLE_SHEET_DURATION_SEC = 0.42;
@@ -491,6 +490,7 @@ function updateSculptedPageBlockGeometry(
   pos.needsUpdate = true;
   uv.needsUpdate = true;
   geo.computeVertexNormals();
+  geo.computeBoundingSphere();
 }
 
 function createOuterCoverOverlayGeometry(variant: 'front' | 'back'): THREE.BufferGeometry {
@@ -923,6 +923,9 @@ function BookScene({
   const isSinglePage = displayMode === 'single';
   const isOnePageWide = isClosedCover || isSinglePage;
   const isRtl = direction === 'rtl';
+  // Scale from the loaded pages and taper the increase for very long documents.
+  const pageStackThickness = 0.018 + 0.72 * (1 - Math.exp(-pages.length / 480));
+  const openStackThickness = 0.34 * Math.tanh(pageStackThickness / 0.34);
   const isOpenDesk = cameraView === 'desk' && !isClosedCover;
   const isPaperDesk = theme === 'paper' && isOpenDesk;
   const isSoftcover = coverStyle === 'softcover' && !isPaperDesk;
@@ -959,6 +962,7 @@ function BookScene({
   const worldScaleXAligned = worldScaleX * (dprY / Math.max(0.1, dprX));
 
   const effectiveZoom = THREE.MathUtils.clamp(zoomLevel, MIN_ZOOM, MAX_ZOOM);
+  const coverOrbitDepth = isClosedCover ? -pageStackThickness * worldScaleY / 2 : 0;
 
   const rootGroupRef = useRef<THREE.Group>(null);
   const frontBoardGroupRef = useRef<THREE.Group>(null);
@@ -1338,6 +1342,7 @@ function BookScene({
   const desiredTargetRef = useRef(new THREE.Vector3(0, 0, 0));
   const isCameraLerpingRef = useRef(false);
   const prevImmediateCamKeyRef = useRef('');
+  const prevClosedCoverRef = useRef(isClosedCover);
   const prevZoomNonceRef = useRef(zoomNonce);
   const lastReportedZoomPctRef = useRef(Math.round(effectiveZoom * 100));
   const onLiveZoomChangeRef = useRef(onLiveZoomChange);
@@ -1346,8 +1351,11 @@ function BookScene({
   useLayoutEffect(() => {
     beforeMagnifyRef.current = null;
     onMagnifyChange?.(false);
-    if (isViewLockedRef.current) return;
+    const isOpeningCover = prevClosedCoverRef.current && !isClosedCover;
+    prevClosedCoverRef.current = isClosedCover;
+    if (isViewLockedRef.current && !isOpeningCover) return;
     const cam = camera as THREE.PerspectiveCamera;
+    const controls = controlsRef.current;
     cam.fov = REST_FOV;
     cam.near = Math.max(60, baseCameraDist * 0.15);
     cam.far = Math.max(8000, baseCameraDist * 3.5);
@@ -1360,11 +1368,17 @@ function BookScene({
       isSinglePage,
       pageCssW
     );
+    nextTarget.z = coverOrbitDepth;
+    nextPos.z += coverOrbitDepth;
 
     const resizeOrResetKey = `${size.width}x${size.height}:${resetCameraNonce}:${book.id}:${clampedPageAspect.toFixed(3)}:${isClosedCover}:${isSinglePage}:${cameraView}`;
     const isManualZoomStep = zoomNonce !== prevZoomNonceRef.current;
+    if (isClosedCover && isManualZoomStep && controls && prevImmediateCamKeyRef.current === resizeOrResetKey) {
+      if (effectiveZoom > MIN_ZOOM) nextTarget.copy(controls.target);
+      nextPos.copy(cam.position).sub(controls.target).setLength(targetCameraDist).add(nextTarget);
+    }
     prevZoomNonceRef.current = zoomNonce;
-    const shouldSnap = prevImmediateCamKeyRef.current !== resizeOrResetKey && !isManualZoomStep;
+    const shouldSnap = isOpeningCover || (prevImmediateCamKeyRef.current !== resizeOrResetKey && !isManualZoomStep);
     prevImmediateCamKeyRef.current = resizeOrResetKey;
 
     desiredCamPosRef.current.copy(nextPos);
@@ -1372,11 +1386,18 @@ function BookScene({
 
     if (shouldSnap) {
       isCameraLerpingRef.current = false;
+      if (controls) {
+        // Clear the momentum from the closed-cover orbit before applying the reading preset.
+        const damping = controls.enableDamping;
+        controls.enableDamping = false;
+        controls.update();
+        controls.enableDamping = damping;
+      }
       cam.position.copy(nextPos);
       cam.updateProjectionMatrix();
-      if (controlsRef.current) {
-        controlsRef.current.target.copy(nextTarget);
-        controlsRef.current.update();
+      if (controls) {
+        controls.target.copy(nextTarget);
+        controls.update();
       } else {
         cam.lookAt(nextTarget);
       }
@@ -1386,6 +1407,8 @@ function BookScene({
   }, [
     camera,
     baseCameraDist,
+    coverOrbitDepth,
+    effectiveZoom,
     targetCameraDist,
     size.width,
     size.height,
@@ -1412,7 +1435,7 @@ function BookScene({
       const maxPanY = pageCssH * 0.65;
       const clampedX = THREE.MathUtils.clamp(prevX, -maxPanX, maxPanX);
       const clampedY = THREE.MathUtils.clamp(prevY, -maxPanY, maxPanY);
-      const clampedZ = THREE.MathUtils.clamp(prevZ, -80, 80);
+      const clampedZ = THREE.MathUtils.clamp(prevZ, coverOrbitDepth - 80, coverOrbitDepth + 80);
       const dx = clampedX - prevX;
       const dy = clampedY - prevY;
       const dz = clampedZ - prevZ;
@@ -1423,7 +1446,7 @@ function BookScene({
         camera.position.z += dz;
       }
     },
-    [camera, controlsRef, pageCssW, pageCssH]
+    [camera, controlsRef, pageCssW, pageCssH, coverOrbitDepth]
   );
 
   const reportLiveZoom = () => {
@@ -1451,19 +1474,19 @@ function BookScene({
 
   const orbitMouseButtons = useMemo(
     () => ({
-      LEFT: THREE.MOUSE.PAN,
+      LEFT: isClosedCover ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN,
       MIDDLE: THREE.MOUSE.PAN,
       RIGHT: THREE.MOUSE.PAN,
     }),
-    []
+    [isClosedCover]
   );
 
   const orbitTouches = useMemo(
     () => ({
-      ONE: THREE.TOUCH.PAN,
+      ONE: isClosedCover ? THREE.TOUCH.ROTATE : THREE.TOUCH.PAN,
       TWO: THREE.TOUCH.DOLLY_PAN,
     }),
-    []
+    [isClosedCover]
   );
 
   useEffect(() => {
@@ -1558,14 +1581,14 @@ function BookScene({
   });
 
   const getStackHeights = (spread: number) => {
-    const ratio = totalSpreads > 1 ? spread / (totalSpreads - 1) : 0;
-    const maxT = isPaperDesk ? 0.16 : isSoftcover ? 0.14 : STACK_MAX_T;
-    const minT = isPaperDesk ? 0.03 : isSoftcover ? 0.02 : 0.034;
-    const leftH =
-      isSinglePage || spread === 0 ? 0.004 : Math.max(minT, maxT * (0.1 + 0.9 * ratio));
-    const rightH =
-      spread >= totalSpreads - 1 ? minT : Math.max(minT, maxT * (0.1 + 0.9 * (1 - ratio)));
-    return { leftH, rightH };
+    if (isClosedCover) return { leftH: 0, rightH: pageStackThickness };
+    if (isSinglePage) return { leftH: 0, rightH: openStackThickness };
+
+    const split = THREE.MathUtils.clamp((spread * 2) / Math.max(1, pages.length), 0, 1);
+    const leftFraction = isRtl ? 1 - split : split;
+    const minStack = Math.min(0.012, openStackThickness / 2);
+    const leftH = minStack + (openStackThickness - 2 * minStack) * leftFraction;
+    return { leftH, rightH: openStackThickness - leftH };
   };
 
   const applyRiffleFrame = (flip: FlipState, startRightH: number, endLeftH: number) => {
@@ -2296,7 +2319,7 @@ function BookScene({
     if (leftStackMeshRef.current) {
       leftStackMeshRef.current.visible =
         leftVisible &&
-        (renderFlipState.active ? renderFlipState.fromSpread > 0 : activeSpread > 0);
+        (isRtl || (renderFlipState.active ? renderFlipState.fromSpread > 0 : activeSpread > 0));
     }
 
     const flip = flipRef.current;
@@ -3215,7 +3238,7 @@ function BookScene({
   const activeSpineY = spineAnchorY(leftStackH, rightStackH, isClosedCover);
   // From directly overhead, the outer leaves need room to show beyond the top sheet.
   const getSplayWidth = (height: number) =>
-    isOpenDesk ? 0.038 + height * 0.36 : Math.min(0.02, 0.007 + height * 0.07);
+    isOpenDesk ? Math.min(0.092, 0.038 + height * 0.36) : Math.min(0.02, 0.007 + height * 0.07);
   const leftSplayW = getSplayWidth(leftStackH);
   const rightSplayW = isClosedCover ? 0 : getSplayWidth(rightStackH);
 
@@ -3573,7 +3596,7 @@ function BookScene({
       <OrbitControls
         ref={controlsRef}
         enabled={!isViewLocked}
-        enableRotate={false}
+        enableRotate={isClosedCover && !isViewLocked}
         enableZoom={!isViewLocked}
         enablePan={!isViewLocked}
         mouseButtons={orbitMouseButtons}
@@ -3584,6 +3607,8 @@ function BookScene({
         dampingFactor={0.08}
         minDistance={baseCameraDist / MAX_ZOOM}
         maxDistance={baseCameraDist / MIN_ZOOM}
+        minPolarAngle={isClosedCover ? 0.1 : 0}
+        maxPolarAngle={isClosedCover ? Math.PI * 0.9 : Math.PI}
         onStart={() => {
           isCameraLerpingRef.current = false;
         }}
