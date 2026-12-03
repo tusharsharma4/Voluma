@@ -26,6 +26,9 @@ import {
 
 const REST_FOV = 22;
 const ANGLED_BASE_MAGNIFICATION = 1.23;
+const FULL_VIEW_TRANSITION_SECONDS = 0.3;
+const FULL_VIEW_VERTICAL_OFFSET = 16;
+const FULL_VIEW_BOTTOM_CLEARANCE = 64;
 const PAGE_W = 2.08;
 const PAGE_H = 2.94;
 const COVER_OVERHANG = 0.056;
@@ -35,6 +38,7 @@ const BOARD_T = 0.036;
 const SPINE_GAP = 0.012;
 const STACK_MAX_T = 0.2;
 const FLIP_DURATION_SEC = 0.8;
+const RAPID_FLIP_DURATION_SEC = 0.28;
 const RIFFLE_SHEET_DURATION_SEC = 0.42;
 const MAX_RIFFLE_SHEETS = 5;
 const TURN_ELEVATION = 0;
@@ -958,6 +962,7 @@ function BookScene({
   const baseAspect = PAGE_W / PAGE_H;
   const clampedPageAspect = THREE.MathUtils.clamp(pageAspectRatio ?? baseAspect, 0.48, 1.75);
   const isSinglePage = displayMode === 'single';
+  const isOnePageWide = isClosedCover || isSinglePage;
   const isRtl = direction === 'rtl';
   const isPaperDesk = theme === 'paper' && cameraView === 'desk' && !isClosedCover;
   const isSoftcover = coverStyle === 'softcover' && !isPaperDesk;
@@ -967,9 +972,9 @@ function BookScene({
   const rawDeviceDpr =
     typeof window !== 'undefined' ? Math.max(1, Math.min(2.5, window.devicePixelRatio || 1)) : 1;
   const { pageCssW, pageCssH, worldScaleX, worldScaleY } = useMemo(() => {
-    const availW = Math.max(240, size.width - (isFullView ? 32 : 124));
-    const availH = Math.max(260, size.height - (isFullView ? 16 : 24));
-    const maxW = isClosedCover || isSinglePage ? availW - 12 : (availW - 16) * 0.5;
+    const availW = Math.max(240, size.width - 32);
+    const availH = Math.max(260, size.height - 16);
+    const maxW = isOnePageWide ? availW - 12 : (availW - 16) * 0.5;
     const maxH = availH - 8;
     const rawH = Math.min(maxH, maxW / clampedPageAspect);
     const snapEvenDev = (cssPx: number) =>
@@ -982,7 +987,7 @@ function BookScene({
       worldScaleX: w / PAGE_W,
       worldScaleY: h / PAGE_H,
     };
-  }, [size.width, size.height, clampedPageAspect, isClosedCover, isSinglePage, isFullView, rawDeviceDpr]);
+  }, [size.width, size.height, clampedPageAspect, isOnePageWide, rawDeviceDpr]);
 
   const bufW = gl.domElement.width || Math.round(size.width * rawDeviceDpr);
   const bufH = gl.domElement.height || Math.round(size.height * rawDeviceDpr);
@@ -1005,8 +1010,6 @@ function BookScene({
   const flipBackMeshRef = useRef<THREE.Mesh | null>(null);
   const staticLeftMatRef = useRef<THREE.MeshBasicMaterial>(null);
   const staticRightMatRef = useRef<THREE.MeshBasicMaterial>(null);
-  const flipFrontMatRefs = useRef<Array<THREE.MeshBasicMaterial | null>>([]);
-  const flipBackMatRefs = useRef<Array<THREE.MeshBasicMaterial | null>>([]);
   const lastDebugSigRef = useRef<string>('');
   const debugVecScratch = useMemo(() => new THREE.Vector3(), []);
   const instrTimerRef = useRef<number | null>(null);
@@ -1407,6 +1410,28 @@ function BookScene({
   const baseCameraDist = Math.max(120 * MAX_ZOOM, cameraView === 'desk' ? deskFitDistance : angledFitDistance);
   const targetCameraDist = baseCameraDist / effectiveZoom;
 
+  // Frame the regular reader inside the space above its toolbar using the same canvas.
+  const readerPadding = size.width < 1024 ? 104 : 78;
+  const readerHeight = Math.max(1, size.height - readerPadding);
+  const readerWidth = Math.max(240, size.width - 124);
+  const readerPageWidth = isOnePageWide ? readerWidth - 12 : (readerWidth - 16) * 0.5;
+  const readerPageHeight = Math.min(
+    Math.max(260, readerHeight - 24) - 8,
+    readerPageWidth / clampedPageAspect
+  );
+  const coverHeightRatio = activeCoverH / PAGE_H;
+  const readerProjectedHeight = cameraView === 'desk'
+    ? Math.min(readerPageHeight, (readerHeight * 0.88) / coverHeightRatio)
+    : readerPageHeight * projectionDistance / angledFitDistance;
+  const fullProjectedHeight = pageCssH * projectionDistance / baseCameraDist;
+  const readerScale = Math.min(1, readerProjectedHeight / fullProjectedHeight);
+  const fullViewMaxHeight = Math.max(
+    1,
+    size.height - 2 * (FULL_VIEW_BOTTOM_CLEARANCE - FULL_VIEW_VERTICAL_OFFSET)
+  );
+  const fullViewScale = Math.min(1, fullViewMaxHeight / (fullProjectedHeight * coverHeightRatio));
+  const fullViewProgressRef = useRef(isFullView ? 1 : 0);
+
   const desiredCamPosRef = useRef(new THREE.Vector3(0, 0, 2200));
   const desiredTargetRef = useRef(new THREE.Vector3(0, 0, 0));
   const isCameraLerpingRef = useRef(false);
@@ -1731,6 +1756,9 @@ function BookScene({
   const prevJumpNonceRef = useRef(jumpNonce);
 
   useEffect(() => {
+    if (renderFlipState.active || renderPeelState.active) {
+      return;
+    }
     texturePool.prewarmSpread(
       pages,
       currentSpread,
@@ -1740,9 +1768,6 @@ function BookScene({
       pageHighlights,
       { ...textureRenderOptions, syncFull: false }
     );
-    if (renderFlipState.active || renderPeelState.active) {
-      return;
-    }
     texturePool.pruneOutsideSpreadWindow(
       currentSpread,
       theme,
@@ -1836,6 +1861,88 @@ function BookScene({
     renderPeelState.active,
   ]);
 
+  const startFlipAnimation = (from: number, to: number, isJump: boolean, isRapid = false) => {
+    const delta = Math.abs(to - from);
+    const physicalDirection: 'forward' | 'backward' =
+      isRtl && !isSinglePage
+        ? to > from
+          ? 'backward'
+          : 'forward'
+        : to > from
+          ? 'forward'
+          : 'backward';
+    const sheetCount = Math.min(MAX_RIFFLE_SHEETS, delta);
+
+    // Pick up smoothly from any active hover or corner drag progress
+    const activePeel = peelRef.current;
+    const hasLivePeel =
+      !isJump &&
+      !isRapid &&
+      sheetCount === 1 &&
+      activePeel.mode !== 'idle' &&
+      activePeel.fromSpread === from &&
+      activePeel.toSpread === to;
+
+    const initialOffset = hasLivePeel
+      ? activePeel.currentProgress
+      : physicalDirection === 'forward'
+        ? 0
+        : 1;
+    const grabSide = physicalDirection === 'forward' ? 'right' : 'left';
+    const cornerOrigin: CornerOrigin = hasLivePeel
+      ? activePeel.cornerOrigin
+      : preferredCornerRef.current.endsWith(grabSide)
+        ? preferredCornerRef.current
+        : `bottom-${grabSide}`;
+
+    // Clear interactive peel state cleanly before handoff to flip
+    peelRef.current.mode = 'idle';
+    peelRef.current.currentProgress = 0;
+    peelRef.current.targetProgress = 0;
+    setRenderPeelState((prev) => (prev.active ? { ...prev, active: false } : prev));
+
+    const remainingDist =
+      sheetCount > 1
+        ? 1
+        : physicalDirection === 'forward'
+          ? Math.max(0.18, 1 - initialOffset)
+          : Math.max(0.18, initialOffset);
+    const duration =
+      sheetCount === 1
+        ? (isRapid ? RAPID_FLIP_DURATION_SEC : FLIP_DURATION_SEC) * remainingDist
+        : 0.42 + (sheetCount - 2) * 0.065;
+
+    texturePool.prewarmSpread(pages, from, theme, fontScale, displayMode, pageHighlights, {
+      ...textureRenderOptions,
+      syncFull: false,
+    });
+    texturePool.prewarmSpread(pages, to, theme, fontScale, displayMode, pageHighlights, {
+      ...textureRenderOptions,
+      syncFull: false,
+    });
+
+    flipRef.current = {
+      active: true,
+      direction: physicalDirection,
+      cornerOrigin,
+      progress: initialOffset,
+      elapsed: 0,
+      duration,
+      sheetCount,
+      fromSpread: from,
+      toSpread: to,
+      initialProgressOffset: initialOffset,
+    };
+    setRenderFlipState({
+      active: true,
+      settledSpread: from,
+      fromSpread: from,
+      toSpread: to,
+      direction: physicalDirection,
+      sheetCount,
+    });
+  };
+
   useLayoutEffect(() => {
     const applyImmediateSwap = (targetSpread: number) => {
       flipRef.current.active = false;
@@ -1884,134 +1991,10 @@ function BookScene({
       });
     };
 
-    const startFlipAnimation = (from: number, to: number, isJump: boolean) => {
-      if (prefersReducedMotion) {
-        applyImmediateSwap(to);
-        return;
-      }
-      const delta = Math.abs(to - from);
-      const physicalDirection: 'forward' | 'backward' =
-        isRtl && !isSinglePage
-          ? to > from
-            ? 'backward'
-            : 'forward'
-          : to > from
-            ? 'forward'
-            : 'backward';
-      const sheetCount =
-        !isJump || delta <= 1
-          ? 1
-          : Math.min(MAX_RIFFLE_SHEETS, Math.max(3, Math.round(Math.log2(delta) + 1.5)));
-
-      // Pick up smoothly from any active hover or corner drag progress
-      const activePeel = peelRef.current;
-      const hasLivePeel =
-        !isJump &&
-        sheetCount === 1 &&
-        activePeel.mode !== 'idle' &&
-        activePeel.fromSpread === from &&
-        activePeel.toSpread === to;
-
-      const initialOffset = hasLivePeel
-        ? activePeel.currentProgress
-        : physicalDirection === 'forward'
-          ? 0
-          : 1;
-      const cornerOrigin: CornerOrigin = hasLivePeel
-        ? activePeel.cornerOrigin
-        : preferredCornerRef.current.startsWith(
-          physicalDirection === 'forward' ? 'bottom-right' : 'bottom-left'
-        ) ||
-          preferredCornerRef.current.startsWith(
-            physicalDirection === 'forward' ? 'top-right' : 'top-left'
-          )
-          ? preferredCornerRef.current
-          : physicalDirection === 'forward'
-            ? 'bottom-right'
-            : 'bottom-left';
-
-      // Clear interactive peel state cleanly before handoff to flip
-      peelRef.current.mode = 'idle';
-      peelRef.current.currentProgress = 0;
-      peelRef.current.targetProgress = 0;
-      setRenderPeelState((prev) => (prev.active ? { ...prev, active: false } : prev));
-
-      const remainingDist =
-        sheetCount > 1
-          ? 1
-          : physicalDirection === 'forward'
-            ? Math.max(0.18, 1 - initialOffset)
-            : Math.max(0.18, initialOffset);
-      const duration =
-        sheetCount === 1
-          ? FLIP_DURATION_SEC * remainingDist
-          : 0.48 + (sheetCount - 3) * 0.08;
-
-      const { leftH: fromLeftH, rightH: fromRightH } = getStackHeights(from);
-      const { leftH: toLeftH, rightH: toRightH } = getStackHeights(to);
-      const startRightH = Math.max(fromRightH, toRightH);
-      const endLeftH = Math.max(fromLeftH, toLeftH);
-
-      texturePool.prewarmSpread(pages, from, theme, fontScale, displayMode, pageHighlights, {
-        ...textureRenderOptions,
-        syncFull: false,
-      });
-      texturePool.prewarmSpread(pages, to, theme, fontScale, displayMode, pageHighlights, {
-        ...textureRenderOptions,
-        syncFull: false,
-      });
-
-      const initialProgress = applyRiffleFrame(
-        0,
-        duration,
-        sheetCount,
-        physicalDirection,
-        cornerOrigin,
-        startRightH,
-        endLeftH,
-        initialOffset
-      );
-
-      flipRef.current = {
-        active: true,
-        direction: physicalDirection,
-        cornerOrigin,
-        progress: initialProgress,
-        elapsed: 0,
-        duration,
-        sheetCount,
-        fromSpread: from,
-        toSpread: to,
-        initialProgressOffset: initialOffset,
-      };
-      setRenderFlipState({
-        active: true,
-        settledSpread: from,
-        fromSpread: from,
-        toSpread: to,
-        direction: physicalDirection,
-        sheetCount,
-      });
-    };
-
     const isExplicitJump = jumpNonce !== prevJumpNonceRef.current;
     prevJumpNonceRef.current = jumpNonce;
 
-    if (isExplicitJump) {
-      const from = flipRef.current.active
-        ? flipRef.current.toSpread
-        : settledSpreadRef.current;
-
-      if (from === currentSpread || isClosedCover || prefersReducedMotion) {
-        applyImmediateSwap(currentSpread);
-        return;
-      }
-
-      startFlipAnimation(from, currentSpread, true);
-      return;
-    }
-
-    if (prefersReducedMotion) {
+    if (isClosedCover || prefersReducedMotion) {
       if (flipRef.current.active || settledSpreadRef.current !== currentSpread) {
         applyImmediateSwap(currentSpread);
       }
@@ -2020,7 +2003,11 @@ function BookScene({
 
     if (flipRef.current.active) {
       // Support reversing a single-leaf flip smoothly in mid-air if user flips back before completion
-      if (flipRef.current.sheetCount === 1 && currentSpread === flipRef.current.fromSpread) {
+      if (
+        !isExplicitJump &&
+        flipRef.current.sheetCount === 1 &&
+        currentSpread === flipRef.current.fromSpread
+      ) {
         const reversedDir: 'forward' | 'backward' =
           flipRef.current.direction === 'forward' ? 'backward' : 'forward';
         const remaining =
@@ -2054,22 +2041,10 @@ function BookScene({
     }
 
     const from = settledSpreadRef.current;
-    if (currentSpread === from) return;
-
-    const delta = Math.abs(currentSpread - from);
-    if (delta === 1 && !isClosedCover) {
-      startFlipAnimation(from, currentSpread, false);
-    } else {
-      flipRef.current.active = false;
-      settledSpreadRef.current = currentSpread;
-      setRenderFlipState({
-        active: false,
-        settledSpread: currentSpread,
-        fromSpread: currentSpread,
-        toSpread: currentSpread,
-        direction: 'forward',
-        sheetCount: 1,
-      });
+    if (currentSpread !== from) {
+      startFlipAnimation(from, currentSpread, isExplicitJump);
+    } else if (isExplicitJump && peelRef.current.mode !== 'idle') {
+      applyImmediateSwap(currentSpread);
     }
   }, [
     currentSpread,
@@ -2084,8 +2059,6 @@ function BookScene({
     pageHighlights,
     textureRenderOptions,
     texturePool,
-    rightFlipGeoPairs,
-    leftFlipGeoPairs,
     totalSpreads,
     prefersReducedMotion,
     leftRestingPair,
@@ -2260,9 +2233,6 @@ function BookScene({
     fontScale,
     getTextureOptionsForPage(staticRightIdx, 'right')
   );
-  const blankLeftTex = texturePool.getBlankSpreadPageTexture(theme, 'left');
-  const blankRightTex = texturePool.getBlankSpreadPageTexture(theme, 'right');
-
   const activeTurnDir: 'forward' | 'backward' = debugFlip
     ? debugFlip.dir
     : renderFlipState.active
@@ -2282,38 +2252,47 @@ function BookScene({
     }
     const frontGutterSide: 'left' | 'right' = activeTurnDir === 'backward' ? 'left' : 'right';
     const backGutterSide: 'left' | 'right' = activeTurnDir === 'backward' ? 'right' : 'left';
-    const startFrontTex = texturePool.getPageTexture(
-      pages,
-      flipFrontIdx,
-      frontGutterSide,
-      theme,
-      fontScale,
-      getTextureOptionsForPage(flipFrontIdx, frontGutterSide)
-    );
-    const destBackTex = texturePool.getPageTexture(
-      pages,
-      flipBackIdx,
-      backGutterSide,
-      theme,
-      fontScale,
-      getTextureOptionsForPage(flipBackIdx, backGutterSide)
-    );
-    if (count <= 1) {
-      return [{ front: startFrontTex, back: destBackTex }];
-    }
+    const getSheetTextures = (frontIdx: number, backIdx: number) => ({
+      front: texturePool.getPageTexture(
+        pages,
+        frontIdx,
+        frontGutterSide,
+        theme,
+        fontScale,
+        getTextureOptionsForPage(frontIdx, frontGutterSide)
+      ),
+      back: texturePool.getPageTexture(
+        pages,
+        backIdx,
+        backGutterSide,
+        theme,
+        fontScale,
+        getTextureOptionsForPage(backIdx, backGutterSide)
+      ),
+    });
+    if (count === 1) return [getSheetTextures(flipFrontIdx, flipBackIdx)];
+
+    // Sample actual pages through the turn while keeping the number of moving sheets bounded.
+    const { fromSpread, toSpread } = renderFlipState;
+    const spreadAt = (index: number) =>
+      Math.round(THREE.MathUtils.lerp(fromSpread, toSpread, index / count));
     return Array.from({ length: count }, (_, idx) => {
-      const fillFrontBlank = frontGutterSide === 'left' ? blankLeftTex : blankRightTex;
-      const fillBackBlank = backGutterSide === 'left' ? blankLeftTex : blankRightTex;
-      return {
-        front: idx === 0 ? startFrontTex : fillFrontBlank,
-        back: idx === count - 1 ? destBackTex : fillBackBlank,
-      };
+      const sheet = computeTurningIndices(
+        spreadAt(idx),
+        spreadAt(idx + 1),
+        activeTurnDir,
+        displayMode,
+        direction
+      );
+      return getSheetTextures(sheet.flipFrontIdx, sheet.flipBackIdx);
     });
   }, [
     textureTick,
     debugFlip,
     activeTurnDir,
     renderFlipState.active,
+    renderFlipState.fromSpread,
+    renderFlipState.toSpread,
     renderFlipState.sheetCount,
     renderPeelState.active,
     staticRightTex,
@@ -2327,8 +2306,8 @@ function BookScene({
     textureRenderOptions,
     pageHighlights,
     isSinglePage,
-    blankRightTex,
-    blankLeftTex,
+    displayMode,
+    direction,
   ]);
 
   const { leftH: leftStackH, rightH: rightStackH } = getStackHeights(
@@ -2337,6 +2316,26 @@ function BookScene({
 
   useFrame((_, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
+    const camNow = camera as THREE.PerspectiveCamera;
+    const fullViewTarget = isFullView ? 1 : 0;
+    const viewStep = delta / FULL_VIEW_TRANSITION_SECONDS;
+    const previousViewProgress = fullViewProgressRef.current;
+    const viewProgress = prefersReducedMotion
+      ? fullViewTarget
+      : THREE.MathUtils.clamp(fullViewTarget, previousViewProgress - viewStep, previousViewProgress + viewStep);
+    fullViewProgressRef.current = viewProgress;
+    const viewEase = easeInOutCubic(viewProgress);
+    const viewZoom = THREE.MathUtils.lerp(readerScale, fullViewScale, viewEase);
+    const viewOffset = THREE.MathUtils.lerp(readerPadding / 2 - 8, FULL_VIEW_VERTICAL_OFFSET, viewEase);
+    if (
+      camNow.zoom !== viewZoom ||
+      camNow.view?.offsetY !== viewOffset ||
+      camNow.view.fullWidth !== size.width ||
+      camNow.view.fullHeight !== size.height
+    ) {
+      camNow.zoom = viewZoom;
+      camNow.setViewOffset(size.width, size.height, 0, viewOffset, size.width, size.height);
+    }
 
     const activeSurfaceLocalY = spineAnchorY(leftStackH, rightStackH, isClosedCover);
     if (cameraView === 'desk' || prefersReducedMotion || debugFlip) {
@@ -2366,15 +2365,14 @@ function BookScene({
     }
 
     if (isCameraLerpingRef.current && !isViewLockedRef.current) {
-      const cam = camera as THREE.PerspectiveCamera;
       const lerpAlpha = 1 - Math.exp(-delta * 8.0);
-      cam.position.lerp(desiredCamPosRef.current, lerpAlpha);
+      camNow.position.lerp(desiredCamPosRef.current, lerpAlpha);
       if (controlsRef.current) {
         controlsRef.current.target.lerp(desiredTargetRef.current, lerpAlpha);
         controlsRef.current.update();
       }
-      if (cam.position.distanceTo(desiredCamPosRef.current) < 0.5) {
-        cam.position.copy(desiredCamPosRef.current);
+      if (camNow.position.distanceTo(desiredCamPosRef.current) < 0.5) {
+        camNow.position.copy(desiredCamPosRef.current);
         if (controlsRef.current) {
           controlsRef.current.target.copy(desiredTargetRef.current);
           controlsRef.current.update();
@@ -2473,12 +2471,17 @@ function BookScene({
         corner,
         0
       );
-    } else if (flip.active) {
+    } else if (
+      flip.active &&
+      renderFlipState.active &&
+      renderFlipState.fromSpread === flip.fromSpread &&
+      renderFlipState.toSpread === flip.toSpread
+    ) {
       if (turningGroupRef.current) {
         turningGroupRef.current.visible = true;
       }
       const hasQueuedStep = desiredSpreadRef.current !== flip.toSpread && flip.sheetCount === 1;
-      const speedMultiplier = hasQueuedStep ? 1.85 : 1.0;
+      const speedMultiplier = hasQueuedStep && flip.duration > RAPID_FLIP_DURATION_SEC ? 2.5 : 1;
       flip.elapsed = Math.min(flip.duration, flip.elapsed + delta * speedMultiplier);
 
       const { leftH: fromLeftH, rightH: fromRightH } = getStackHeights(flip.fromSpread);
@@ -2546,101 +2549,9 @@ function BookScene({
         }
 
         const desired = desiredSpreadRef.current;
-        if (desired !== completedTo && Math.abs(desired - completedTo) === 1 && !isClosedCover) {
-          const nextDir: 'forward' | 'backward' =
-            isRtl && !isSinglePage
-              ? desired > completedTo
-                ? 'backward'
-                : 'forward'
-              : desired > completedTo
-                ? 'forward'
-                : 'backward';
-          const nextCorner: CornerOrigin = nextDir === 'forward' ? 'bottom-right' : 'bottom-left';
-          const nextStacks = getStackHeights(desired);
-          const curStacks = getStackHeights(completedTo);
-          const qIndices = computeTurningIndices(
-            completedTo,
-            desired,
-            nextDir,
-            displayMode,
-            direction
-          );
-          if (staticLeftMatRef.current) {
-            staticLeftMatRef.current.map = texturePool.getPageTexture(
-              pages,
-              qIndices.staticLeftIdx,
-              'left',
-              theme,
-              fontScale,
-              getTextureOptionsForPage(qIndices.staticLeftIdx, 'left')
-            );
-            staticLeftMatRef.current.needsUpdate = true;
-          }
-          if (staticRightMatRef.current) {
-            staticRightMatRef.current.map = texturePool.getPageTexture(
-              pages,
-              qIndices.staticRightIdx,
-              'right',
-              theme,
-              fontScale,
-              getTextureOptionsForPage(qIndices.staticRightIdx, 'right')
-            );
-            staticRightMatRef.current.needsUpdate = true;
-          }
-          if (flipFrontMatRefs.current[0]) {
-            const nextFrontGutter: 'left' | 'right' = nextDir === 'backward' ? 'left' : 'right';
-            flipFrontMatRefs.current[0].map = texturePool.getPageTexture(
-              pages,
-              qIndices.flipFrontIdx,
-              nextFrontGutter,
-              theme,
-              fontScale,
-              getTextureOptionsForPage(qIndices.flipFrontIdx, nextFrontGutter)
-            );
-            flipFrontMatRefs.current[0].needsUpdate = true;
-          }
-          if (flipBackMatRefs.current[0]) {
-            const nextBackGutter: 'left' | 'right' = nextDir === 'backward' ? 'right' : 'left';
-            flipBackMatRefs.current[0].map = texturePool.getPageTexture(
-              pages,
-              qIndices.flipBackIdx,
-              nextBackGutter,
-              theme,
-              fontScale,
-              getTextureOptionsForPage(qIndices.flipBackIdx, nextBackGutter)
-            );
-            flipBackMatRefs.current[0].needsUpdate = true;
-          }
-          const nextInitProgress = applyRiffleFrame(
-            0,
-            FLIP_DURATION_SEC,
-            1,
-            nextDir,
-            nextCorner,
-            Math.max(curStacks.rightH, nextStacks.rightH),
-            Math.max(curStacks.leftH, nextStacks.leftH),
-            nextDir === 'forward' ? 0 : 1
-          );
-          flipRef.current = {
-            active: true,
-            direction: nextDir,
-            cornerOrigin: nextCorner,
-            progress: nextInitProgress,
-            elapsed: 0,
-            duration: FLIP_DURATION_SEC,
-            sheetCount: 1,
-            fromSpread: completedTo,
-            toSpread: desired,
-            initialProgressOffset: nextDir === 'forward' ? 0 : 1,
-          };
-          setRenderFlipState({
-            active: true,
-            settledSpread: completedTo,
-            fromSpread: completedTo,
-            toSpread: desired,
-            direction: nextDir,
-            sheetCount: 1,
-          });
+        if (desired !== completedTo && !isClosedCover) {
+          // Keep the finished sheet in place until React commits the next set of sheets.
+          startFlipAnimation(completedTo, desired, false, true);
         } else {
           if (turningGroupRef.current) {
             turningGroupRef.current.visible = false;
@@ -2663,14 +2574,11 @@ function BookScene({
             0,
             'bottom-right'
           );
-          if (desired !== completedTo) {
-            settledSpreadRef.current = desired;
-          }
           setRenderFlipState({
             active: false,
-            settledSpread: settledSpreadRef.current,
-            fromSpread: settledSpreadRef.current,
-            toSpread: settledSpreadRef.current,
+            settledSpread: completedTo,
+            fromSpread: completedTo,
+            toSpread: completedTo,
             direction: 'forward',
             sheetCount: 1,
           });
@@ -2789,7 +2697,6 @@ function BookScene({
 
     // B4: When book is settled flat at rest (no flip, no drag/peel, no orbit tilt),
     // display native HTML <canvas> elements aligned pixel-for-pixel over WebGL pages.
-    const camNow = camera as THREE.PerspectiveCamera;
     const tgtNow = controlsRef.current?.target ?? desiredTargetRef.current;
     const isCameraFlat =
       cameraView === 'desk' &&
@@ -2876,13 +2783,14 @@ function BookScene({
     );
 
     if ((showLeftDom || showRightDom) && overlayEl && leftDomCanvas && rightDomCanvas) {
-      const camScale = projectionDistance / Math.max(10, camNow.position.z);
+      const camScale = projectionDistance * viewZoom / Math.max(10, camNow.position.z);
       const snapDev = (cssVal: number) => Math.round(cssVal * rawDeviceDpr) / rawDeviceDpr;
       const leftEdge = snapDev(size.width * 0.5 + (-pageCssW - camNow.position.x) * camScale);
       const midX = snapDev(size.width * 0.5 + (0 - camNow.position.x) * camScale);
       const rightEnd = snapDev(size.width * 0.5 + (pageCssW - camNow.position.x) * camScale);
-      const topEdge = snapDev(size.height * 0.5 - (pageCssH * 0.5 - camNow.position.y) * camScale);
-      const botEdge = snapDev(size.height * 0.5 - (-pageCssH * 0.5 - camNow.position.y) * camScale);
+      const centerY = size.height * 0.5 - viewOffset;
+      const topEdge = snapDev(centerY - (pageCssH * 0.5 - camNow.position.y) * camScale);
+      const botEdge = snapDev(centerY - (-pageCssH * 0.5 - camNow.position.y) * camScale);
       const hCss = Math.max(1, botEdge - topEdge);
 
       if (!showLeftDom) {
@@ -3900,12 +3808,9 @@ function BookScene({
                       if (idx === 0) flipFrontMeshRef.current = el;
                     }}
                     geometry={pair.frontGeo}
-                    renderOrder={10 + idx * 2}
+                    renderOrder={10 + riffleSheetTextures.length - 1 - idx}
                   >
                     <meshBasicMaterial
-                      ref={(el) => {
-                        flipFrontMatRefs.current[idx] = el;
-                      }}
                       map={texPair.front}
                       vertexColors
                       depthTest={false}
@@ -3919,12 +3824,9 @@ function BookScene({
                       if (idx === 0) flipBackMeshRef.current = el;
                     }}
                     geometry={pair.backGeo}
-                    renderOrder={10 + idx * 2 + 1}
+                    renderOrder={10 + riffleSheetTextures.length + idx}
                   >
                     <meshBasicMaterial
-                      ref={(el) => {
-                        flipBackMatRefs.current[idx] = el;
-                      }}
                       map={texPair.back}
                       vertexColors
                       depthTest={false}

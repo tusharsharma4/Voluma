@@ -301,6 +301,9 @@ export function BookReaderModal({
 
   useEffect(() => {
     setIsFullView(initialFullView);
+  }, [initialFullView]);
+
+  useEffect(() => {
     setIsViewLocked(false);
     setSliderPreviewSpread(null);
     setHoverScrubSpread(null);
@@ -320,7 +323,7 @@ export function BookReaderModal({
     if (book.flipbookConfig?.direction) setDirection(book.flipbookConfig.direction);
     if (book.flipbookConfig?.defaultTheme) setTheme(book.flipbookConfig.defaultTheme);
     sliderPreviewRef.current = null;
-  }, [book.id, book.flipbookConfig, initialFullView]);
+  }, [book.id, book.flipbookConfig]);
 
   const handleAdjustZoom = useCallback(
     (delta: number) => {
@@ -762,10 +765,6 @@ export function BookReaderModal({
   };
 
   const handleAdjustFontScale = (delta: number) => {
-    if (loadedBook?.source === 'pdf') {
-      showToast('Typography scaling applies to archival text volumes');
-      return;
-    }
     setFontScale((prev) => {
       const next = Number(
         Math.max(MIN_FONT_SCALE, Math.min(MAX_FONT_SCALE, prev + delta)).toFixed(2)
@@ -1026,25 +1025,8 @@ export function BookReaderModal({
       aria-modal="true"
       aria-label={`Reading ${book.title}`}
     >
-      {/* Exit Zen Full View Floating Button */}
-      <button
-        type="button"
-        onClick={() => setIsFullView(false)}
-        className={`fixed right-5 top-5 z-40 inline-flex cursor-pointer items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold shadow-2xl backdrop-blur-xl transition-all duration-300 ${hudSurface} ${isFullView
-          ? 'pointer-events-auto translate-y-0 opacity-100'
-          : 'pointer-events-none -translate-y-4 opacity-0'
-          }`}
-        aria-label="Exit Full View"
-      >
-        <Minimize2 className="h-3.5 w-3.5" />
-        <span>Exit Zen</span>
-        <span className={`text-[10px] font-normal ${mutedInk}`}>(Esc / F)</span>
-      </button>
-
       {/* Main 3D Exhibition Stage */}
-      <main
-        className={`relative h-full w-full flex-1 overflow-hidden ${isFullView ? 'pt-0 pb-0' : 'pt-2 pb-[70px]'}`}
-      >
+      <main className="relative h-full w-full flex-1 overflow-hidden">
         {isLoading && (
           <div
             className={`flex h-full w-full flex-col items-center justify-center px-6 text-center ${isPaper ? 'text-[#1D1C16]' : 'text-[#FEF9F0]'
@@ -1240,14 +1222,14 @@ export function BookReaderModal({
       {/* Single Unified Floating Bottom Reading Bar */}
       {!isLoading && !loadError && loadedBook && (
         <footer
-          className={`pointer-events-none fixed inset-x-0 bottom-3 z-30 flex justify-center px-3 transition-all duration-500 sm:bottom-4 sm:px-5 ${isFullView ? 'translate-y-28 opacity-0' : 'translate-y-0 opacity-100'
-            }`}
+          data-full-view={isFullView}
+          className="group pointer-events-none fixed inset-x-0 bottom-3 z-30 flex justify-center px-3 sm:bottom-4 sm:px-5"
         >
           <div
-            className={`pointer-events-auto flex w-full max-w-[1380px] flex-wrap items-center justify-between gap-x-2.5 gap-y-2 rounded-2xl border px-3 py-2 shadow-[0_24px_60px_rgba(0,0,0,0.48)] backdrop-blur-xl transition-colors duration-300 xl:flex-nowrap xl:rounded-full xl:px-3.5 ${hudSurface}`}
+            className={`pointer-events-auto flex w-fit max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-2xl border px-3 py-2 shadow-[0_24px_60px_rgba(0,0,0,0.48)] backdrop-blur-xl transition-colors duration-300 group-data-[full-view=true]:rounded-full xl:rounded-full ${hudSurface}`}
           >
-            {/* Left: Library Back + Compact Title & Page Progress */}
-            <div className="flex shrink-0 items-center gap-2">
+            {/* Library and page progress */}
+            <div className="flex shrink-0 items-center gap-2 group-data-[full-view=true]:hidden">
               <button
                 type="button"
                 onClick={onClose}
@@ -1257,15 +1239,6 @@ export function BookReaderModal({
                 <ArrowLeft className="h-3.5 w-3.5" />
                 <span>Library</span>
               </button>
-
-              <div className="hidden min-w-0 leading-tight 2xl:block">
-                <p className="max-w-[140px] truncate font-serif text-[13px] font-semibold">
-                  {book.title}
-                </p>
-                <p className={`max-w-[140px] truncate text-[10px] ${mutedInk}`}>
-                  {activeChapter?.title ?? book.genre}
-                </p>
-              </div>
 
               <div className="leading-tight">
                 <div className="flex items-center gap-1 text-xs font-medium">
@@ -1281,14 +1254,16 @@ export function BookReaderModal({
                     ({progressPercent}%)
                   </span>
                 </div>
-                <p className={`hidden text-[10px] sm:block xl:hidden 2xl:block ${mutedInk}`}>
-                  {activeChapter ? `~${minsRemainingInChapter}m left` : book.genre}
-                </p>
+                {activeChapter && (
+                  <p className={`hidden text-[10px] sm:block ${mutedInk}`}>
+                    ~{minsRemainingInChapter}m left
+                  </p>
+                )}
               </div>
             </div>
 
             {/* Center: Compact Scrubber Slider + Go To Page */}
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2 group-data-[full-view=true]:hidden">
               <div className="relative flex h-7 w-24 shrink-0 items-center sm:w-28 lg:w-32 xl:w-36">
                 {hoverScrubSpread !== null && totalSpreads > 1 && (
                   <div
@@ -1405,13 +1380,13 @@ export function BookReaderModal({
               </form>
             </div>
 
-            {/* Right: Reader Themes, Font Size, Zoom, Search, Drawers, Audio, Studio Settings, Cover & Zen */}
-            <div className="flex shrink-0 items-center gap-1.5">
+            {/* Reader controls */}
+            <div className="relative flex shrink-0 items-center gap-1.5">
               {/* Theme Selector (Desktop) */}
               <div
                 role="group"
                 aria-label="Reading theme"
-                className={`hidden items-center rounded-full border p-0.5 md:flex ${isNight
+                className={`hidden items-center rounded-full border p-0.5 group-data-[full-view=true]:flex md:flex ${isNight
                   ? 'border-white/10 bg-white/6'
                   : 'border-[#1D1C16]/10 bg-[#ECE5D8]/85'
                   }`}
@@ -1423,7 +1398,8 @@ export function BookReaderModal({
                       key={item.id}
                       type="button"
                       onClick={() => setTheme(item.id)}
-                      className={`cursor-pointer rounded-full px-2 py-1 text-[10px] font-bold uppercase tracking-[0.08em] transition-all ${active
+                      aria-pressed={active}
+                      className={`cursor-pointer rounded-full px-1.5 py-1 text-[10px] font-bold uppercase tracking-[0.08em] transition-all sm:px-2 ${active
                         ? isNight
                           ? 'bg-[#FEF9F0] text-[#1D1C16] shadow-xs'
                           : 'bg-[#1D1C16] text-[#FEF9F0] shadow-xs'
@@ -1444,7 +1420,7 @@ export function BookReaderModal({
                   const next = THEMES[(idx + 1) % THEMES.length]!;
                   setTheme(next.id);
                 }}
-                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all md:hidden ${pillControlSurface}`}
+                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all group-data-[full-view=true]:hidden md:hidden ${pillControlSurface}`}
                 aria-label={`Switch reading theme (current: ${theme})`}
                 title={`Theme: ${theme}`}
               >
@@ -1457,43 +1433,41 @@ export function BookReaderModal({
                 )}
               </button>
 
-              {/* Typography Scale (A- / A+) */}
-              <div
-                className={`flex items-center rounded-full border p-0.5 ${isNight
-                  ? 'border-white/12 bg-white/6'
-                  : 'border-[#1D1C16]/10 bg-white/75'
-                  }`}
-                title={
-                  isPdfBook
-                    ? 'Typography scale unavailable for scanned PDF pages'
-                    : `Typography scale (${Math.round(fontScale * 100)}%)`
-                }
-              >
-                <button
-                  type="button"
-                  onClick={() => handleAdjustFontScale(-FONT_SCALE_STEP)}
-                  disabled={!isPdfBook && fontScale <= MIN_FONT_SCALE + 0.001}
-                  className={`cursor-pointer rounded-full px-1.5 py-0.5 font-serif text-[11px] font-semibold transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
+              {/* Typography scale for reflowable books */}
+              {!isPdfBook && !isFullView && (
+                <div
+                  className={`flex items-center rounded-full border p-0.5 ${isNight
+                    ? 'border-white/12 bg-white/6'
+                    : 'border-[#1D1C16]/10 bg-white/75'
                     }`}
-                  aria-label="Decrease typography size"
+                  title={`Typography scale (${Math.round(fontScale * 100)}%)`}
                 >
-                  A-
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleAdjustFontScale(FONT_SCALE_STEP)}
-                  disabled={!isPdfBook && fontScale >= MAX_FONT_SCALE - 0.001}
-                  className={`cursor-pointer rounded-full px-1.5 py-0.5 font-serif text-xs font-semibold transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
-                    }`}
-                  aria-label="Increase typography size"
-                >
-                  A+
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => handleAdjustFontScale(-FONT_SCALE_STEP)}
+                    disabled={fontScale <= MIN_FONT_SCALE + 0.001}
+                    className={`cursor-pointer rounded-full px-1.5 py-0.5 font-serif text-[11px] font-semibold transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
+                      }`}
+                    aria-label="Decrease typography size"
+                  >
+                    A-
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAdjustFontScale(FONT_SCALE_STEP)}
+                    disabled={fontScale >= MAX_FONT_SCALE - 0.001}
+                    className={`cursor-pointer rounded-full px-1.5 py-0.5 font-serif text-xs font-semibold transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
+                      }`}
+                    aria-label="Increase typography size"
+                  >
+                    A+
+                  </button>
+                </div>
+              )}
 
               {/* Zoom Controls */}
               <div
-                className={`hidden items-center rounded-full border p-0.5 sm:flex ${isNight
+                className={`hidden items-center rounded-full border p-0.5 group-data-[full-view=true]:hidden sm:flex ${isNight
                   ? 'border-white/12 bg-white/6'
                   : 'border-[#1D1C16]/10 bg-white/75'
                   }`}
@@ -1530,53 +1504,8 @@ export function BookReaderModal({
                 </button>
               </div>
 
-              {/* Search & Contents (TOC + Thumbnails inside drawer) */}
-              <button
-                type="button"
-                onClick={() => {
-                  setDrawerTab('search');
-                  setIsDrawerOpen(true);
-                }}
-                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${searchQuery.trim().length >= 2
-                  ? 'border-[#AA361E] bg-[#AA361E]/15 text-[#AA361E]'
-                  : pillControlSurface
-                  }`}
-                aria-label="Search inside book (Ctrl+F)"
-                title="Search text (Ctrl+F)"
-              >
-                <Search className="h-3.5 w-3.5" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setDrawerTab('contents');
-                  setIsDrawerOpen(true);
-                }}
-                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${pillControlSurface}`}
-                aria-label="Open Contents, Thumbnails & Search"
-                title="Contents & Thumbnails"
-              >
-                <List className="h-3.5 w-3.5" />
-              </button>
-
-              {/* Sound Mute Toggle */}
-              <button
-                type="button"
-                onClick={handleToggleMute}
-                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${pillControlSurface}`}
-                aria-label={isMuted ? 'Unmute page rustle audio' : 'Mute page rustle audio'}
-                title={isMuted ? 'Sound muted' : 'Sound enabled'}
-              >
-                {isMuted ? (
-                  <VolumeX className="h-3.5 w-3.5" />
-                ) : (
-                  <Volume2 className="h-3.5 w-3.5" />
-                )}
-              </button>
-
               {/* Upward Studio Camera & Layout Popover */}
-              <div ref={studioMenuRef} className="relative">
+              <div ref={studioMenuRef} className="sm:relative">
                 <button
                   type="button"
                   onClick={() => setIsStudioMenuOpen((o) => !o)}
@@ -1585,6 +1514,7 @@ export function BookReaderModal({
                     : pillControlSurface
                     }`}
                   aria-label="Flipbook studio settings"
+                  aria-expanded={isStudioMenuOpen}
                   title="Camera & layout settings"
                 >
                   {isViewLocked ? (
@@ -1596,7 +1526,7 @@ export function BookReaderModal({
 
                 {isStudioMenuOpen && (
                   <div
-                    className={`absolute right-0 bottom-11 z-50 w-64 rounded-2xl border p-2.5 shadow-2xl backdrop-blur-xl ${hudSurface}`}
+                    className={`absolute right-1/2 bottom-11 z-50 w-64 translate-x-1/2 rounded-2xl border p-2.5 shadow-2xl backdrop-blur-xl sm:right-0 sm:translate-x-0 ${hudSurface}`}
                   >
                     <p
                       className={`px-2 py-1 text-[10px] font-bold uppercase tracking-[0.14em] ${mutedInk}`}
@@ -1753,6 +1683,51 @@ export function BookReaderModal({
                 )}
               </div>
 
+              {/* Search & Contents (TOC + Thumbnails inside drawer) */}
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerTab('search');
+                  setIsDrawerOpen(true);
+                }}
+                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all group-data-[full-view=true]:hidden ${searchQuery.trim().length >= 2
+                  ? 'border-[#AA361E] bg-[#AA361E]/15 text-[#AA361E]'
+                  : pillControlSurface
+                  }`}
+                aria-label="Search inside book (Ctrl+F)"
+                title="Search text (Ctrl+F)"
+              >
+                <Search className="h-3.5 w-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerTab('contents');
+                  setIsDrawerOpen(true);
+                }}
+                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${pillControlSurface}`}
+                aria-label="Open Contents, Thumbnails & Search"
+                title="Contents & Thumbnails"
+              >
+                <List className="h-3.5 w-3.5" />
+              </button>
+
+              {/* Sound Mute Toggle */}
+              <button
+                type="button"
+                onClick={handleToggleMute}
+                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all group-data-[full-view=true]:hidden ${pillControlSurface}`}
+                aria-label={isMuted ? 'Unmute page rustle audio' : 'Mute page rustle audio'}
+                title={isMuted ? 'Sound muted' : 'Sound enabled'}
+              >
+                {isMuted ? (
+                  <VolumeX className="h-3.5 w-3.5" />
+                ) : (
+                  <Volume2 className="h-3.5 w-3.5" />
+                )}
+              </button>
+
               {/* Close / Open Cover Toggle */}
               <button
                 type="button"
@@ -1760,7 +1735,7 @@ export function BookReaderModal({
                   setIsClosedCover((c) => !c);
                   pageRustleAudio.playFlip(isClosedCover ? 'forward' : 'backward');
                 }}
-                className={`hidden h-8 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-all sm:inline-flex ${isClosedCover
+                className={`hidden h-8 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-all group-data-[full-view=true]:hidden sm:inline-flex ${isClosedCover
                   ? 'border-[#AA361E] bg-[#AA361E] text-white'
                   : pillControlSurface
                   }`}
@@ -1772,15 +1747,15 @@ export function BookReaderModal({
                 </span>
               </button>
 
-              {/* Zen Fullscreen Toggle */}
+              {/* Full View toggle */}
               <button
                 type="button"
-                onClick={() => setIsFullView(true)}
+                onClick={() => setIsFullView((fullView) => !fullView)}
                 className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${pillControlSurface}`}
-                aria-label="Enter Zen Full View"
-                title="Full View (Press F)"
+                aria-label={isFullView ? 'Exit Full View' : 'Enter Zen Full View'}
+                title={isFullView ? 'Exit Full View (Esc or F)' : 'Full View (Press F)'}
               >
-                <Maximize2 className="h-3.5 w-3.5" />
+                {isFullView ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
               </button>
             </div>
           </div>
