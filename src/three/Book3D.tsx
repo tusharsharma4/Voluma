@@ -37,8 +37,8 @@ const COVER_H = PAGE_H + COVER_OVERHANG * 2;
 const BOARD_T = 0.036;
 const SPINE_GAP = 0.012;
 const STACK_MAX_T = 0.2;
-const FLIP_DURATION_SEC = 0.8;
-const RAPID_FLIP_DURATION_SEC = 0.28;
+const FLIP_DURATION_SEC = 1.00;
+const FLIP_STAGGER_SEC = 0.10;
 const RIFFLE_SHEET_DURATION_SEC = 0.42;
 const MAX_RIFFLE_SHEETS = 5;
 const HOVER_PEEL_AMOUNT = 0.145;
@@ -83,17 +83,23 @@ export interface Book3DProps {
   onHoverLinkChange?: (link: PdfLinkAnnotation | null) => void;
 }
 
+interface FlipSheet {
+  toSpread: number;
+  start: number;
+  duration: number;
+  initialProgress: number;
+  cornerOrigin: CornerOrigin;
+}
+
 interface FlipState {
   active: boolean;
   direction: 'forward' | 'backward';
-  cornerOrigin: CornerOrigin;
   progress: number;
   elapsed: number;
-  duration: number;
-  sheetCount: number;
+  sheets: readonly FlipSheet[];
   fromSpread: number;
   toSpread: number;
-  initialProgressOffset: number;
+  isJump: boolean;
 }
 
 interface InteractivePeelState {
@@ -1103,6 +1109,8 @@ function BookScene({
     side: 'left' | 'right';
     x: number;
     y: number;
+    isCorner: boolean;
+    commit: () => void;
   } | null>(null);
   const beforeMagnifyRef = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
   const isViewLockedRef = useRef(isViewLocked);
@@ -1507,19 +1515,18 @@ function BookScene({
 
   const settledSpreadRef = useRef(currentSpread);
   const desiredSpreadRef = useRef(currentSpread);
+  const pendingJumpRef = useRef(false);
   desiredSpreadRef.current = currentSpread;
 
   const flipRef = useRef<FlipState>({
     active: false,
     direction: 'forward',
-    cornerOrigin: 'bottom-right',
     progress: 0,
     elapsed: 0,
-    duration: FLIP_DURATION_SEC,
-    sheetCount: 1,
+    sheets: [],
     fromSpread: currentSpread,
     toSpread: currentSpread,
-    initialProgressOffset: 0,
+    isJump: false,
   });
 
   const [renderFlipState, setRenderFlipState] = useState<{
@@ -1528,14 +1535,14 @@ function BookScene({
     fromSpread: number;
     toSpread: number;
     direction: 'forward' | 'backward';
-    sheetCount: number;
+    sheets: readonly FlipSheet[];
   }>({
     active: false,
     settledSpread: currentSpread,
     fromSpread: currentSpread,
     toSpread: currentSpread,
     direction: 'forward',
-    sheetCount: 1,
+    sheets: [],
   });
 
   const [renderPeelState, setRenderPeelState] = useState<{
@@ -1561,73 +1568,42 @@ function BookScene({
     return { leftH, rightH };
   };
 
-  const applyRiffleFrame = (
-    elapsed: number,
-    duration: number,
-    sheetCount: number,
-    direction: 'forward' | 'backward',
-    cornerOrigin: CornerOrigin,
-    startRightH: number,
-    endLeftH: number,
-    initialProgressOffset = 0
-  ) => {
-    const safeDur = Math.max(0.001, duration);
-    const activeSpineY = spineAnchorY(endLeftH, startRightH, false);
-    const activePairs = direction === 'backward' ? leftFlipGeoPairs : rightFlipGeoPairs;
-    if (sheetCount <= 1) {
-      const linearT = THREE.MathUtils.clamp(elapsed / safeDur, 0, 1);
-      const releaseFromPeel = initialProgressOffset > 0 && initialProgressOffset < 1;
-      const t = releaseFromPeel ? linearT * (2 - linearT) : easeInOutCubic(linearT);
-      const localProgress =
-        direction === 'forward'
-          ? THREE.MathUtils.lerp(initialProgressOffset, 1, t)
-          : THREE.MathUtils.lerp(initialProgressOffset > 0 ? initialProgressOffset : 1, 0, t);
-      const pair = activePairs[0]!;
+  const applyRiffleFrame = (flip: FlipState, startRightH: number, endLeftH: number) => {
+    const spineY = spineAnchorY(endLeftH, startRightH, false);
+    const forwards = flip.direction === 'forward';
+    const activePairs = forwards ? rightFlipGeoPairs : leftFlipGeoPairs;
+    let landed = 0;
+    let shadowCorner = flip.sheets[0]!.cornerOrigin;
+
+    for (let index = 0; index < flip.sheets.length; index++) {
+      const sheet = flip.sheets[index]!;
+      const turn = THREE.MathUtils.clamp((flip.elapsed - sheet.start) / sheet.duration, 0, 1);
+      const releaseFromPeel = sheet.initialProgress > 0 && sheet.initialProgress < 1;
+      const eased = releaseFromPeel ? turn * (2 - turn) : easeInOutCubic(turn);
+      const progress = THREE.MathUtils.lerp(sheet.initialProgress, forwards ? 1 : 0, eased);
+      const pair = activePairs[index]!;
       deformFlippingPair(
         pair.frontGeo,
         pair.backGeo,
         pair.baseU,
         pair.baseZ,
-        localProgress,
+        progress,
         startRightH,
         endLeftH,
-        activeSpineY,
-        cornerOrigin,
-        0
+        spineY,
+        sheet.cornerOrigin,
+        flip.isJump && flip.sheets.length > 1
+          ? THREE.MathUtils.lerp(flip.sheets.length - 1 - index, index, eased) * 0.0045
+          : 0
       );
-      return localProgress;
+      if (index === landed) {
+        flip.progress = progress;
+        shadowCorner = sheet.cornerOrigin;
+        if (turn === 1) landed++;
+      }
     }
 
-    const sheetDur = Math.min(RIFFLE_SHEET_DURATION_SEC, safeDur * 0.68);
-    const stagger = (safeDur - sheetDur) / Math.max(1, sheetCount - 1);
-
-    for (let k = 0; k < sheetCount; k++) {
-      const pair = activePairs[k];
-      if (!pair) continue;
-      const rawT = easeInOutCubic(THREE.MathUtils.clamp((elapsed - k * stagger) / sheetDur, 0, 1));
-      const localProgress = direction === 'forward' ? rawT : 1 - rawT;
-      const fromToRatio = direction === 'forward' ? localProgress : 1 - localProgress;
-      const layerOffsetY = THREE.MathUtils.lerp(
-        (sheetCount - 1 - k) * 0.0045,
-        k * 0.0045,
-        fromToRatio
-      );
-      deformFlippingPair(
-        pair.frontGeo,
-        pair.backGeo,
-        pair.baseU,
-        pair.baseZ,
-        localProgress,
-        startRightH,
-        endLeftH,
-        activeSpineY,
-        cornerOrigin,
-        layerOffsetY
-      );
-    }
-
-    const overallT = THREE.MathUtils.clamp(elapsed / safeDur, 0, 1);
-    return direction === 'forward' ? overallT : 1 - overallT;
+    return { landed, shadowCorner };
   };
 
   const prevJumpNonceRef = useRef(jumpNonce);
@@ -1753,7 +1729,44 @@ function BookScene({
     renderPeelState.active,
   ]);
 
-  const startFlipAnimation = (from: number, to: number, isJump: boolean, isRapid = false) => {
+  const getFlipCorner = (direction: FlipState['direction']): CornerOrigin => {
+    const side = direction === 'forward' ? 'right' : 'left';
+    return preferredCornerRef.current.endsWith(side) ? preferredCornerRef.current : `bottom-${side}`;
+  };
+
+  const showFlip = (flip: FlipState) => {
+    setRenderFlipState({
+      active: true,
+      settledSpread: flip.fromSpread,
+      fromSpread: flip.fromSpread,
+      toSpread: flip.toSpread,
+      direction: flip.direction,
+      sheets: flip.sheets,
+    });
+  };
+
+  const extendFlip = (flip: FlipState, target: number): boolean => {
+    const step = Math.sign(flip.toSpread - flip.fromSpread);
+    const count = Math.min(MAX_RIFFLE_SHEETS - flip.sheets.length, (target - flip.toSpread) * step);
+    if (flip.isJump || count <= 0) return false;
+
+    const tail = flip.sheets[flip.sheets.length - 1]!;
+    const start = Math.max(flip.elapsed, tail.start + FLIP_STAGGER_SEC);
+    const cornerOrigin = getFlipCorner(flip.direction);
+    const sheets = Array.from({ length: count }, (_, index): FlipSheet => ({
+      toSpread: flip.toSpread + (index + 1) * step,
+      start: start + index * FLIP_STAGGER_SEC,
+      duration: FLIP_DURATION_SEC,
+      initialProgress: flip.direction === 'forward' ? 0 : 1,
+      cornerOrigin,
+    }));
+    flip.sheets = [...flip.sheets, ...sheets];
+    flip.toSpread = sheets[sheets.length - 1]!.toSpread;
+    return true;
+  };
+
+  const startFlipAnimation = (from: number, to: number, isJump: boolean) => {
+    pendingJumpRef.current = false;
     const delta = Math.abs(to - from);
     const physicalDirection: 'forward' | 'backward' =
       isRtl && !isSinglePage
@@ -1769,7 +1782,6 @@ function BookScene({
     const activePeel = peelRef.current;
     const hasLivePeel =
       !isJump &&
-      !isRapid &&
       sheetCount === 1 &&
       activePeel.mode !== 'idle' &&
       activePeel.fromSpread === from &&
@@ -1780,12 +1792,9 @@ function BookScene({
       : physicalDirection === 'forward'
         ? 0
         : 1;
-    const grabSide = physicalDirection === 'forward' ? 'right' : 'left';
     const cornerOrigin: CornerOrigin = hasLivePeel
       ? activePeel.cornerOrigin
-      : preferredCornerRef.current.endsWith(grabSide)
-        ? preferredCornerRef.current
-        : `bottom-${grabSide}`;
+      : getFlipCorner(physicalDirection);
 
     // Clear interactive peel state cleanly before handoff to flip
     peelRef.current.mode = 'idle';
@@ -1793,22 +1802,25 @@ function BookScene({
     peelRef.current.targetProgress = 0;
     setRenderPeelState((prev) => (prev.active ? { ...prev, active: false } : prev));
 
-    const remainingDist =
-      sheetCount > 1
-        ? 1
-        : physicalDirection === 'forward'
-          ? Math.max(0.18, 1 - initialOffset)
-          : Math.max(0.18, initialOffset);
-    const duration =
-      sheetCount === 1
-        ? (isRapid ? RAPID_FLIP_DURATION_SEC : FLIP_DURATION_SEC) * remainingDist
-        : 0.42 + (sheetCount - 2) * 0.065;
+    const remainingDist = Math.max(0.18, physicalDirection === 'forward' ? 1 - initialOffset : initialOffset);
+    const jumpDuration = 0.42 + Math.max(0, sheetCount - 2) * 0.065;
+    const riffleDuration = Math.min(RIFFLE_SHEET_DURATION_SEC, jumpDuration * 0.68);
+    const useJumpRiffle = isJump && sheetCount > 1;
+    const destination = isJump ? to : from + Math.sign(to - from) * sheetCount;
+    const stagger = useJumpRiffle ? (jumpDuration - riffleDuration) / (sheetCount - 1) : FLIP_STAGGER_SEC;
+    const sheets = Array.from({ length: sheetCount }, (_, index): FlipSheet => ({
+      toSpread: Math.round(THREE.MathUtils.lerp(from, destination, (index + 1) / sheetCount)),
+      start: index * stagger,
+      duration: useJumpRiffle ? riffleDuration : FLIP_DURATION_SEC * (index === 0 ? remainingDist : 1),
+      initialProgress: index === 0 ? initialOffset : physicalDirection === 'forward' ? 0 : 1,
+      cornerOrigin,
+    }));
 
     texturePool.prewarmSpread(pages, from, theme, fontScale, displayMode, pageHighlights, {
       ...textureRenderOptions,
       syncFull: false,
     });
-    texturePool.prewarmSpread(pages, to, theme, fontScale, displayMode, pageHighlights, {
+    texturePool.prewarmSpread(pages, destination, theme, fontScale, displayMode, pageHighlights, {
       ...textureRenderOptions,
       syncFull: false,
     });
@@ -1816,27 +1828,19 @@ function BookScene({
     flipRef.current = {
       active: true,
       direction: physicalDirection,
-      cornerOrigin,
       progress: initialOffset,
       elapsed: 0,
-      duration,
-      sheetCount,
+      sheets,
       fromSpread: from,
-      toSpread: to,
-      initialProgressOffset: initialOffset,
+      toSpread: destination,
+      isJump,
     };
-    setRenderFlipState({
-      active: true,
-      settledSpread: from,
-      fromSpread: from,
-      toSpread: to,
-      direction: physicalDirection,
-      sheetCount,
-    });
+    showFlip(flipRef.current);
   };
 
   useLayoutEffect(() => {
     const applyImmediateSwap = (targetSpread: number) => {
+      pendingJumpRef.current = false;
       flipRef.current.active = false;
       peelRef.current.mode = 'idle';
       peelRef.current.currentProgress = 0;
@@ -1879,7 +1883,7 @@ function BookScene({
         fromSpread: targetSpread,
         toSpread: targetSpread,
         direction: 'forward',
-        sheetCount: 1,
+        sheets: [],
       });
     };
 
@@ -1893,41 +1897,40 @@ function BookScene({
       return;
     }
 
-    if (flipRef.current.active) {
+    const flip = flipRef.current;
+    if (flip.active) {
+      if (isExplicitJump) pendingJumpRef.current = true;
       // Support reversing a single-leaf flip smoothly in mid-air if user flips back before completion
       if (
-        !isExplicitJump &&
-        flipRef.current.sheetCount === 1 &&
-        currentSpread === flipRef.current.fromSpread
+        !pendingJumpRef.current &&
+        flip.sheets.length === 1 &&
+        currentSpread === flip.fromSpread
       ) {
         const reversedDir: 'forward' | 'backward' =
-          flipRef.current.direction === 'forward' ? 'backward' : 'forward';
+          flip.direction === 'forward' ? 'backward' : 'forward';
         const remaining =
           reversedDir === 'forward'
-            ? Math.max(0.18, 1 - flipRef.current.progress)
-            : Math.max(0.18, flipRef.current.progress);
-        const newFrom = flipRef.current.toSpread;
-        const newTo = flipRef.current.fromSpread;
+            ? Math.max(0.18, 1 - flip.progress)
+            : Math.max(0.18, flip.progress);
         flipRef.current = {
           active: true,
           direction: reversedDir,
-          cornerOrigin: flipRef.current.cornerOrigin,
-          progress: flipRef.current.progress,
+          progress: flip.progress,
           elapsed: 0,
-          duration: FLIP_DURATION_SEC * remaining,
-          sheetCount: 1,
-          fromSpread: newFrom,
-          toSpread: newTo,
-          initialProgressOffset: flipRef.current.progress,
+          sheets: [{
+            toSpread: flip.fromSpread,
+            start: 0,
+            duration: FLIP_DURATION_SEC * remaining,
+            initialProgress: flip.progress,
+            cornerOrigin: flip.sheets[0]!.cornerOrigin,
+          }],
+          fromSpread: flip.toSpread,
+          toSpread: flip.fromSpread,
+          isJump: false,
         };
-        setRenderFlipState((prev) => ({
-          ...prev,
-          active: true,
-          fromSpread: newFrom,
-          toSpread: newTo,
-          direction: reversedDir,
-          sheetCount: 1,
-        }));
+        showFlip(flipRef.current);
+      } else if (!pendingJumpRef.current && extendFlip(flip, currentSpread)) {
+        showFlip(flip);
       }
       return;
     }
@@ -2134,7 +2137,6 @@ function BookScene({
     activeTurnDir === 'backward' ? leftFlipGeoPairs : rightFlipGeoPairs;
 
   const riffleSheetTextures = useMemo(() => {
-    const count = !debugFlip && renderFlipState.active ? renderFlipState.sheetCount : 1;
     if (!debugFlip && !renderFlipState.active && !renderPeelState.active) {
       return [{ front: staticRightTex, back: staticLeftTex }];
     }
@@ -2158,21 +2160,20 @@ function BookScene({
         getTextureOptionsForPage(backIdx, backGutterSide)
       ),
     });
-    if (count === 1) return [getSheetTextures(flipFrontIdx, flipBackIdx)];
+    if (debugFlip || !renderFlipState.active) {
+      return [getSheetTextures(flipFrontIdx, flipBackIdx)];
+    }
 
-    // Sample actual pages through the turn while keeping the number of moving sheets bounded.
-    const { fromSpread, toSpread } = renderFlipState;
-    const spreadAt = (index: number) =>
-      Math.round(THREE.MathUtils.lerp(fromSpread, toSpread, index / count));
-    return Array.from({ length: count }, (_, idx) => {
-      const sheet = computeTurningIndices(
-        spreadAt(idx),
-        spreadAt(idx + 1),
+    const { fromSpread, sheets } = renderFlipState;
+    return sheets.map((sheet, index) => {
+      const { flipFrontIdx: front, flipBackIdx: back } = computeTurningIndices(
+        sheets[index - 1]?.toSpread ?? fromSpread,
+        sheet.toSpread,
         activeTurnDir,
         displayMode,
         direction
       );
-      return getSheetTextures(sheet.flipFrontIdx, sheet.flipBackIdx);
+      return getSheetTextures(front, back);
     });
   }, [
     textureTick,
@@ -2180,8 +2181,7 @@ function BookScene({
     activeTurnDir,
     renderFlipState.active,
     renderFlipState.fromSpread,
-    renderFlipState.toSpread,
-    renderFlipState.sheetCount,
+    renderFlipState.sheets,
     renderPeelState.active,
     staticRightTex,
     staticLeftTex,
@@ -2342,31 +2342,19 @@ function BookScene({
     } else if (
       flip.active &&
       renderFlipState.active &&
-      renderFlipState.fromSpread === flip.fromSpread &&
-      renderFlipState.toSpread === flip.toSpread
+      renderFlipState.sheets === flip.sheets
     ) {
       if (turningGroupRef.current) {
         turningGroupRef.current.visible = true;
       }
-      const hasQueuedStep = desiredSpreadRef.current !== flip.toSpread && flip.sheetCount === 1;
-      const speedMultiplier = hasQueuedStep && flip.duration > RAPID_FLIP_DURATION_SEC ? 2.5 : 1;
-      flip.elapsed = Math.min(flip.duration, flip.elapsed + delta * speedMultiplier);
+      flip.elapsed += delta;
 
       const { leftH: fromLeftH, rightH: fromRightH } = getStackHeights(flip.fromSpread);
       const { leftH: toLeftH, rightH: toRightH } = getStackHeights(flip.toSpread);
       const startRightH = Math.max(fromRightH, toRightH);
       const endLeftH = Math.max(fromLeftH, toLeftH);
 
-      flip.progress = applyRiffleFrame(
-        flip.elapsed,
-        flip.duration,
-        flip.sheetCount,
-        flip.direction,
-        flip.cornerOrigin,
-        startRightH,
-        endLeftH,
-        flip.initialProgressOffset
-      );
+      const { landed, shadowCorner } = applyRiffleFrame(flip, startRightH, endLeftH);
 
       updateRestingPageLiftShadow(
         leftRestingPair.geo,
@@ -2375,7 +2363,7 @@ function BookScene({
         'left',
         true,
         flip.progress,
-        flip.cornerOrigin
+        shadowCorner
       );
       updateRestingPageLiftShadow(
         rightRestingPair.geo,
@@ -2384,10 +2372,17 @@ function BookScene({
         'right',
         true,
         flip.progress,
-        flip.cornerOrigin
+        shadowCorner
       );
 
-      if (flip.elapsed >= flip.duration) {
+      if (!flip.isJump && landed > 0 && landed < flip.sheets.length) {
+        // Reuse slots from landed leaves while the remaining leaves keep their start times.
+        flip.fromSpread = flip.sheets[landed - 1]!.toSpread;
+        settledSpreadRef.current = flip.fromSpread;
+        flip.sheets = flip.sheets.slice(landed);
+        if (!pendingJumpRef.current) extendFlip(flip, desiredSpreadRef.current);
+        showFlip(flip);
+      } else if (landed === flip.sheets.length) {
         const completedTo = flip.toSpread;
         const completedDir = flip.direction;
         flip.active = false;
@@ -2419,8 +2414,9 @@ function BookScene({
         const desired = desiredSpreadRef.current;
         if (desired !== completedTo && !isClosedCover) {
           // Keep the finished sheet in place until React commits the next set of sheets.
-          startFlipAnimation(completedTo, desired, false, true);
+          startFlipAnimation(completedTo, desired, pendingJumpRef.current);
         } else {
+          pendingJumpRef.current = false;
           if (turningGroupRef.current) {
             turningGroupRef.current.visible = false;
           }
@@ -2448,7 +2444,7 @@ function BookScene({
             fromSpread: completedTo,
             toSpread: completedTo,
             direction: 'forward',
-            sheetCount: 1,
+            sheets: [],
           });
         }
       }
@@ -3057,24 +3053,13 @@ function BookScene({
 
     const spread = settledSpreadRef.current;
     const { clientX: x, clientY: y } = e;
-    const pending = pendingPageTapRef.current;
-    if (pending) {
-      window.clearTimeout(pending.timer);
-      pendingPageTapRef.current = null;
-      if (pending.spread === spread && pending.side === side &&
-        Math.hypot(pending.x - x, pending.y - y) <= PAGE_DOUBLE_TAP_RADIUS) {
-        togglePageMagnification(e.point);
-        return;
-      }
-    }
-
-    // Wait for a second tap before turning a page or following a PDF link.
     const pageIndex = side === 'left' ? baseSides.leftIdx : baseSides.rightIdx;
     const uv = e.uv?.clone();
     const uFromLeft = uv?.x ?? THREE.MathUtils.clamp(e.point.x / pageCssW, 0, 1);
+    const nearOuterEdge = side === 'left' ? uFromLeft <= 0.32 : uFromLeft >= 0.68;
+    const isCorner = Boolean(uv && nearOuterEdge && Math.abs(uv.y - 0.5) >= 0.24);
     const corner: CornerOrigin = e.point.y <= 0 ? `bottom-${side}` : `top-${side}`;
-    const timer = window.setTimeout(() => {
-      pendingPageTapRef.current = null;
+    const commit = () => {
       if (settledSpreadRef.current !== spread || isViewLockedRef.current) return;
       if (triggerPdfLinkIfHit(pageIndex, uv)) return;
       preferredCornerRef.current = corner;
@@ -3087,8 +3072,36 @@ function BookScene({
       } else {
         onFlipPrev();
       }
+    };
+
+    const pending = pendingPageTapRef.current;
+    if (pending) {
+      window.clearTimeout(pending.timer);
+      pendingPageTapRef.current = null;
+    }
+    // Corner clicks during a turn immediately launch another leaf. When idle,
+    // two taps at the same spot still belong to the zoom gesture.
+    if (isCorner && flipRef.current.active) {
+      commit();
+      return;
+    }
+    if (pending?.spread === spread && pending.side === side) {
+      if (Math.hypot(pending.x - x, pending.y - y) <= PAGE_DOUBLE_TAP_RADIUS) {
+        togglePageMagnification(e.point);
+        return;
+      }
+      if (pending.isCorner && isCorner) {
+        pending.commit();
+        commit();
+        return;
+      }
+    }
+
+    const timer = window.setTimeout(() => {
+      pendingPageTapRef.current = null;
+      commit();
     }, PAGE_DOUBLE_TAP_MS);
-    pendingPageTapRef.current = { timer, spread, side, x, y };
+    pendingPageTapRef.current = { timer, spread, side, x, y, isCorner, commit };
   };
 
   const togglePageMagnification = (point: THREE.Vector3) => {
@@ -3512,10 +3525,8 @@ function BookScene({
             {riffleSheetTextures.map((texPair, idx) => {
               const pair = activeFlipGeoPairs[idx];
               if (!pair) return null;
-              const sheetZOffsetLocal =
-                idx === 0 ? 0 : (0.04 * idx) / Math.max(100, worldScaleY);
               return (
-                <group key={idx} position={[0, sheetZOffsetLocal, 0]}>
+                <group key={idx}>
                   <mesh
                     ref={(el) => {
                       if (idx === 0) flipFrontMeshRef.current = el;

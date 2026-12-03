@@ -3,8 +3,10 @@ import {
   ArrowLeft,
   BookOpen,
   Camera,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   ExternalLink,
   List,
   Lock,
@@ -250,6 +252,7 @@ export function BookReaderModal({
   const [drawerTab, setDrawerTab] = useState<FlipbookDrawerTab>('contents');
   const [isStudioMenuOpen, setIsStudioMenuOpen] = useState(false);
   const [goToPageValue, setGoToPageValue] = useState('1');
+  const steppedPageRef = useRef<number | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [pageBookmarks, setPageBookmarks] = useState<PageBookmark[]>(() =>
     readPageBookmarks(book.id)
@@ -834,8 +837,14 @@ export function BookReaderModal({
   }, [pageHighlights, searchResults, activeResultIndex]);
 
   useEffect(() => {
-    setGoToPageValue(String(activePageNumber));
-  }, [activePageNumber]);
+    const steppedPage = steppedPageRef.current;
+    steppedPageRef.current = null;
+    setGoToPageValue(String(
+      steppedPage !== null && pageNumToSpread(steppedPage, effectiveDisplayMode) === displayedSpread
+        ? steppedPage
+        : activePageNumber
+    ));
+  }, [activePageNumber, displayedSpread, effectiveDisplayMode]);
 
   const activeChapter = useMemo(() => {
     if (chapters.length === 0) return null;
@@ -872,6 +881,17 @@ export function BookReaderModal({
     const clampedPage = Math.max(1, Math.min(totalPages, parsed));
     jumpToPage(clampedPage);
     showToast(`Turned to folio page ${clampedPage}`);
+  };
+
+  const parsedGoToPage = Number.parseInt(goToPageValue, 10);
+  const pageToStepFrom = Number.isNaN(parsedGoToPage) ? activePageNumber : parsedGoToPage;
+  const stepPageNumber = (offset: number) => {
+    const page = Math.max(1, Math.min(totalPages, pageToStepFrom + offset));
+    setGoToPageValue(String(page));
+    if (isClosedCover || pageNumToSpread(page, effectiveDisplayMode) !== displayedSpread) {
+      steppedPageRef.current = page;
+      jumpToPage(page);
+    }
   };
 
   const handleToggleCurrentPageBookmark = () => {
@@ -1129,12 +1149,12 @@ export function BookReaderModal({
                         ? 'Close front cover'
                         : 'Previous spread'
                   }
-                  className={`pointer-events-auto group flex h-20 w-10 cursor-pointer items-center justify-center rounded-2xl border shadow-xl backdrop-blur-md transition-all duration-300 hover:scale-105 active:scale-95 disabled:pointer-events-none disabled:opacity-25 sm:h-28 sm:w-12 ${isPaper
+                  className={`pointer-events-auto group flex h-10 w-7 cursor-pointer items-center justify-center rounded-xl border shadow-xl backdrop-blur-md transition-all duration-300 hover:scale-105 active:scale-95 disabled:pointer-events-none disabled:opacity-25 sm:h-14 sm:w-8 ${isPaper
                     ? 'border-black/10 bg-white/70 text-[#1D1C16]/80 hover:bg-white hover:text-[#1D1C16]'
                     : 'border-white/12 bg-black/35 text-white/80 hover:bg-black/60 hover:text-white'
                     }`}
                 >
-                  <ChevronLeft className="h-6 w-6 transition-transform group-hover:-translate-x-0.5" />
+                  <ChevronLeft className="h-5 w-5 transition-transform group-hover:-translate-x-0.5" />
                 </button>
                 <span
                   className={`hidden font-sans text-[9.5px] font-semibold uppercase tracking-[0.18em] sm:block ${isPaper ? 'text-[#1D1C16]/45' : 'text-white/35'
@@ -1162,12 +1182,12 @@ export function BookReaderModal({
                       ? 'Previous spread'
                       : 'Next spread'
                 }
-                className={`pointer-events-auto group flex h-20 w-10 cursor-pointer items-center justify-center rounded-2xl border shadow-xl backdrop-blur-md transition-all duration-300 hover:scale-105 active:scale-95 disabled:pointer-events-none disabled:opacity-25 sm:h-28 sm:w-12 ${isPaper
+                className={`pointer-events-auto group flex h-10 w-7 cursor-pointer items-center justify-center rounded-xl border shadow-xl backdrop-blur-md transition-all duration-300 hover:scale-105 active:scale-95 disabled:pointer-events-none disabled:opacity-25 sm:h-14 sm:w-8 ${isPaper
                   ? 'border-black/10 bg-white/70 text-[#1D1C16]/80 hover:bg-white hover:text-[#1D1C16]'
                   : 'border-white/12 bg-black/35 text-white/80 hover:bg-black/60 hover:text-white'
                   }`}
               >
-                <ChevronRight className="h-6 w-6 transition-transform group-hover:translate-x-0.5" />
+                <ChevronRight className="h-5 w-5 transition-transform group-hover:translate-x-0.5" />
               </button>
               <span
                 className={`hidden font-sans text-[9.5px] font-semibold uppercase tracking-[0.18em] sm:block ${isPaper ? 'text-[#1D1C16]/45' : 'text-white/35'
@@ -1351,32 +1371,54 @@ export function BookReaderModal({
                 >
                   Go
                 </label>
-                <input
-                  id="reader-goto-page"
-                  type="number"
-                  min={1}
-                  max={Math.max(1, totalPages)}
-                  value={goToPageValue}
-                  onChange={(e) => setGoToPageValue(e.target.value)}
-                  onBlur={() => {
-                    const parsed = Number.parseInt(goToPageValue, 10);
-                    if (
-                      !Number.isNaN(parsed) &&
-                      parsed >= 1 &&
-                      parsed <= totalPages &&
-                      parsed !== activePageNumber
-                    ) {
-                      jumpToPage(parsed);
-                    } else {
-                      setGoToPageValue(String(activePageNumber));
-                    }
-                  }}
-                  aria-label="Jump to page number"
-                  className={`w-11 rounded-full border px-1.5 py-0.5 text-center font-mono text-[11px] font-semibold outline-none transition focus:border-[#AA361E] ${isNight
+                <div
+                  style={{ width: `calc(${String(totalPages).length}ch + 2rem)` }}
+                  className={`flex min-w-14 shrink-0 items-center rounded-full border pr-1 font-mono text-[11px] font-semibold focus-within:border-[#AA361E] ${isNight
                     ? 'border-white/15 bg-white/8 text-white'
                     : 'border-[#1D1C16]/15 bg-white text-[#1D1C16]'
                     }`}
-                />
+                >
+                  <input
+                    id="reader-goto-page"
+                    type="number"
+                    min={1}
+                    max={Math.max(1, totalPages)}
+                    value={goToPageValue}
+                    onChange={(e) => setGoToPageValue(e.target.value)}
+                    onBlur={(e) => {
+                      if (e.currentTarget.parentElement?.contains(e.relatedTarget)) return;
+                      const parsed = Number.parseInt(goToPageValue, 10);
+                      if (Number.isNaN(parsed) || parsed < 1 || parsed > totalPages) {
+                        setGoToPageValue(String(activePageNumber));
+                      } else if (parsed !== activePageNumber && (isClosedCover ||
+                        pageNumToSpread(parsed, effectiveDisplayMode) !== displayedSpread)) {
+                        jumpToPage(parsed);
+                      }
+                    }}
+                    aria-label="Jump to page number"
+                    className="min-w-0 flex-1 bg-transparent py-0.5 pl-1 text-center outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                  />
+                  <div className="flex shrink-0 flex-col">
+                    <button
+                      type="button"
+                      aria-label="Increase page number"
+                      disabled={pageToStepFrom >= totalPages}
+                      onClick={() => stepPageNumber(1)}
+                      className="grid h-2.5 w-3.5 cursor-pointer place-items-center rounded-sm hover:bg-current/10 disabled:cursor-default disabled:opacity-30"
+                    >
+                      <ChevronUp className="h-2.5 w-2.5" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Decrease page number"
+                      disabled={pageToStepFrom <= 1}
+                      onClick={() => stepPageNumber(-1)}
+                      className="grid h-2.5 w-3.5 cursor-pointer place-items-center rounded-sm hover:bg-current/10 disabled:cursor-default disabled:opacity-30"
+                    >
+                      <ChevronDown className="h-2.5 w-2.5" />
+                    </button>
+                  </div>
+                </div>
               </form>
             </div>
 
