@@ -182,7 +182,7 @@ function configureTexture(
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   if (mipmaps) {
-    texture.anisotropy = Math.max(4, anisotropy);
+    texture.anisotropy = Math.max(1, anisotropy);
     texture.minFilter = THREE.LinearMipmapLinearFilter;
     texture.magFilter = THREE.LinearFilter;
     texture.generateMipmaps = true;
@@ -1295,6 +1295,7 @@ export class PageTexturePool {
   private staticTextures = new Map<string, THREE.CanvasTexture>();
   private pendingControllers = new Map<string, AbortController>();
   private activePageIndices = new Set<number>();
+  private activeResolutionKeys = new Set<string>();
   private pendingDisposeTimers = new Set<number>();
   private illustrationImages = new Map<string, HTMLImageElement | 'loading' | 'error'>();
   private pendingIllustrationWaiters = new Map<
@@ -1372,20 +1373,20 @@ export class PageTexturePool {
 
   private findBestCachedForBaseKey(
     baseKey: string,
-    tierFilter?: 'full' | 'any'
+    targetPixels: number
   ): { key: string; entry: CachedPageEntry } | null {
     let best: { key: string; entry: CachedPageEntry } | null = null;
+    let bestDistance = Infinity;
     for (const [k, entry] of this.pageTextures.entries()) {
       if (entry.baseKey !== baseKey) continue;
-      if (tierFilter === 'full' && entry.tier !== 'full') continue;
-      if (!best) {
+      const distance = Math.abs(Math.log(entry.pixels / targetPixels));
+      if (
+        !best ||
+        (entry.tier === 'full' && best.entry.tier === 'preview') ||
+        (entry.tier === best.entry.tier && distance < bestDistance)
+      ) {
         best = { key: k, entry };
-        continue;
-      }
-      if (entry.tier === 'full' && best.entry.tier !== 'full') {
-        best = { key: k, entry };
-      } else if (entry.tier === best.entry.tier && entry.pixels > best.entry.pixels) {
-        best = { key: k, entry };
+        bestDistance = distance;
       }
     }
     return best;
@@ -1459,7 +1460,9 @@ export class PageTexturePool {
       }
       if (protectedKeys?.has(candidateKey)) continue;
       const entry = this.pageTextures.get(candidateKey);
-      if (entry && this.isProtectedPageIndex(entry.baseKey)) continue;
+      if (entry && this.activeResolutionKeys.has(entry.resKey) && this.isProtectedPageIndex(entry.baseKey)) {
+        continue;
+      }
       this.releaseEntry(candidateKey);
     }
   }
@@ -1679,7 +1682,7 @@ export class PageTexturePool {
           fullCanvas.height = 0;
           return;
         }
-        const fullTex = configureTexture(fullCanvas, this.maxAnisotropy);
+        const fullTex = configureTexture(fullCanvas, this.maxAnisotropy, true);
         this.setCachedPageEntry(fullKey, fullTex, baseKey, resKey, 'full');
         if (this.pageTextures.has(previewKey)) {
           this.releaseEntry(previewKey);
@@ -1727,13 +1730,9 @@ export class PageTexturePool {
       const fullHit = this.pageTextures.get(fullKey);
       if (fullHit) return this.touchCachedPageEntry(fullKey, fullHit);
 
-      // Reuse existing higher-or-equal resolution render cleanly (zero work on zoom out),
-      // or keep an existing crisp lower-res render visible while rendering the higher-res tier in background.
-      const bestExisting = this.findBestCachedForBaseKey(baseKey, 'any');
-      const targetPixels = fullW * fullH;
-      if (bestExisting && bestExisting.entry.tier === 'full' && bestExisting.entry.pixels >= targetPixels * 0.85) {
-        return this.touchCachedPageEntry(bestExisting.key, bestExisting.entry);
-      }
+      // Keep a page visible while rendering the requested size. An oversized
+      // texture can soften text through mip filtering when the reader zooms out.
+      const bestExisting = this.findBestCachedForBaseKey(baseKey, fullW * fullH);
 
       if (bestExisting) {
         this.schedulePdfFullRender(
@@ -1776,7 +1775,7 @@ export class PageTexturePool {
       const palette = THEME_PALETTES[theme];
       const [prevCanvas, prevCtx] = createCanvas(prevW, prevH);
       paintPaperGrain(prevCtx, prevW, prevH, palette, side);
-      const previewTex = configureTexture(prevCanvas, this.maxAnisotropy);
+      const previewTex = configureTexture(prevCanvas, this.maxAnisotropy, true);
       this.setCachedPageEntry(previewKey, previewTex, baseKey, resKey, 'preview');
 
       const pdfDoc = this.pdfDocument;
@@ -1854,15 +1853,8 @@ export class PageTexturePool {
     if (existing) return this.touchCachedPageEntry(fullKey, existing);
 
     const bestProseExisting = !page.illustrationUrl
-      ? this.findBestCachedForBaseKey(baseKey, 'any')
+      ? this.findBestCachedForBaseKey(baseKey, fullW * fullH)
       : null;
-    if (
-      bestProseExisting &&
-      bestProseExisting.entry.tier === 'full' &&
-      bestProseExisting.entry.pixels >= fullW * fullH * 0.85
-    ) {
-      return this.touchCachedPageEntry(bestProseExisting.key, bestProseExisting.entry);
-    }
 
     if (page.illustrationUrl) {
       const url = page.illustrationUrl;
@@ -1911,7 +1903,7 @@ export class PageTexturePool {
         'loading',
         null
       );
-      const tex = configureTexture(canvas, this.maxAnisotropy);
+      const tex = configureTexture(canvas, this.maxAnisotropy, true);
       this.setCachedPageEntry(fullKey, tex, baseKey, resKey, 'full');
 
       const waiters = this.pendingIllustrationWaiters.get(url) ?? [];
@@ -2026,7 +2018,7 @@ export class PageTexturePool {
         side,
         fontScale
       );
-      const previewTex = configureTexture(prevCanvas, this.maxAnisotropy);
+      const previewTex = configureTexture(prevCanvas, this.maxAnisotropy, true);
       this.setCachedPageEntry(previewKey, previewTex, baseKey, resKey, 'preview');
     }
 
@@ -2050,7 +2042,7 @@ export class PageTexturePool {
           side,
           fontScale
         );
-        const fullTex = configureTexture(fullCanvas, this.maxAnisotropy);
+        const fullTex = configureTexture(fullCanvas, this.maxAnisotropy, true);
         this.setCachedPageEntry(fullKey, fullTex, baseKey, resKey, 'full');
         if (this.pageTextures.has(previewKey)) {
           this.releaseEntry(previewKey);
@@ -2115,6 +2107,9 @@ export class PageTexturePool {
     const activeScaleKey = activeFontScale.toFixed(2);
     const [fullW, fullH] = this.resolveDimensions(options, 1.0);
     const activeResKey = `${fullW}x${fullH}`;
+    const [fitW, fitH] = this.resolveDimensions({ ...options, zoom: 1 });
+    const fitResKey = `${fitW}x${fitH}`;
+    this.activeResolutionKeys = new Set([activeResKey, fitResKey]);
     const minSpread = Math.max(0, activeSpread - spreadRadius);
     const maxSpread = activeSpread + spreadRadius;
     const allowedIndices = new Set<number>();
@@ -2161,13 +2156,16 @@ export class PageTexturePool {
     for (const [key, entry] of Array.from(this.pageTextures.entries())) {
       const parts = entry.baseKey.split(':');
       const isBestForBase = bestKeyPerBase.get(entry.baseKey) === key;
-      const keepRes = entry.resKey === activeResKey || isBestForBase;
+      // Keep completed zoom tiers for the visible spread so reversing zoom
+      // can reuse them immediately. The cache budget can evict older tiers.
+      const isActiveFullTexture = entry.tier === 'full' && this.isProtectedPageIndex(entry.baseKey);
+      const keepRes = entry.resKey === activeResKey || isBestForBase || isActiveFullTexture;
       if (parts[0] === 'cover-page') {
         const entryTheme = parts[1] as ReadingTheme;
         const idx = Number(parts[2]);
         if (entryTheme !== activeTheme || !keepRes || !allowedIndices.has(idx)) {
           this.releaseEntry(key);
-        } else if (activeIndices.has(idx)) {
+        } else if (activeIndices.has(idx) && isBestForBase) {
           protectedKeys.add(key);
         }
         continue;
@@ -2186,7 +2184,7 @@ export class PageTexturePool {
           !allowedIndices.has(idx)
         ) {
           this.releaseEntry(key);
-        } else if (activeIndices.has(idx)) {
+        } else if (activeIndices.has(idx) && isBestForBase) {
           protectedKeys.add(key);
         }
         continue;
@@ -2203,7 +2201,7 @@ export class PageTexturePool {
           !allowedIndices.has(idx)
         ) {
           this.releaseEntry(key);
-        } else if (activeIndices.has(idx)) {
+        } else if (activeIndices.has(idx) && isBestForBase) {
           protectedKeys.add(key);
         }
       }

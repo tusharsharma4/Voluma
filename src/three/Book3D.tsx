@@ -41,12 +41,14 @@ const FLIP_DURATION_SEC = 0.8;
 const RAPID_FLIP_DURATION_SEC = 0.28;
 const RIFFLE_SHEET_DURATION_SEC = 0.42;
 const MAX_RIFFLE_SHEETS = 5;
-const TURN_ELEVATION = 0;
-const HOVER_PEEL_AMOUNT = 0.13;
+const HOVER_PEEL_AMOUNT = 0.145;
 
 export const DEFAULT_ZOOM = 1;
 export const MIN_ZOOM = DEFAULT_ZOOM;
 export const MAX_ZOOM = 2.2;
+const PAGE_DOUBLE_TAP_MS = 500;
+const PAGE_DOUBLE_TAP_RADIUS = 24;
+const PAGE_MAGNIFICATION = 1.85;
 
 export type CornerOrigin = 'bottom-right' | 'top-right' | 'bottom-left' | 'top-left';
 
@@ -110,6 +112,8 @@ interface DragTracking {
   cornerOrigin: CornerOrigin;
   startClientX: number;
   startClientY: number;
+  startProgress: number;
+  travelCss: number;
   lastClientX: number;
   movedPx: number;
   fromSpread: number;
@@ -124,6 +128,35 @@ function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
+function samplePaperTexture(shader: THREE.WebGLProgramParametersWithUniforms): void {
+  shader.fragmentShader = shader.fragmentShader.replace(
+    '#include <map_fragment>',
+    `
+      #ifdef USE_MAP
+        ivec2 pageSize = textureSize(map, 0);
+        vec2 pagePixel = vMapUv * vec2(pageSize);
+        float footprint = max(length(dFdx(pagePixel)), length(dFdy(pagePixel)));
+        float mipWeight = smoothstep(1.5, 2.25, footprint);
+        vec4 filtered = texture2D(map, vMapUv);
+        if (mipWeight < 1.0) {
+          // Reconstruct the full-resolution ink with perceptual interpolation,
+          // keeping normal mip filtering where a turned page is foreshortened.
+          ivec2 base = ivec2(floor(pagePixel - 0.5));
+          ivec2 edge = pageSize - 1;
+          vec2 fraction = fract(pagePixel - 0.5);
+          vec4 a = sRGBTransferOETF(texelFetch(map, clamp(base, ivec2(0), edge), 0));
+          vec4 b = sRGBTransferOETF(texelFetch(map, clamp(base + ivec2(1, 0), ivec2(0), edge), 0));
+          vec4 c = sRGBTransferOETF(texelFetch(map, clamp(base + ivec2(0, 1), ivec2(0), edge), 0));
+          vec4 d = sRGBTransferOETF(texelFetch(map, clamp(base + ivec2(1), ivec2(0), edge), 0));
+          vec4 canvasSample = mix(mix(a, b, fraction.x), mix(c, d, fraction.x), fraction.y);
+          filtered = mix(sRGBTransferEOTF(canvasSample), filtered, mipWeight);
+        }
+        diffuseColor *= filtered;
+      #endif
+    `
+  );
+}
+
 function createSoftDeskShadowTexture(): THREE.CanvasTexture {
   const w = 512;
   const h = 512;
@@ -133,11 +166,11 @@ function createSoftDeskShadowTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.clearRect(0, 0, w, h);
-    // Layered soft ambient contact + directional drop shadow centered on canvas
+    // Bring the contact shadow to the book's outline, with a wider falloff underneath.
     for (const [padX, padY, blur, alpha] of [
-      [88, 72, 42, 0.22],
-      [76, 62, 20, 0.18],
-      [68, 56, 8, 0.14],
+      [44, 43, 27, 0.17],
+      [46, 46, 11, 0.24],
+      [48, 47, 4, 0.28],
     ] as const) {
       ctx.save();
       ctx.filter = `blur(${blur}px)`;
@@ -161,13 +194,33 @@ function spineAnchorY(leftH: number, rightH: number, isClosedCover: boolean): nu
 }
 
 function pageProfileY(distFromSpine: number, spineY: number, edgeY: number): number {
-  if (Math.abs(spineY - edgeY) < 0.0001) {
-    return edgeY;
-  }
   const blend = 1 - Math.exp(-distFromSpine * 6.4);
   const archBump =
-    (1 - Math.exp(-distFromSpine * 10.5)) * (1 - Math.pow(distFromSpine, 1.35)) * 0.008;
-  return THREE.MathUtils.lerp(spineY, edgeY, blend) + archBump;
+    (1 - Math.exp(-distFromSpine * 10.5)) * (1 - Math.pow(distFromSpine, 1.35)) * 0.018;
+  const gutterDip = 0.009 * Math.exp(-distFromSpine * 32);
+  return THREE.MathUtils.lerp(spineY, edgeY, blend) + archBump - gutterDip;
+}
+
+function createBeveledBoardGeometry(width: number, height: number, thickness: number): THREE.ExtrudeGeometry {
+  const bevel = Math.min(0.009, thickness * 0.24);
+  const halfWidth = width / 2 - bevel;
+  const halfHeight = height / 2 - bevel;
+  const outline = new THREE.Shape();
+  outline.moveTo(-halfWidth, -halfHeight);
+  outline.lineTo(halfWidth, -halfHeight);
+  outline.lineTo(halfWidth, halfHeight);
+  outline.lineTo(-halfWidth, halfHeight);
+  outline.closePath();
+  const depth = thickness - bevel * 2;
+  const geometry = new THREE.ExtrudeGeometry(outline, {
+    depth,
+    bevelSize: bevel,
+    bevelThickness: bevel,
+    bevelSegments: 2,
+  });
+  geometry.translate(0, 0, -depth / 2);
+  geometry.rotateX(-Math.PI / 2);
+  return geometry;
 }
 
 function createSculptedRestingPageGeometry(side: 'left' | 'right'): {
@@ -198,6 +251,28 @@ function createSculptedRestingPageGeometry(side: 'left' | 'right'): {
   return { geo, baseU, baseZ };
 }
 
+function getPaperRoll(progress: number, corner: CornerOrigin) {
+  const fromLeft = corner.endsWith('left');
+  const cornerSign = corner.startsWith('bottom') ? 1 : -1;
+  const turn = THREE.MathUtils.clamp(fromLeft ? 1 - progress : progress, 0, 1);
+  // Keep the curved leaf aloft across the middle of the turn, then let the free edge settle.
+  const carry =
+    THREE.MathUtils.smoothstep(turn, 0.32, 0.71) *
+    (1 - THREE.MathUtils.smoothstep(turn, 0.87, 1));
+  const travel = turn - 0.21 * carry;
+  const hinge = Math.PI * THREE.MathUtils.smoothstep(travel, 0.3, 1);
+  return {
+    fromLeft,
+    travel,
+    hinge,
+    bendStart: 1.06 * (1 - THREE.MathUtils.smoothstep(travel, 0, 0.83)),
+    bendWidth: THREE.MathUtils.lerp(0.24, 0.40, THREE.MathUtils.smoothstep(travel, 0.12, 0.68)) +
+      0.29 * THREE.MathUtils.smoothstep(travel, 0.48, 0.73),
+    bendAngle: Math.min(Math.PI - hinge, 2.35 * THREE.MathUtils.smoothstep(travel, 0, 0.19)),
+    cornerLead: cornerSign * 0.19 * (1 - THREE.MathUtils.smoothstep(travel, 0.16, 0.49)),
+  };
+}
+
 function updateRestingPageLiftShadow(
   geo: THREE.BufferGeometry,
   baseU: Float32Array,
@@ -226,32 +301,18 @@ function updateRestingPageLiftShadow(
     return;
   }
 
-  const t = THREE.MathUtils.clamp(progress, 0, 1);
-  const isFromLeft = cornerOrigin === 'bottom-left' || cornerOrigin === 'top-left';
-  const isBottomCorner = cornerOrigin === 'bottom-right' || cornerOrigin === 'bottom-left';
-  const p = isFromLeft ? 1 - t : t;
-  const pSweep = Math.min(1, p / 0.96);
-  const foldFrac = 1 - Math.pow(pSweep, 0.92);
-  const liftEnv = Math.sin(Math.PI * t);
-  const sweepDir = isFromLeft ? -1 : 1;
-  const isSourceSide = (side === 'right' && !isFromLeft) || (side === 'left' && isFromLeft);
-  const shadowSpan = 0.28 + 0.44 * liftEnv;
+  const roll = getPaperRoll(progress, cornerOrigin);
+  const liftEnv = Math.sin(Math.PI * roll.travel);
+  const isSourceSide = (side === 'left') === roll.fromLeft;
+  const shadowSpan = 0.20 + 0.33 * liftEnv;
+  const hingeSlope = Math.cos(roll.hinge);
 
   for (let i = 0; i < colorAttr.count; i++) {
     const u = baseU[i] ?? 0;
     const distFromSpine = side === 'right' ? u : 1 - u;
     const z0 = baseZ[i] ?? 0;
-    const zNorm = THREE.MathUtils.clamp(z0 / (PAGE_H * 0.5), -1, 1);
-    const cornerFocus =
-      pSweep < 0.35
-        ? THREE.MathUtils.lerp(
-          isBottomCorner
-            ? THREE.MathUtils.smoothstep(zNorm, -0.35, 1)
-            : THREE.MathUtils.smoothstep(-zNorm, -0.35, 1),
-          1,
-          THREE.MathUtils.smoothstep(pSweep, 0.05, 0.35)
-        )
-        : 1;
+    const bendStart = Math.max(0, roll.bendStart - roll.cornerLead * z0 / (PAGE_H / 2));
+    const foldFrac = (bendStart + roll.bendWidth * 0.28) * Math.max(0, hingeSlope);
 
     let shade = 1;
     if (isSourceSide) {
@@ -262,28 +323,25 @@ function updateRestingPageLiftShadow(
           distFromFold < 0
             ? THREE.MathUtils.smoothstep(distFromFold, -0.08, 0)
             : 1 - THREE.MathUtils.smoothstep(distFromFold, 0, shadowSpan);
-        const depth = (0.12 + 0.22 * liftEnv) * band * cornerFocus;
+        const cornerLift = 1 - THREE.MathUtils.smoothstep(bendStart, 0.84, 1);
+        const depth = 0.36 * liftEnv * band * cornerLift;
         shade = 1 - depth;
       }
     } else {
       // As sheet arches across the spine (pSweep > 0.3), cast soft falling shadow onto destination page
-      const landingReach = THREE.MathUtils.clamp((pSweep - 0.28) / 0.72, 0, 1);
+      const landingReach = THREE.MathUtils.smoothstep(roll.travel, 0.42, 0.94);
       if (landingReach > 0 && distFromSpine < landingReach + 0.22) {
         const band = 1 - THREE.MathUtils.smoothstep(distFromSpine, Math.max(0, landingReach - 0.38), landingReach + 0.22);
-        const depth = 0.24 * liftEnv * THREE.MathUtils.smoothstep(pSweep, 0.28, 0.6) * band;
+        const depth = 0.24 * liftEnv * THREE.MathUtils.smoothstep(roll.travel, 0.42, 0.72) * band;
         shade = 1 - depth;
       }
     }
 
-    const warmR = THREE.MathUtils.clamp(shade, 0.62, 1);
-    const warmG = THREE.MathUtils.clamp(shade * 0.992 + (1 - shade) * 0.004, 0.61, 1);
-    const warmB = THREE.MathUtils.clamp(shade * 0.985 + (1 - shade) * 0.008, 0.6, 1);
     const idx = i * 3;
-    arr[idx] = warmR;
-    arr[idx + 1] = warmG;
-    arr[idx + 2] = warmB;
+    arr[idx] = shade;
+    arr[idx + 1] = shade;
+    arr[idx + 2] = shade;
   }
-  void sweepDir;
   colorAttr.needsUpdate = true;
 }
 
@@ -374,6 +432,7 @@ function updateSculptedPageBlockGeometry(
   const uv = geo.attributes.uv as THREE.BufferAttribute;
   const yBot = Math.max(0, topY - stackH);
   const yTopClamped = Math.max(yBot + 0.002, topY - 0.0005);
+  const endSplay = splayW * 0.85;
 
   // Front (+Z) & Back (-Z) side walls
   for (const [wallIdx, z] of [
@@ -387,7 +446,7 @@ function updateSculptedPageBlockGeometry(
       const xBot = dir * (dist * PAGE_W + Math.pow(dist, 4) * splayW);
       const vTop = Math.max(0.3, (yTopClamped - yBot) * 6.0);
 
-      pos.setXYZ(base + i * 2, xBot, yBot, z);
+      pos.setXYZ(base + i * 2, xBot, yBot, z + Math.sign(z) * endSplay);
       uv.setXY(base + i * 2, dist, 0);
       pos.setXYZ(base + i * 2 + 1, xTop, yTopClamped, z);
       uv.setXY(base + i * 2 + 1, dist, vTop);
@@ -408,9 +467,10 @@ function updateSculptedPageBlockGeometry(
     const x = dir * (PAGE_W + sx * splayW);
     const y = yBot + sy * (yTopClamped - yBot);
     const vCoord = sy * foreUvRepeat;
-    pos.setXYZ(foreStart + k * 2, x, y, -halfZ);
+    const edgeZ = halfZ + sx * endSplay;
+    pos.setXYZ(foreStart + k * 2, x, y, -edgeZ);
     uv.setXY(foreStart + k * 2, 0, vCoord);
-    pos.setXYZ(foreStart + k * 2 + 1, x, y, halfZ);
+    pos.setXYZ(foreStart + k * 2 + 1, x, y, edgeZ);
     uv.setXY(foreStart + k * 2 + 1, 1, vCoord);
   }
 
@@ -600,13 +660,7 @@ function createFlippingGeometryPair(
   return { frontGeo, backGeo, baseU, baseZ };
 }
 
-/**
- * Isometric traveling cylindrical corner-peel deformation:
- * - Preserves true sheet dimensions (zero stretching or vertical ballooning).
- * - Unpeeled vertices remain anchored at the active stack's exact resting arch + TURN_ELEVATION
- *   so underlying pages never bleed through during hover curls or drags.
- * - Both forward (right-to-left) and backward (left-to-right) turns mirror cleanly from all 4 corners.
- */
+// Advance a fold from the free edge toward the spine before the page settles.
 function deformFlippingPair(
   frontGeo: THREE.BufferGeometry,
   backGeo: THREE.BufferGeometry,
@@ -622,105 +676,36 @@ function deformFlippingPair(
   const frontPos = frontGeo.attributes.position as THREE.BufferAttribute;
   const backPos = backGeo.attributes.position as THREE.BufferAttribute;
 
-  const t = THREE.MathUtils.clamp(progress, 0, 1);
-  const isFromLeft = cornerOrigin === 'bottom-left' || cornerOrigin === 'top-left';
-  const isBottomCorner = cornerOrigin === 'bottom-right' || cornerOrigin === 'bottom-left';
-  // Normalized travel p in [0, 1] starting from the grabbed side
-  const p = isFromLeft ? 1 - t : t;
-  const dirSign = isFromLeft ? -1 : 1;
-
-  const pSweep = Math.min(1, p / 0.96);
-  // Step 5: Ramp sheet thickness and safe lift smoothly over progress 0..0.05 so nothing pops on grab
-  const liftRamp = THREE.MathUtils.smoothstep(pSweep, 0, 0.05);
-  const sheetHalfThickness = 0.002 * liftRamp;
-
-  const zSign = isBottomCorner ? 1 : -1;
-  // Gentle diagonal dog-ear lead during initial peel, leveling cleanly to straight sweep by mid-turn
-  const alpha = 0.22 * Math.pow(Math.max(0, 1 - pSweep / 0.65), 1.5);
-  const cosA = Math.cos(alpha);
-  const sinA = Math.sin(alpha);
-  const nx = dirSign * cosA;
-  const nz = zSign * sinA;
+  const roll = getPaperRoll(progress, cornerOrigin);
+  const dirSign = roll.fromLeft ? -1 : 1;
+  const liftEnv = Math.sin(Math.PI * roll.travel);
+  const liftRamp = THREE.MathUtils.smoothstep(roll.travel, 0, 0.08);
+  const sheetHalfThickness = 0.0015 * liftRamp;
   const restFloorY = Math.max(stackTopRightY, stackTopLeftY, spineY);
-  const minSafeY = restFloorY + layerOffsetY + 0.004 * liftRamp;
+  const minSafeY = restFloorY + layerOffsetY + 0.003 * liftRamp;
+  const hingeX = Math.cos(roll.hinge);
+  const hingeY = Math.sin(roll.hinge);
+  const tipX = Math.cos(roll.hinge + roll.bendAngle);
+  const tipY = Math.sin(roll.hinge + roll.bendAngle);
 
-  // Fold sweep distance settles cleanly by 96% progress so turning leaves never stall as a left sliver
-  const sCornerNow = PAGE_W * cosA + PAGE_H * 0.5 * sinA;
-  const foldDist = sCornerNow * (1 - Math.pow(pSweep, 0.92));
-
-  // Sleek low-profile cylindrical lip paired with a full-sheet spine-hinged arch (eliminates bulbous bumps)
-  const curlRadius = 0.065 * Math.sin(Math.PI * pSweep);
-  const curlArcLen = Math.PI * curlRadius;
-  const drapeWeight = THREE.MathUtils.smoothstep(pSweep, 0.32, 0.95);
-  const maxDrapeLen = PAGE_W * 0.85;
-
-  // Centerline vertex pass
   for (let i = 0; i < frontPos.count; i++) {
     const u = baseU[i] ?? 0;
-    const z0 = baseZ[i] ?? 0;
-    const x0 = u * PAGE_W;
-    const startX = dirSign * x0;
+    const z = baseZ[i] ?? 0;
+    const bendStart = Math.max(0, roll.bendStart - roll.cornerLead * z / (PAGE_H / 2));
+    const flatLength = Math.min(u, bendStart);
+    const arcLength = Math.min(Math.max(0, u - bendStart), roll.bendWidth);
+    const tailLength = u - flatLength - arcLength;
+    const halfAngle = roll.bendAngle * arcLength / (roll.bendWidth * 2);
 
-    // Projection along outward fold normal
-    const proj = x0 * cosA + z0 * nz;
-    const s = proj - foldDist;
-
-    let px = startX;
-    let pz = z0;
-    let curlLiftY = 0;
-    let stackBlend = 0;
-
-    if (s > 0) {
-      const foldOriginX = startX - s * nx;
-      const foldOriginZ = z0 - s * nz;
-      let alongN: number;
-
-      if (curlArcLen > 0.0005 && s < curlArcLen) {
-        const theta = s / curlRadius;
-        alongN = curlRadius * Math.sin(theta);
-        curlLiftY = curlRadius * (1 - Math.cos(theta));
-        stackBlend = (s / curlArcLen) * 0.4 * drapeWeight;
-      } else {
-        const sRem = s - curlArcLen;
-        alongN = -sRem;
-        const drapeRatio = THREE.MathUtils.clamp(sRem / maxDrapeLen, 0, 1);
-        const drapeFactor = 1 - drapeWeight * (0.5 - 0.5 * Math.cos(Math.PI * drapeRatio));
-        curlLiftY = 2 * curlRadius * drapeFactor;
-        stackBlend = THREE.MathUtils.lerp(0.4, 1, drapeRatio) * drapeWeight;
-      }
-
-      px = foldOriginX + alongN * nx;
-      pz = THREE.MathUtils.clamp(foldOriginZ + alongN * nz, -PAGE_H * 0.515, PAGE_H * 0.515);
-    }
-
-    const startSurfaceY = pageProfileY(u, spineY, restFloorY);
-    const localU = THREE.MathUtils.clamp(Math.abs(px) / PAGE_W, 0, 1);
-    const destSurfaceY = pageProfileY(localU, spineY, restFloorY);
-
-    let py: number;
-    if (s <= 0 || p <= 0.0001) {
-      py = Math.max(minSafeY, startSurfaceY + layerOffsetY);
-    } else if (p >= 0.9999) {
-      py = Math.max(minSafeY, destSurfaceY + layerOffsetY);
-    } else {
-      const liftBlend = THREE.MathUtils.smoothstep(s, 0, Math.max(0.08, curlArcLen + 0.14));
-      const hingeArc =
-        0.14 *
-        Math.sin(Math.PI * pSweep) *
-        Math.sin(Math.PI * localU) *
-        liftBlend *
-        (1 - drapeWeight * 0.65);
-      const rawY =
-        THREE.MathUtils.lerp(startSurfaceY, destSurfaceY, stackBlend) +
-        curlLiftY +
-        hingeArc +
-        TURN_ELEVATION * liftRamp +
-        layerOffsetY;
-
-      py = Math.max(rawY, minSafeY);
-    }
-
-    frontPos.setXYZ(i, px, py, pz);
+    // Run a constant-curvature bend between the straight portions. The bend
+    // moves toward the binding as the turn advances, with no change in arc length.
+    const chord = halfAngle > 0.0001 ? arcLength * Math.sin(halfAngle) / halfAngle : arcLength;
+    const middleAngle = roll.hinge + halfAngle;
+    const x = flatLength * hingeX + chord * Math.cos(middleAngle) + tailLength * tipX;
+    const lift = flatLength * hingeY + chord * Math.sin(middleAngle) + tailLength * tipY;
+    const surfaceY = pageProfileY(u, spineY, restFloorY);
+    const y = Math.max(minSafeY, surfaceY + lift * PAGE_W * 0.9 + layerOffsetY);
+    frontPos.setXYZ(i, dirSign * x * PAGE_W, y, z);
   }
 
   frontPos.needsUpdate = true;
@@ -732,10 +717,6 @@ function deformFlippingPair(
   const backNorm = backGeo.attributes.normal as THREE.BufferAttribute;
   const frontColorAttr = frontGeo.attributes.color as THREE.BufferAttribute | undefined;
   const backColorAttr = backGeo.attributes.color as THREE.BufferAttribute | undefined;
-  const curlArch = Math.sin(Math.PI * pSweep);
-  const creaseSpan = Math.max(0.14, curlArcLen + 0.24);
-  const vertexMinFloorY = restFloorY + layerOffsetY + 0.003 * liftRamp;
-
   for (let i = 0; i < frontPos.count; i++) {
     const px = frontPos.getX(i);
     const py = frontPos.getY(i);
@@ -743,46 +724,18 @@ function deformFlippingPair(
     const nrmX = frontNorm.getX(i);
     const nrmY = frontNorm.getY(i);
     const nrmZ = frontNorm.getZ(i);
-    const uCur = baseU[i] ?? 0;
-    const zCur = baseZ[i] ?? 0;
-    const sCur = uCur * PAGE_W * cosA + zCur * nz - foldDist;
-    const localThickness =
-      p > 0.0001 && p < 0.9999 && sCur > 0
-        ? sheetHalfThickness * THREE.MathUtils.smoothstep(sCur, 0, 0.04)
-        : sheetHalfThickness;
-
-    frontPos.setXYZ(
-      i,
-      px + nrmX * localThickness,
-      Math.max(vertexMinFloorY, py + nrmY * localThickness),
-      pz + nrmZ * localThickness
-    );
-    backPos.setXYZ(
-      i,
-      px - nrmX * localThickness,
-      Math.max(vertexMinFloorY, py - nrmY * localThickness),
-      pz - nrmZ * localThickness
-    );
+    const raised = THREE.MathUtils.smoothstep(py - minSafeY, 0, 0.035);
+    const thickness = sheetHalfThickness * raised;
+    frontPos.setXYZ(i, px + nrmX * thickness, Math.max(minSafeY, py + nrmY * thickness), pz + nrmZ * thickness);
+    backPos.setXYZ(i, px - nrmX * thickness, Math.max(minSafeY, py - nrmY * thickness), pz - nrmZ * thickness);
     backNorm.setXYZ(i, nrmX, nrmY, nrmZ);
 
     if (frontColorAttr && backColorAttr) {
-      let frontShade = 1;
-      let backShade = 1;
-      if (p > 0.0001 && p < 0.9999 && sCur > 0) {
-        const creaseProx = 1 - THREE.MathUtils.smoothstep(sCur, 0, creaseSpan);
-        const wingProx =
-          1 - THREE.MathUtils.smoothstep(sCur, creaseSpan, creaseSpan + maxDrapeLen * 0.75);
-        // Underside curl gradient: deep ambient fold inside the rolling lip, lightening across the wing
-        backShade = 1 - curlArch * (0.08 * wingProx + 0.22 * creaseProx);
-        frontShade = 1 - curlArch * 0.06 * creaseProx * (1 - drapeWeight * 0.5);
-      }
+      const sideLight = dirSign * nrmX;
+      const frontShade = 1 - liftEnv * raised * Math.max(0, sideLight) * 0.14;
+      const backShade = 1 - liftEnv * raised * Math.max(0, -sideLight) * 0.18;
       frontColorAttr.setXYZ(i, frontShade, frontShade, frontShade);
-      backColorAttr.setXYZ(
-        i,
-        backShade,
-        backShade * 0.994 + (1 - backShade) * 0.004,
-        backShade * 0.986 + (1 - backShade) * 0.008
-      );
+      backColorAttr.setXYZ(i, backShade, backShade, backShade);
     }
   }
 
@@ -896,10 +849,6 @@ interface BookSceneProps extends Book3DProps {
   onDebugFlipSnapshot?: (snap: FlipDebugSnapshot | null) => void;
   debugSharpness?: boolean;
   onDebugSharpnessSnapshot?: (snap: SharpnessDebugSnapshot | null) => void;
-  domOverlayRef?: React.RefObject<HTMLDivElement | null>;
-  domLeftCanvasRef?: React.RefObject<HTMLCanvasElement | null>;
-  domRightCanvasRef?: React.RefObject<HTMLCanvasElement | null>;
-  domSpineCreaseRef?: React.RefObject<HTMLDivElement | null>;
 }
 
 function getCameraVectors(
@@ -953,10 +902,6 @@ function BookScene({
   onDebugFlipSnapshot,
   debugSharpness = false,
   onDebugSharpnessSnapshot,
-  domOverlayRef,
-  domLeftCanvasRef,
-  domRightCanvasRef,
-  domSpineCreaseRef,
 }: BookSceneProps) {
   const { camera, size, gl } = useThree();
   const baseAspect = PAGE_W / PAGE_H;
@@ -1016,6 +961,7 @@ function BookScene({
 
   const captureCornerInstr = useMemo(
     () => (label: string) => {
+      if (!debugSharpness) return;
       const cam = camera as THREE.PerspectiveCamera;
       const controls = controlsRef.current;
       const rect = gl.domElement.getBoundingClientRect();
@@ -1064,20 +1010,6 @@ function BookScene({
           hDev: Number((maxY - minY).toFixed(3)),
           minWorldZ: Number(minWZ.toFixed(4)),
           maxWorldZ: Number(maxWZ.toFixed(4)),
-        };
-      };
-
-      const dprX = bufW / Math.max(1, rect.width);
-      const dprY = bufH / Math.max(1, rect.height);
-      const toDevRect = (el: HTMLElement | null | undefined) => {
-        if (!el) return null;
-        const r = el.getBoundingClientRect();
-        return {
-          display: getComputedStyle(el).display,
-          xMinDev: Number(((r.left - rect.left) * dprX).toFixed(3)),
-          yMinDev: Number(((r.top - rect.top) * dprY).toFixed(3)),
-          wDev: Number((r.width * dprX).toFixed(3)),
-          hDev: Number((r.height * dprY).toFixed(3)),
         };
       };
 
@@ -1132,11 +1064,6 @@ function BookScene({
           rightPage: measureMeshDevPx(rightPageMeshRef.current),
           flipFront: measureMeshDevPx(flipFrontMeshRef.current),
         },
-        domOverlay: {
-          parentVis: domOverlayRef?.current ? getComputedStyle(domOverlayRef.current).visibility : null,
-          left: toDevRect(domLeftCanvasRef?.current),
-          right: toDevRect(domRightCanvasRef?.current),
-        },
       };
 
       console.info('[Voluma CornerInstr]', JSON.stringify(snap));
@@ -1145,7 +1072,7 @@ function BookScene({
       win.__volumaCornerLogs.push(snap);
       return snap;
     },
-    [camera, controlsRef, gl, domOverlayRef, domLeftCanvasRef, domRightCanvasRef]
+    [camera, controlsRef, debugSharpness, gl]
   );
 
   useEffect(() => {
@@ -1161,9 +1088,14 @@ function BookScene({
   }, [captureCornerInstr]);
 
   const pointerDownPos = useRef<{ x: number; y: number } | null>(null);
-  const clickTimerRef = useRef<number | null>(null);
-  const magnifiedSideRef = useRef<'left' | 'right' | null>(null);
-  const [isMagnified, setIsMagnified] = useState(false);
+  const pendingPageTapRef = useRef<{
+    timer: number;
+    spread: number;
+    side: 'left' | 'right';
+    x: number;
+    y: number;
+  } | null>(null);
+  const beforeMagnifyRef = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
   const isViewLockedRef = useRef(isViewLocked);
   isViewLockedRef.current = isViewLocked;
   const suppressNextClickRef = useRef(false);
@@ -1172,45 +1104,9 @@ function BookScene({
   const [quantizedZoom, setQuantizedZoom] = useState<number>(() => quantizeZoomScale(effectiveZoom));
   const quantizedZoomRef = useRef(quantizedZoom);
   quantizedZoomRef.current = quantizedZoom;
-  const zoomDebounceTimerRef = useRef<number | null>(null);
-
-  const scheduleQuantizedZoomUpdate = useMemo(
-    () => (rawZoomFactor: number) => {
-      const nextQ = quantizeZoomScale(rawZoomFactor);
-      if (nextQ === quantizedZoomRef.current) {
-        if (zoomDebounceTimerRef.current !== null) {
-          window.clearTimeout(zoomDebounceTimerRef.current);
-          zoomDebounceTimerRef.current = null;
-        }
-        return;
-      }
-      if (zoomDebounceTimerRef.current !== null) {
-        window.clearTimeout(zoomDebounceTimerRef.current);
-      }
-      zoomDebounceTimerRef.current = window.setTimeout(() => {
-        zoomDebounceTimerRef.current = null;
-        setQuantizedZoom((prev) => (prev === nextQ ? prev : nextQ));
-      }, 120);
-    },
-    []
-  );
-
-  useEffect(() => {
-    scheduleQuantizedZoomUpdate(isMagnified ? Math.max(effectiveZoom, 1.75) : effectiveZoom);
-  }, [effectiveZoom, isMagnified, scheduleQuantizedZoomUpdate]);
-
-  useEffect(() => {
-    return () => {
-      if (zoomDebounceTimerRef.current !== null) {
-        window.clearTimeout(zoomDebounceTimerRef.current);
-        zoomDebounceTimerRef.current = null;
-      }
-    };
-  }, []);
-
   const deviceDpr =
     typeof window !== 'undefined' ? Math.max(1, Math.min(2.5, window.devicePixelRatio || 1)) : 1;
-  const activeZoomScale = isMagnified ? Math.max(quantizedZoom, 1.75) : quantizedZoom;
+  const activeZoomScale = quantizedZoom;
 
   const textureRenderOptions = useMemo(
     () => ({
@@ -1255,6 +1151,8 @@ function BookScene({
     cornerOrigin: 'bottom-right',
     startClientX: 0,
     startClientY: 0,
+    startProgress: 0,
+    travelCss: 1,
     lastClientX: 0,
     movedPx: 0,
     fromSpread: 0,
@@ -1266,8 +1164,9 @@ function BookScene({
 
   useEffect(() => {
     return () => {
-      if (clickTimerRef.current !== null) {
-        window.clearTimeout(clickTimerRef.current);
+      const pending = pendingPageTapRef.current;
+      if (pending) {
+        window.clearTimeout(pending.timer);
       }
     };
   }, []);
@@ -1275,8 +1174,6 @@ function BookScene({
   const maxAnisotropy = useMemo(() => gl.capabilities.getMaxAnisotropy(), [gl]);
   const maxTextureSize = useMemo(() => gl.capabilities.maxTextureSize || 4096, [gl]);
   const [textureTick, setTextureTick] = useState(0);
-  const leftFadeStartRef = useRef<number | null>(null);
-  const rightFadeStartRef = useRef<number | null>(null);
 
   const texturePool = useMemo(
     () =>
@@ -1284,15 +1181,7 @@ function BookScene({
         pdfDocument,
         maxAnisotropy,
         maxTextureSize,
-        onTextureUpdated: (evt) => {
-          if (evt?.type === 'upgrade') {
-            const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-            if (evt.side === 'left') {
-              leftFadeStartRef.current = now;
-            } else if (evt.side === 'right') {
-              rightFadeStartRef.current = now;
-            }
-          }
+        onTextureUpdated: () => {
           setTextureTick((v) => v + 1);
         },
       }),
@@ -1435,9 +1324,6 @@ function BookScene({
   const desiredCamPosRef = useRef(new THREE.Vector3(0, 0, 2200));
   const desiredTargetRef = useRef(new THREE.Vector3(0, 0, 0));
   const isCameraLerpingRef = useRef(false);
-  const isOrbitingRef = useRef(false);
-  const domLeftLastRef = useRef<{ tex: THREE.Texture | null; ver: number }>({ tex: null, ver: -1 });
-  const domRightLastRef = useRef<{ tex: THREE.Texture | null; ver: number }>({ tex: null, ver: -1 });
   const prevImmediateCamKeyRef = useRef('');
   const prevZoomNonceRef = useRef(zoomNonce);
   const lastReportedZoomPctRef = useRef(Math.round(effectiveZoom * 100));
@@ -1445,8 +1331,7 @@ function BookScene({
   onLiveZoomChangeRef.current = onLiveZoomChange;
 
   useLayoutEffect(() => {
-    magnifiedSideRef.current = null;
-    setIsMagnified(false);
+    beforeMagnifyRef.current = null;
     onMagnifyChange?.(false);
     if (isViewLockedRef.current) return;
     const cam = camera as THREE.PerspectiveCamera;
@@ -1535,8 +1420,13 @@ function BookScene({
     const pct = Math.round(liveFactor * 100);
     if (lastReportedZoomPctRef.current !== pct) {
       lastReportedZoomPctRef.current = pct;
-      onLiveZoomChangeRef.current?.(pct / 100);
-      scheduleQuantizedZoomUpdate(isMagnified ? Math.max(liveFactor, 1.75) : liveFactor);
+      const reportedZoom = pct / 100;
+      onLiveZoomChangeRef.current?.(reportedZoom);
+      const textureZoom = quantizeZoomScale(reportedZoom);
+      if (textureZoom !== quantizedZoomRef.current) {
+        quantizedZoomRef.current = textureZoom;
+        setQuantizedZoom(textureZoom);
+      }
     }
   };
 
@@ -1544,25 +1434,6 @@ function BookScene({
     clampCameraTarget();
     reportLiveZoom();
 
-    // Smooth ~180ms contrast settle fade when upgrading from 0.5x preview to full-res texture
-    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    if (leftFadeStartRef.current !== null && staticLeftMatRef.current) {
-      const ft = Math.min(1, (nowMs - leftFadeStartRef.current) / 180);
-      const c = THREE.MathUtils.lerp(0.9, 1.0, easeOutCubic(ft));
-      staticLeftMatRef.current.color.setRGB(c, c, c);
-      if (ft >= 1) leftFadeStartRef.current = null;
-    } else if (staticLeftMatRef.current && staticLeftMatRef.current.color.r < 0.999) {
-      staticLeftMatRef.current.color.setRGB(1, 1, 1);
-    }
-
-    if (rightFadeStartRef.current !== null && staticRightMatRef.current) {
-      const ft = Math.min(1, (nowMs - rightFadeStartRef.current) / 180);
-      const c = THREE.MathUtils.lerp(0.9, 1.0, easeOutCubic(ft));
-      staticRightMatRef.current.color.setRGB(c, c, c);
-      if (ft >= 1) rightFadeStartRef.current = null;
-    } else if (staticRightMatRef.current && staticRightMatRef.current.color.r < 0.999) {
-      staticRightMatRef.current.color.setRGB(1, 1, 1);
-    }
   };
 
   const orbitMouseButtons = useMemo(
@@ -1700,7 +1571,8 @@ function BookScene({
     const activePairs = direction === 'backward' ? leftFlipGeoPairs : rightFlipGeoPairs;
     if (sheetCount <= 1) {
       const linearT = THREE.MathUtils.clamp(elapsed / safeDur, 0, 1);
-      const t = easeInOutCubic(linearT);
+      const releaseFromPeel = initialProgressOffset > 0 && initialProgressOffset < 1;
+      const t = releaseFromPeel ? linearT * (2 - linearT) : easeInOutCubic(linearT);
       const localProgress =
         direction === 'forward'
           ? THREE.MathUtils.lerp(initialProgressOffset, 1, t)
@@ -1778,10 +1650,23 @@ function BookScene({
       2
     );
 
+    const { leftIdx, rightIdx } = getSpreadSides(currentSpread, displayMode, direction);
+    if (activeZoomScale > DEFAULT_ZOOM) {
+      // Prepare the fit texture even if this spread was first opened zoomed in.
+      for (const [idx, side] of [[leftIdx, 'left'], [rightIdx, 'right']] as const) {
+        if (idx < 0) continue;
+        texturePool.getPageTexture(pages, idx, side, theme, fontScale, {
+          ...textureRenderOptions,
+          zoom: DEFAULT_ZOOM,
+          highlights: pageHighlights?.get(idx + 1),
+          gutterSide: isSinglePage ? 'none' : side,
+        });
+      }
+    }
+
     // Lazily cache clickable link boxes for the currently settled PDF pages
     if (pdfDocument) {
-      const sides = getSpreadSides(currentSpread, displayMode, direction);
-      const visibleIndices = [sides.leftIdx, sides.rightIdx];
+      const visibleIndices = [leftIdx, rightIdx];
       for (const idx of visibleIndices) {
         const page = idx >= 0 ? pages[idx] : undefined;
         const pdfNum = page?.pdfPageNumber;
@@ -1834,10 +1719,12 @@ function BookScene({
       }
     };
 
-    scheduleNext();
+    // Give the visible textures priority while the zoom moves across tiers.
+    const neighborWarmup = window.setTimeout(scheduleNext, 150);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(neighborWarmup);
       if (idleId !== null && typeof window.cancelIdleCallback === 'function') {
         window.cancelIdleCallback(idleId);
       }
@@ -2079,14 +1966,10 @@ function BookScene({
       drag.movedPx = Math.max(drag.movedPx, distMoved);
       drag.lastClientX = event.clientX;
 
-      const bookScreenW = Math.max(220, size.width * 0.42);
-      if (drag.side === 'right') {
-        const rawT = THREE.MathUtils.clamp(-deltaX / bookScreenW, 0.04, 0.985);
-        peelRef.current.targetProgress = rawT;
-      } else {
-        const rawTLeft = THREE.MathUtils.clamp(deltaX / bookScreenW, 0.04, 0.985);
-        peelRef.current.targetProgress = 1 - rawTLeft;
-      }
+      const fromRight = drag.side === 'right';
+      const forwardDistance = fromRight ? -deltaX : deltaX;
+      const progress = THREE.MathUtils.clamp(drag.startProgress + forwardDistance / drag.travelCss, 0, 0.995);
+      peelRef.current.targetProgress = fromRight ? progress : 1 - progress;
     };
 
     const handleWindowPointerUp = () => {
@@ -2150,7 +2033,7 @@ function BookScene({
       window.removeEventListener('pointerup', handleWindowPointerUp);
       window.removeEventListener('pointercancel', handleWindowPointerUp);
     };
-  }, [controlsRef, gl, size.width, onFlipNext, onFlipPrev, captureCornerInstr]);
+  }, [controlsRef, gl, onFlipNext, onFlipPrev, captureCornerInstr]);
 
   const isTurningVisible = Boolean(debugFlip) || renderFlipState.active || renderPeelState.active;
 
@@ -2381,26 +2264,6 @@ function BookScene({
       }
     }
     reportLiveZoom();
-
-    // Smooth ~180ms contrast settle fade when upgrading from 0.5x preview to full-res texture
-    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    if (leftFadeStartRef.current !== null && staticLeftMatRef.current) {
-      const ft = Math.min(1, (nowMs - leftFadeStartRef.current) / 180);
-      const c = THREE.MathUtils.lerp(0.9, 1.0, easeOutCubic(ft));
-      staticLeftMatRef.current.color.setRGB(c, c, c);
-      if (ft >= 1) leftFadeStartRef.current = null;
-    } else if (staticLeftMatRef.current && staticLeftMatRef.current.color.r < 0.999) {
-      staticLeftMatRef.current.color.setRGB(1, 1, 1);
-    }
-
-    if (rightFadeStartRef.current !== null && staticRightMatRef.current) {
-      const ft = Math.min(1, (nowMs - rightFadeStartRef.current) / 180);
-      const c = THREE.MathUtils.lerp(0.9, 1.0, easeOutCubic(ft));
-      staticRightMatRef.current.color.setRGB(c, c, c);
-      if (ft >= 1) rightFadeStartRef.current = null;
-    } else if (staticRightMatRef.current && staticRightMatRef.current.color.r < 0.999) {
-      staticRightMatRef.current.color.setRGB(1, 1, 1);
-    }
 
     const targetCoverAngle = isClosedCover ? Math.PI : 0;
     if (prefersReducedMotion) {
@@ -2695,158 +2558,6 @@ function BookScene({
       rightPageMeshRef.current.visible = frameRightPageVisible;
     }
 
-    // B4: When book is settled flat at rest (no flip, no drag/peel, no orbit tilt),
-    // display native HTML <canvas> elements aligned pixel-for-pixel over WebGL pages.
-    const tgtNow = controlsRef.current?.target ?? desiredTargetRef.current;
-    const isCameraFlat =
-      cameraView === 'desk' &&
-      !isOrbitingRef.current &&
-      camNow.position.z > 10 &&
-      Math.abs(camNow.position.x - tgtNow.x) < 1.2 &&
-      Math.abs(camNow.position.y - tgtNow.y) < 1.2;
-    const isCoverSettledOpen = !isClosedCover && Math.abs(coverAngleRef.current) < 0.004;
-    const isBookSettled =
-      !debugFlip &&
-      !isClosedCover &&
-      isCoverSettledOpen &&
-      !flip.active &&
-      peelRef.current.mode === 'idle' &&
-      !renderFlipState.active &&
-      !renderPeelState.active &&
-      entranceRef.current >= 0.999 &&
-      isCameraFlat;
-
-    const overlayEl = domOverlayRef?.current;
-    const leftDomCanvas = domLeftCanvasRef?.current;
-    const rightDomCanvas = domRightCanvasRef?.current;
-    const spineCreaseEl = domSpineCreaseRef?.current;
-
-    const syncDomCanvas = (
-      domCanvas: HTMLCanvasElement | null | undefined,
-      tex: THREE.CanvasTexture | undefined,
-      lastRef: React.MutableRefObject<{ tex: THREE.Texture | null; ver: number }>
-    ): boolean => {
-      if (!domCanvas || !tex) return false;
-      const src = tex.image as HTMLCanvasElement | undefined;
-      if (!src || typeof src.width !== 'number' || src.width <= 0 || src.height <= 0) {
-        return false;
-      }
-      const ver = tex.version;
-      if (lastRef.current.tex !== tex || lastRef.current.ver !== ver) {
-        if (domCanvas.width !== src.width || domCanvas.height !== src.height) {
-          domCanvas.width = src.width;
-          domCanvas.height = src.height;
-        }
-        const ctx = domCanvas.getContext('2d');
-        if (!ctx) return false;
-        ctx.clearRect(0, 0, domCanvas.width, domCanvas.height);
-        ctx.drawImage(src, 0, 0);
-        lastRef.current.tex = tex;
-        lastRef.current.ver = ver;
-      }
-      return true;
-    };
-
-    const canShowDomLeft = isSinglePage || syncDomCanvas(leftDomCanvas, staticLeftTex, domLeftLastRef);
-    const canShowDomRight = syncDomCanvas(rightDomCanvas, staticRightTex, domRightLastRef);
-    const keepLeftDomDuringRightPeel =
-      !isSinglePage &&
-      !debugFlip &&
-      isCoverSettledOpen &&
-      !flip.active &&
-      !renderFlipState.active &&
-      entranceRef.current >= 0.999 &&
-      isCameraFlat &&
-      peelRef.current.mode !== 'idle' &&
-      peelRef.current.side === 'right' &&
-      peelRef.current.currentProgress < 0.16;
-    const keepRightDomDuringLeftPeel =
-      !debugFlip &&
-      !isClosedCover &&
-      !flip.active &&
-      !renderFlipState.active &&
-      entranceRef.current >= 0.999 &&
-      isCameraFlat &&
-      peelRef.current.mode !== 'idle' &&
-      peelRef.current.side === 'left' &&
-      peelRef.current.currentProgress > 0.84;
-
-    const showLeftDom = Boolean(
-      overlayEl &&
-      leftDomCanvas &&
-      canShowDomLeft &&
-      !isSinglePage &&
-      (isBookSettled || keepLeftDomDuringRightPeel)
-    );
-    const showRightDom = Boolean(
-      overlayEl && rightDomCanvas && canShowDomRight && (isBookSettled || keepRightDomDuringLeftPeel)
-    );
-
-    if ((showLeftDom || showRightDom) && overlayEl && leftDomCanvas && rightDomCanvas) {
-      const camScale = projectionDistance * viewZoom / Math.max(10, camNow.position.z);
-      const snapDev = (cssVal: number) => Math.round(cssVal * rawDeviceDpr) / rawDeviceDpr;
-      const leftEdge = snapDev(size.width * 0.5 + (-pageCssW - camNow.position.x) * camScale);
-      const midX = snapDev(size.width * 0.5 + (0 - camNow.position.x) * camScale);
-      const rightEnd = snapDev(size.width * 0.5 + (pageCssW - camNow.position.x) * camScale);
-      const centerY = size.height * 0.5 - viewOffset;
-      const topEdge = snapDev(centerY - (pageCssH * 0.5 - camNow.position.y) * camScale);
-      const botEdge = snapDev(centerY - (-pageCssH * 0.5 - camNow.position.y) * camScale);
-      const hCss = Math.max(1, botEdge - topEdge);
-
-      if (!showLeftDom) {
-        leftDomCanvas.style.display = 'none';
-      } else {
-        leftDomCanvas.style.display = 'block';
-        leftDomCanvas.style.left = `${leftEdge}px`;
-        leftDomCanvas.style.top = `${topEdge}px`;
-        leftDomCanvas.style.width = `${Math.max(1, midX - leftEdge)}px`;
-        leftDomCanvas.style.height = `${hCss}px`;
-        leftDomCanvas.style.opacity =
-          staticLeftMatRef.current ? String(staticLeftMatRef.current.color.r) : '1';
-      }
-
-      if (!showRightDom) {
-        rightDomCanvas.style.display = 'none';
-      } else {
-        rightDomCanvas.style.display = 'block';
-        rightDomCanvas.style.left = `${midX}px`;
-        rightDomCanvas.style.top = `${topEdge}px`;
-        rightDomCanvas.style.width = `${Math.max(1, rightEnd - midX)}px`;
-        rightDomCanvas.style.height = `${hCss}px`;
-        rightDomCanvas.style.opacity =
-          staticRightMatRef.current ? String(staticRightMatRef.current.color.r) : '1';
-      }
-
-      if (spineCreaseEl) {
-        if (isSinglePage || !isBookSettled) {
-          spineCreaseEl.style.display = 'none';
-        } else {
-          const creaseW = Math.max(4, Math.round(6 * Math.min(2, camScale)));
-          spineCreaseEl.style.display = 'block';
-          spineCreaseEl.style.left = `${midX - creaseW * 0.5}px`;
-          spineCreaseEl.style.top = `${topEdge}px`;
-          spineCreaseEl.style.width = `${creaseW}px`;
-          spineCreaseEl.style.height = `${hCss}px`;
-          spineCreaseEl.style.background =
-            theme === 'night'
-              ? 'linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.22) 35%, rgba(0,0,0,0.48) 50%, rgba(0,0,0,0.22) 65%, rgba(0,0,0,0) 100%)'
-              : theme === 'sepia'
-                ? 'linear-gradient(90deg, rgba(60,38,16,0) 0%, rgba(60,38,16,0.11) 35%, rgba(60,38,16,0.30) 50%, rgba(60,38,16,0.11) 65%, rgba(60,38,16,0) 100%)'
-                : 'linear-gradient(90deg, rgba(15,23,42,0) 0%, rgba(15,23,42,0.10) 35%, rgba(15,23,42,0.28) 50%, rgba(15,23,42,0.10) 65%, rgba(15,23,42,0) 100%)';
-        }
-      }
-
-      overlayEl.style.visibility = 'visible';
-      if (staticLeftMatRef.current) staticLeftMatRef.current.visible = !showLeftDom;
-      if (staticRightMatRef.current) staticRightMatRef.current.visible = !showRightDom;
-    } else {
-      if (overlayEl) {
-        overlayEl.style.visibility = 'hidden';
-      }
-      if (staticLeftMatRef.current) staticLeftMatRef.current.visible = true;
-      if (staticRightMatRef.current) staticRightMatRef.current.visible = true;
-    }
-
     if (debugFlip && onDebugFlipSnapshot) {
       rootGroupRef.current?.updateMatrixWorld(true);
       const frontMesh = flipFrontMeshRef.current;
@@ -3037,7 +2748,7 @@ function BookScene({
     if (prefersReducedMotion || isClosedCover || flipRef.current.active || dragRef.current.active) {
       return;
     }
-    if (magnifiedSideRef.current) return;
+    if (beforeMagnifyRef.current) return;
 
     const delta = getTurnDeltaForSide(side);
     if (delta === 0) return;
@@ -3050,7 +2761,10 @@ function BookScene({
     const peel = peelRef.current;
     const targetProg = side === 'right' ? HOVER_PEEL_AMOUNT : 1 - HOVER_PEEL_AMOUNT;
     const needsSetup =
-      peel.mode === 'idle' || peel.side !== side || peel.fromSpread !== fromSpread;
+      peel.mode === 'idle' ||
+      peel.side !== side ||
+      peel.fromSpread !== fromSpread ||
+      peel.toSpread !== toSpread;
 
     if (needsSetup) {
       peel.currentProgress = side === 'right' ? 0 : 1;
@@ -3097,12 +2811,14 @@ function BookScene({
     peel.toSpread = toSpread;
     peel.targetProgress = targetProg;
 
-    setRenderPeelState({
-      active: true,
-      side,
-      fromSpread,
-      toSpread,
-    });
+    if (needsSetup) {
+      setRenderPeelState({
+        active: true,
+        side,
+        fromSpread,
+        toSpread,
+      });
+    }
   };
 
   const clearHoverPeel = () => {
@@ -3149,7 +2865,8 @@ function BookScene({
 
     preferredCornerRef.current = cornerOrigin;
 
-    if (canTurn && uFromSpine >= 0.76) {
+    const nearCorner = e.uv && Math.abs(e.uv.y - 0.5) >= 0.24;
+    if (canTurn && nearCorner && uFromSpine >= 0.76) {
       onHoverCursorChange?.(true);
       activateHoverPeel(side, cornerOrigin);
     } else {
@@ -3165,6 +2882,19 @@ function BookScene({
     pointerDownPos.current = { x: e.clientX, y: e.clientY };
     if (isClosedCover || flipRef.current.active) return;
 
+    const isPlainPrimaryPointer =
+      e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+    const pending = pendingPageTapRef.current;
+    if (isPlainPrimaryPointer && pending && pending.side === side &&
+      pending.spread === settledSpreadRef.current &&
+      Math.hypot(pending.x - e.clientX, pending.y - e.clientY) <= PAGE_DOUBLE_TAP_RADIUS) {
+      // The second tap has started. Let it finish before committing a page turn.
+      window.clearTimeout(pending.timer);
+      pending.timer = window.setTimeout(() => {
+        pendingPageTapRef.current = null;
+      }, PAGE_DOUBLE_TAP_MS * 2);
+    }
+
     const clickedPageIdx = side === 'left' ? staticLeftIdx : staticRightIdx;
     if (hitTestPdfLink(clickedPageIdx, e.uv)) return;
 
@@ -3176,9 +2906,7 @@ function BookScene({
     const delta = getTurnDeltaForSide(side);
 
     // Grabbing outer 32% margin/corner with primary button (without Pan modifiers) initiates corner-peel drag
-    const isPlainPrimaryPointer =
-      e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
-    if (delta !== 0 && uFromSpine >= 0.68 && isPlainPrimaryPointer && !magnifiedSideRef.current) {
+    if (delta !== 0 && uFromSpine >= 0.68 && isPlainPrimaryPointer && !beforeMagnifyRef.current) {
       e.stopPropagation();
       const cornerOrigin: CornerOrigin =
         side === 'right'
@@ -3194,7 +2922,12 @@ function BookScene({
       const toSpread = cur + delta;
 
       captureCornerInstr('before_pointerdown');
-      if (peelRef.current.mode === 'idle') {
+      if (
+        peelRef.current.mode === 'idle' ||
+        peelRef.current.side !== side ||
+        peelRef.current.fromSpread !== fromSpread ||
+        peelRef.current.toSpread !== toSpread
+      ) {
         const restProg = side === 'right' ? 0 : 1;
         peelRef.current.side = side;
         peelRef.current.cornerOrigin = cornerOrigin;
@@ -3234,13 +2967,21 @@ function BookScene({
           toSpread,
         });
       }
+      peelRef.current.cornerOrigin = cornerOrigin;
+      // Hold the current curl until the pointer moves instead of pulling it farther in.
+      peelRef.current.targetProgress = peelRef.current.currentProgress;
       peelRef.current.mode = 'drag';
+      const perspectiveCamera = camera as THREE.PerspectiveCamera;
+      const pageScreenW = pageCssW * projectionDistance * perspectiveCamera.zoom /
+        Math.max(1, perspectiveCamera.position.z - e.point.z);
       dragRef.current = {
         active: true,
         side,
         cornerOrigin,
         startClientX: e.clientX,
         startClientY: e.clientY,
+        startProgress: side === 'right' ? peelRef.current.currentProgress : 1 - peelRef.current.currentProgress,
+        travelCss: Math.max(100, pageScreenW * 1.65),
         lastClientX: e.clientX,
         movedPx: 0,
         fromSpread,
@@ -3270,7 +3011,7 @@ function BookScene({
     pointerDownPos.current = { x: e.clientX, y: e.clientY };
   };
 
-  const isClickGesture = (e: ThreeEvent<PointerEvent>): boolean => {
+  const isClickGesture = (e: ThreeEvent<MouseEvent>): boolean => {
     if (
       suppressNextClickRef.current ||
       !pointerDownPos.current ||
@@ -3301,104 +3042,68 @@ function BookScene({
     return false;
   };
 
-  const handleLeftPageClick = (e: ThreeEvent<PointerEvent>) => {
+  const handlePageClick = (side: 'left' | 'right', e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    if (!isClickGesture(e)) return;
+    if (!isClickGesture(e) || isViewLockedRef.current) return;
     if (isClosedCover) {
       onOpenFromCover();
       return;
     }
-    if (triggerPdfLinkIfHit(staticLeftIdx, e.uv)) return;
-    preferredCornerRef.current = e.point.y <= 0 ? 'bottom-left' : 'top-left';
-    if (clickTimerRef.current !== null) {
-      window.clearTimeout(clickTimerRef.current);
-      clickTimerRef.current = null;
-    }
-    const triggerTurn = () => (isRtl ? onFlipNext() : onFlipPrev());
-    const uFromSpine = THREE.MathUtils.clamp(-e.point.x / pageCssW, 0, 1);
-    if (uFromSpine >= 0.55) {
-      triggerTurn();
-      return;
-    }
-    clickTimerRef.current = window.setTimeout(() => {
-      clickTimerRef.current = null;
-      triggerTurn();
-    }, 120);
-  };
 
-  const handleRightPageClick = (e: ThreeEvent<PointerEvent>) => {
-    e.stopPropagation();
-    if (!isClickGesture(e)) return;
-    if (isClosedCover) {
-      onOpenFromCover();
-      return;
-    }
-    if (triggerPdfLinkIfHit(staticRightIdx, e.uv)) return;
-    preferredCornerRef.current = e.point.y <= 0 ? 'bottom-right' : 'top-right';
-    if (clickTimerRef.current !== null) {
-      window.clearTimeout(clickTimerRef.current);
-      clickTimerRef.current = null;
-    }
-    const uFromLeft = e.uv
-      ? e.uv.x
-      : THREE.MathUtils.clamp(e.point.x / pageCssW, 0, 1);
-    const triggerTurn = () => {
-      if (isSinglePage) {
-        const wantsPrev = isRtl ? uFromLeft >= 0.72 : uFromLeft <= 0.28;
-        if (wantsPrev) {
-          onFlipPrev();
-        } else {
-          onFlipNext();
-        }
+    const spread = settledSpreadRef.current;
+    const { clientX: x, clientY: y } = e;
+    const pending = pendingPageTapRef.current;
+    if (pending) {
+      window.clearTimeout(pending.timer);
+      pendingPageTapRef.current = null;
+      if (pending.spread === spread && pending.side === side &&
+        Math.hypot(pending.x - x, pending.y - y) <= PAGE_DOUBLE_TAP_RADIUS) {
+        togglePageMagnification(e.point);
         return;
       }
-      if (isRtl) {
-        onFlipPrev();
-      } else {
-        onFlipNext();
-      }
-    };
-    if (uFromLeft >= 0.55) {
-      triggerTurn();
-      return;
     }
-    clickTimerRef.current = window.setTimeout(() => {
-      clickTimerRef.current = null;
-      triggerTurn();
-    }, 120);
+
+    // Wait for a second tap before turning a page or following a PDF link.
+    const pageIndex = side === 'left' ? baseSides.leftIdx : baseSides.rightIdx;
+    const uv = e.uv?.clone();
+    const uFromLeft = uv?.x ?? THREE.MathUtils.clamp(e.point.x / pageCssW, 0, 1);
+    const corner: CornerOrigin = e.point.y <= 0 ? `bottom-${side}` : `top-${side}`;
+    const timer = window.setTimeout(() => {
+      pendingPageTapRef.current = null;
+      if (settledSpreadRef.current !== spread || isViewLockedRef.current) return;
+      if (triggerPdfLinkIfHit(pageIndex, uv)) return;
+      preferredCornerRef.current = corner;
+      if (isSinglePage) {
+        const wantsPrev = isRtl ? uFromLeft >= 0.72 : uFromLeft <= 0.28;
+        if (wantsPrev) onFlipPrev();
+        else onFlipNext();
+      } else if ((side === 'right') !== isRtl) {
+        onFlipNext();
+      } else {
+        onFlipPrev();
+      }
+    }, PAGE_DOUBLE_TAP_MS);
+    pendingPageTapRef.current = { timer, spread, side, x, y };
   };
 
-  const handlePageDoubleClick = (side: 'left' | 'right', e: ThreeEvent<MouseEvent>) => {
-    e.stopPropagation();
-    if (clickTimerRef.current !== null) {
-      window.clearTimeout(clickTimerRef.current);
-      clickTimerRef.current = null;
-    }
-    if (isClosedCover || isViewLockedRef.current) return;
-
-    if (magnifiedSideRef.current === side) {
-      magnifiedSideRef.current = null;
-      setIsMagnified(false);
+  const togglePageMagnification = (point: THREE.Vector3) => {
+    clearHoverPeel();
+    const beforeMagnify = beforeMagnifyRef.current;
+    if (beforeMagnify) {
+      beforeMagnifyRef.current = null;
       onMagnifyChange?.(false);
-      const { pos, target } = getCameraVectors(
-        cameraView,
-        false,
-        targetCameraDist,
-        isSinglePage,
-        pageCssW
-      );
-      desiredCamPosRef.current.copy(pos);
-      desiredTargetRef.current.copy(target);
-      isCameraLerpingRef.current = true;
-      return;
+      desiredCamPosRef.current.copy(beforeMagnify.pos);
+      desiredTargetRef.current.copy(beforeMagnify.target);
+    } else {
+      const pos = camera.position.clone();
+      const target = controlsRef.current?.target.clone() ?? desiredTargetRef.current.clone();
+      beforeMagnifyRef.current = { pos, target };
+      // Keep the tapped point on screen so the same spot can toggle zoom back out.
+      const scale = (baseCameraDist / PAGE_MAGNIFICATION) / pos.distanceTo(target);
+      desiredCamPosRef.current.copy(point).lerp(pos, scale);
+      desiredTargetRef.current.copy(point).lerp(target, scale);
+      onMagnifyChange?.(true);
     }
-
-    magnifiedSideRef.current = side;
-    setIsMagnified(true);
-    onMagnifyChange?.(true);
-    const focusX = side === 'left' ? -pageCssW / 2 : pageCssW / 2;
-    desiredCamPosRef.current.set(focusX, 0, baseCameraDist / 1.85);
-    desiredTargetRef.current.set(focusX, 0, 0);
     isCameraLerpingRef.current = true;
   };
 
@@ -3411,6 +3116,11 @@ function BookScene({
 
   const palette = THEME_PALETTES[theme];
   const boardEdgeColor = coverBaseColor;
+  const boardGeometry = useMemo(
+    () => createBeveledBoardGeometry(activeCoverW, activeCoverH, activeBoardT),
+    [activeCoverW, activeCoverH, activeBoardT]
+  );
+  useEffect(() => () => boardGeometry.dispose(), [boardGeometry]);
 
   const frontBoardMaterials = useMemo(() => {
     const edgeMat = new THREE.MeshStandardMaterial({
@@ -3497,8 +3207,8 @@ function BookScene({
         };
 
   const activeSpineY = spineAnchorY(leftStackH, rightStackH, isClosedCover);
-  const leftSplayW = Math.min(0.008, 0.003 + leftStackH * 0.035);
-  const rightSplayW = isClosedCover ? 0 : Math.min(0.008, 0.003 + rightStackH * 0.035);
+  const leftSplayW = Math.min(0.02, 0.007 + leftStackH * 0.07);
+  const rightSplayW = isClosedCover ? 0 : Math.min(0.02, 0.007 + rightStackH * 0.07);
 
   useLayoutEffect(() => {
     updateSculptedRestingPageGeometry(
@@ -3563,7 +3273,7 @@ function BookScene({
         renderOrder={1}
         position={[
           (isClosedCover || isSinglePage ? pageCssW / 2 : 0) + pageCssW * 0.012,
-          -Math.max(12, pageCssH * 0.035),
+          -Math.max(8, pageCssH * 0.019),
           shadowPlaneZ,
         ]}
       >
@@ -3594,6 +3304,7 @@ function BookScene({
             castShadow
             receiveShadow
             material={frontBoardMaterials}
+            geometry={boardGeometry}
             onPointerDown={handlePointerDownCover}
             onPointerEnter={() => {
               if (isClosedCover) onHoverCursorChange?.(true);
@@ -3603,7 +3314,6 @@ function BookScene({
             }}
             onClick={handleClosedCoverClick}
           >
-            <boxGeometry args={[activeCoverW, activeBoardT, activeCoverH]} />
           </mesh>
 
           <mesh
@@ -3647,12 +3357,13 @@ function BookScene({
               onPointerMove={(e) => handlePagePointerMove('left', e)}
               onPointerLeave={clearHoverPeel}
               onPointerDown={(e) => handlePagePointerDown('left', e)}
-              onClick={handleLeftPageClick}
-              onDoubleClick={(e) => handlePageDoubleClick('left', e)}
+              onClick={(e) => handlePageClick('left', e)}
             >
               <meshBasicMaterial
                 ref={staticLeftMatRef}
                 map={staticLeftTex}
+                onBeforeCompile={samplePaperTexture}
+                vertexColors
                 depthWrite
                 toneMapped={false}
                 color="#ffffff"
@@ -3667,9 +3378,8 @@ function BookScene({
           castShadow
           receiveShadow
           material={backBoardMaterials}
-        >
-          <boxGeometry args={[activeCoverW, activeBoardT, activeCoverH]} />
-        </mesh>
+          geometry={boardGeometry}
+        />
 
         <mesh
           geometry={backCoverOverlayGeo}
@@ -3781,12 +3491,13 @@ function BookScene({
           onPointerMove={(e) => handlePagePointerMove('right', e)}
           onPointerLeave={clearHoverPeel}
           onPointerDown={(e) => handlePagePointerDown('right', e)}
-          onClick={handleRightPageClick}
-          onDoubleClick={(e) => handlePageDoubleClick('right', e)}
+          onClick={(e) => handlePageClick('right', e)}
         >
           <meshBasicMaterial
             ref={staticRightMatRef}
             map={staticRightTex}
+            onBeforeCompile={samplePaperTexture}
+            vertexColors
             depthWrite
             toneMapped={false}
             color="#ffffff"
@@ -3812,9 +3523,11 @@ function BookScene({
                   >
                     <meshBasicMaterial
                       map={texPair.front}
+                      onBeforeCompile={samplePaperTexture}
                       vertexColors
-                      depthTest={false}
-                      depthWrite={false}
+                      polygonOffset
+                      polygonOffsetFactor={-1}
+                      polygonOffsetUnits={-1}
                       toneMapped={false}
                       side={THREE.FrontSide}
                     />
@@ -3828,9 +3541,11 @@ function BookScene({
                   >
                     <meshBasicMaterial
                       map={texPair.back}
+                      onBeforeCompile={samplePaperTexture}
                       vertexColors
-                      depthTest={false}
-                      depthWrite={false}
+                      polygonOffset
+                      polygonOffsetFactor={-1}
+                      polygonOffsetUnits={-1}
                       toneMapped={false}
                       side={THREE.BackSide}
                     />
@@ -3858,10 +3573,6 @@ function BookScene({
         maxDistance={baseCameraDist / MIN_ZOOM}
         onStart={() => {
           isCameraLerpingRef.current = false;
-          isOrbitingRef.current = true;
-        }}
-        onEnd={() => {
-          isOrbitingRef.current = false;
         }}
         onChange={handleOrbitControlsChange}
       />
@@ -3871,10 +3582,6 @@ function BookScene({
 
 export const Book3D = memo(function Book3D(props: Book3DProps) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
-  const domOverlayRef = useRef<HTMLDivElement | null>(null);
-  const domLeftCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const domRightCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const domSpineCreaseRef = useRef<HTMLDivElement | null>(null);
   const [isCornerCursor, setIsCornerCursor] = useState(false);
   const [webglContextLost, setWebglContextLost] = useState(false);
   const [contextRestoredNonce, setContextRestoredNonce] = useState(0);
@@ -4015,32 +3722,9 @@ export const Book3D = memo(function Book3D(props: Book3DProps) {
             onDebugFlipSnapshot={setDebugFlipSnapshot}
             debugSharpness={debugSharpness}
             onDebugSharpnessSnapshot={setDebugSharpnessSnapshot}
-            domOverlayRef={domOverlayRef}
-            domLeftCanvasRef={domLeftCanvasRef}
-            domRightCanvasRef={domRightCanvasRef}
-            domSpineCreaseRef={domSpineCreaseRef}
           />
         </Canvas>
 
-        {/* Aligned DOM Resting Canvas Layer (visible only when book is flat & settled) */}
-        <div
-          ref={domOverlayRef}
-          className="pointer-events-none absolute inset-0 overflow-hidden"
-          style={{ visibility: 'hidden' }}
-        >
-          <canvas
-            ref={domLeftCanvasRef}
-            className="pointer-events-none absolute block"
-          />
-          <canvas
-            ref={domRightCanvasRef}
-            className="pointer-events-none absolute block"
-          />
-          <div
-            ref={domSpineCreaseRef}
-            className="pointer-events-none absolute"
-          />
-        </div>
       </div>
 
       {debugSharpness && debugSharpnessSnapshot && (
