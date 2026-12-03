@@ -3163,10 +3163,8 @@ function BookScene({
   useEffect(() => () => boardGeometry.dispose(), [boardGeometry]);
 
   const boardMaterials = useMemo(() => {
-    const cloth = new THREE.Color(coverBaseColor);
-    if (isOpenDesk) cloth.lerp(new THREE.Color('#a68c79'), 0.17);
     const face = new THREE.MeshStandardMaterial({
-      color: cloth,
+      color: coverBaseColor,
       bumpMap: linenBumpMap,
       bumpScale: isOpenDesk ? 0.005 : 0.01,
       roughness: 0.85,
@@ -3174,7 +3172,7 @@ function BookScene({
       envMapIntensity: 0.15,
     });
     const bevel = face.clone();
-    if (isOpenDesk) bevel.color.multiplyScalar(0.67);
+    if (isOpenDesk) bevel.color.multiplyScalar(0.86);
     return [face, bevel];
   }, [coverBaseColor, linenBumpMap, isOpenDesk]);
 
@@ -3424,12 +3422,9 @@ function BookScene({
           position={[0, BOARD_T - activeBoardT, 0]}
           scale={[activeCoverW / COVER_W, 1, activeCoverH / COVER_H]}
         >
-          <meshStandardMaterial
+          <meshBasicMaterial
             map={backOuterCoverTex}
-            bumpMap={isSoftcover ? undefined : linenBumpMap}
-            bumpScale={isSoftcover ? 0 : 0.008}
-            roughness={isSoftcover ? 0.54 : 0.82}
-            metalness={0.04}
+            toneMapped={false}
           />
         </mesh>
 
@@ -3442,12 +3437,9 @@ function BookScene({
             receiveShadow
           >
             <boxGeometry args={[rightStackH + activeBoardT * 2 + 0.02, activeBoardT * 1.15, activeCoverH]} />
-            <meshStandardMaterial
+            <meshBasicMaterial
               map={spineTex}
-              bumpMap={isSoftcover ? undefined : linenBumpMap}
-              bumpScale={isSoftcover ? 0 : 0.01}
-              roughness={isSoftcover ? 0.52 : 0.82}
-              metalness={0.05}
+              toneMapped={false}
             />
           </mesh>
         ) : (
@@ -3456,7 +3448,7 @@ function BookScene({
               args={[isSinglePage ? SPINE_GAP * 1.4 : SPINE_GAP * 2.2, activeBoardT * 0.96, activeCoverH]}
             />
             <meshStandardMaterial
-              color={isOpenDesk ? new THREE.Color(coverBaseColor).multiplyScalar(0.58) : coverBaseColor}
+              color={coverBaseColor}
               bumpMap={isPaperDesk || isSoftcover ? undefined : linenBumpMap}
               bumpScale={isPaperDesk || isSoftcover ? 0 : 0.01}
               roughness={isSoftcover ? 0.55 : 0.85}

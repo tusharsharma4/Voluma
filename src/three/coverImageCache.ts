@@ -156,7 +156,8 @@ export function isLightHexColor(hex: string): boolean {
 
 export function sampleDominantCoverHex(
   source: HTMLImageElement | HTMLCanvasElement | null | undefined,
-  fallbackHex: string
+  fallbackHex: string,
+  coverAspect: number
 ): string {
   if (!source) return fallbackHex;
   try {
@@ -167,63 +168,43 @@ export function sampleDominantCoverHex(
     canvas.height = sampleH;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return fallbackHex;
-    ctx.drawImage(source, 0, 0, sampleW, sampleH);
+    const sourceWidth = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
+    const sourceHeight = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
+    const coverWidth = Math.min(sourceWidth, sourceHeight * coverAspect);
+    const coverHeight = Math.min(sourceHeight, sourceWidth / coverAspect);
+    // Match the front cover crop, inset enough to avoid source borders.
+    ctx.drawImage(
+      source,
+      (sourceWidth - coverWidth) / 2 + coverWidth * 0.07,
+      (sourceHeight - coverHeight) / 2 + coverHeight * 0.05,
+      coverWidth * 0.86,
+      coverHeight * 0.9,
+      0, 0, sampleW, sampleH
+    );
     const { data } = ctx.getImageData(0, 0, sampleW, sampleH);
 
-    const allBuckets = new Map<string, { wSum: number; rSum: number; gSum: number; bSum: number }>();
-    const nonWhiteBuckets = new Map<string, { wSum: number; rSum: number; gSum: number; bSum: number }>();
-    let totalWeight = 0;
-    let nonWhiteWeight = 0;
-
-    for (let y = 0; y < sampleH; y++) {
-      for (let x = 0; x < sampleW; x++) {
-        const idx = (y * sampleW + x) * 4;
-        if ((data[idx + 3] ?? 255) < 180) continue;
-        const r = data[idx] ?? 0;
-        const g = data[idx + 1] ?? 0;
-        const b = data[idx + 2] ?? 0;
-
-        const isEdge = x < 5 || x >= sampleW - 4 || y < 5 || y >= sampleH - 5;
-        const weight = x < 4 ? 3 : isEdge ? 2 : 1;
-        totalWeight += weight;
-
-        const key = `${Math.floor(r / 24)}:${Math.floor(g / 24)}:${Math.floor(b / 24)}`;
-        const entry = allBuckets.get(key) ?? { wSum: 0, rSum: 0, gSum: 0, bSum: 0 };
-        entry.wSum += weight;
-        entry.rSum += r * weight;
-        entry.gSum += g * weight;
-        entry.bSum += b * weight;
-        allBuckets.set(key, entry);
-
-        if (!(r > 240 && g > 240 && b > 240)) {
-          nonWhiteWeight += weight;
-          const nw = nonWhiteBuckets.get(key) ?? { wSum: 0, rSum: 0, gSum: 0, bSum: 0 };
-          nw.wSum += weight;
-          nw.rSum += r * weight;
-          nw.gSum += g * weight;
-          nw.bSum += b * weight;
-          nonWhiteBuckets.set(key, nw);
-        }
-      }
+    const buckets = new Map<string, { count: number; rSum: number; gSum: number; bSum: number }>();
+    for (let index = 0; index < data.length; index += 4) {
+      if (data[index + 3]! < 180) continue;
+      const r = data[index]!;
+      const g = data[index + 1]!;
+      const b = data[index + 2]!;
+      const key = `${r >> 5}:${g >> 5}:${b >> 5}`;
+      const entry = buckets.get(key) ?? { count: 0, rSum: 0, gSum: 0, bSum: 0 };
+      entry.count++;
+      entry.rSum += r;
+      entry.gSum += g;
+      entry.bSum += b;
+      buckets.set(key, entry);
     }
 
-    // Prefer cover's colored ink/cloth tone when meaningful non-white cover pixels exist;
-    // never return pure white paper as the hardcover binding color (use book's curated accentColor instead).
-    const nonWhiteRatio = totalWeight > 0 ? nonWhiteWeight / totalWeight : 0;
-    const useNonWhite = nonWhiteRatio >= 0.16 && nonWhiteBuckets.size > 0;
-    const sourceMap = useNonWhite ? nonWhiteBuckets : allBuckets;
-    let best: { wSum: number; rSum: number; gSum: number; bSum: number } | null = null;
-    for (const candidate of sourceMap.values()) {
-      if (!best || candidate.wSum > best.wSum) best = candidate;
+    let best;
+    for (const candidate of buckets.values()) {
+      if (!best || candidate.count > best.count) best = candidate;
     }
-    if (!best || best.wSum <= 0) return fallbackHex;
-    const avgR = best.rSum / best.wSum;
-    const avgG = best.gSum / best.wSum;
-    const avgB = best.bSum / best.wSum;
-    if (avgR > 224 && avgG > 224 && avgB > 224) {
-      return fallbackHex;
-    }
-    return rgbToHex(avgR, avgG, avgB);
+    return best
+      ? rgbToHex(best.rSum / best.count, best.gSum / best.count, best.bSum / best.count)
+      : fallbackHex;
   } catch {
     return fallbackHex;
   }

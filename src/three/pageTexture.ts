@@ -19,6 +19,7 @@ export const PAGE_LOGICAL_WIDTH = 1024;
 export const PAGE_LOGICAL_HEIGHT = 1440;
 export const PAGE_TEX_WIDTH = 1536;
 export const PAGE_TEX_HEIGHT = 2160;
+const COVER_ASPECT = PAGE_LOGICAL_WIDTH / PAGE_LOGICAL_HEIGHT;
 const BASE_PAGE_TEX_WIDTH = 1024;
 const MAX_CACHED_PAGE_TEXTURES = 18;
 const MAX_CACHE_PIXEL_BUDGET = 96_000_000;
@@ -926,13 +927,12 @@ function paintHardcoverOuter(
   const yearLabel = book.year < 0 ? `${Math.abs(book.year)} BCE` : String(book.year);
 
   if (variant === 'front' && coverImage) {
-    if (coverImage instanceof HTMLImageElement) {
-      if (coverImage.complete && coverImage.naturalWidth > 10) {
-        drawFullBleedCoverArt(ctx, coverImage, coverImage.naturalWidth, coverImage.naturalHeight, w, h);
-        return;
-      }
-    } else if (coverImage.width > 10 && coverImage.height > 10) {
-      drawFullBleedCoverArt(ctx, coverImage, coverImage.width, coverImage.height, w, h);
+    const srcW = coverImage instanceof HTMLImageElement ? coverImage.naturalWidth : coverImage.width;
+    const srcH = coverImage instanceof HTMLImageElement ? coverImage.naturalHeight : coverImage.height;
+    if (srcW > 10 && srcH > 10) {
+      ctx.fillStyle = coverColor;
+      ctx.fillRect(0, 0, w, h);
+      drawFullBleedCoverArt(ctx, coverImage, srcW, srcH, w, h);
       return;
     }
   }
@@ -944,38 +944,33 @@ function paintHardcoverOuter(
   const titleTextColor = isLightCover ? '#1c1a17' : '#fef3c7';
   const bodyTextColor = isLightCover ? '#2d2822' : '#f5ebd6';
 
-  const grad = ctx.createLinearGradient(0, 0, w, h);
-  grad.addColorStop(0, shadeHexColor(coverColor, isLightCover ? 6 : 10));
-  grad.addColorStop(
-    1,
-    variant === 'back' ? shadeHexColor(coverColor, isLightCover ? -14 : -18) : '#14110f'
-  );
-  ctx.fillStyle = grad;
+  ctx.fillStyle = coverColor;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle cloth weave
-  ctx.save();
-  ctx.globalAlpha = isLightCover ? 0.04 : 0.08;
-  ctx.fillStyle = '#000000';
-  for (let y = 0; y < h; y += 8) {
-    ctx.fillRect(0, y, w, 2);
-  }
-  for (let x = 0; x < w; x += 8) {
-    ctx.fillRect(x, 0, 2, h);
-  }
-  ctx.restore();
+  if (variant === 'front') {
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, shadeHexColor(coverColor, isLightCover ? 6 : 10));
+    grad.addColorStop(1, shadeHexColor(coverColor, isLightCover ? -14 : -18));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
 
-  const creaseX = variant === 'front' ? 0 : w - 68;
-  const creaseGrad = ctx.createLinearGradient(
-    variant === 'front' ? 0 : w,
-    0,
-    variant === 'front' ? 68 : w - 68,
-    0
-  );
-  creaseGrad.addColorStop(0, isLightCover ? 'rgba(0,0,0,0.2)' : 'rgba(0,0,0,0.55)');
-  creaseGrad.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = creaseGrad;
-  ctx.fillRect(creaseX, 0, 68, h);
+    ctx.save();
+    ctx.globalAlpha = isLightCover ? 0.04 : 0.08;
+    ctx.fillStyle = '#000000';
+    for (let y = 0; y < h; y += 8) {
+      ctx.fillRect(0, y, w, 2);
+    }
+    for (let x = 0; x < w; x += 8) {
+      ctx.fillRect(x, 0, 2, h);
+    }
+    ctx.restore();
+
+    const creaseGrad = ctx.createLinearGradient(0, 0, 68, 0);
+    creaseGrad.addColorStop(0, isLightCover ? 'rgba(0,0,0,0.2)' : 'rgba(0,0,0,0.55)');
+    creaseGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = creaseGrad;
+    ctx.fillRect(0, 0, 68, h);
+  }
 
   const inset = 56;
   ctx.strokeStyle = frameStroke;
@@ -1094,15 +1089,7 @@ function paintSpineTexture(
   const w = 160;
   const h = PAGE_LOGICAL_HEIGHT;
   const isLightCover = isLightHexColor(coverColor);
-  const edgeShade = shadeHexColor(coverColor, isLightCover ? -28 : -40);
-
-  const grad = ctx.createLinearGradient(0, 0, w, 0);
-  grad.addColorStop(0, edgeShade);
-  grad.addColorStop(0.22, coverColor);
-  grad.addColorStop(0.5, coverColor);
-  grad.addColorStop(0.78, coverColor);
-  grad.addColorStop(1, edgeShade);
-  ctx.fillStyle = grad;
+  ctx.fillStyle = coverColor;
   ctx.fillRect(0, 0, w, h);
 
   const bandColor = isLightCover ? '#7d562d' : '#d4af37';
@@ -1349,12 +1336,9 @@ export class PageTexturePool {
     this.onTextureUpdated = options?.onTextureUpdated;
     this.coverImage = getCachedCoverImage(book);
     if (this.coverImage) {
-      this.coverColorHex = sampleDominantCoverHex(this.coverImage, book.accentColor);
+      this.coverColorHex = sampleDominantCoverHex(this.coverImage, book.accentColor, COVER_ASPECT);
     } else {
       this.loadCoverImageAsync(book);
-    }
-    if (this.pdfDocument && !this.coverImage && !book.coverUrl) {
-      this.loadPdfCoverAsync(this.pdfDocument);
     }
   }
 
@@ -1483,8 +1467,10 @@ export class PageTexturePool {
 
   setPdfDocument(pdfDocument?: PDFDocumentProxy): void {
     if (this.pdfDocument !== pdfDocument) {
+      const hadPdfCover = this.pdfCoverCanvas !== null;
       this.pdfDocument = pdfDocument;
       this.pdfCoverCanvas = null;
+      if (hadPdfCover && !this.coverImage) this.repaintCoverAwareTextures();
       for (const ctrl of this.pendingControllers.values()) {
         ctrl.abort();
       }
@@ -1503,7 +1489,6 @@ export class PageTexturePool {
       .then(() => {
         if (this.disposed || this.pdfDocument !== pdfDoc) return;
         this.pdfCoverCanvas = canvas;
-        this.coverColorHex = sampleDominantCoverHex(canvas, this.book.accentColor);
         this.repaintCoverAwareTextures();
         this.onTextureUpdated?.({ type: 'cover' });
       })
@@ -1522,7 +1507,6 @@ export class PageTexturePool {
       if (this.disposed || this.book.id !== book.id) return;
       if (img) {
         this.coverImage = img;
-        this.coverColorHex = sampleDominantCoverHex(img, this.book.accentColor);
         this.repaintCoverAwareTextures();
         this.onTextureUpdated?.({ type: 'cover' });
       } else if (this.pdfDocument && !this.pdfCoverCanvas) {
@@ -1533,9 +1517,7 @@ export class PageTexturePool {
 
   private repaintCoverAwareTextures(): void {
     const art = this.coverImage ?? this.pdfCoverCanvas;
-    if (art) {
-      this.coverColorHex = sampleDominantCoverHex(art, this.book.accentColor);
-    }
+    this.coverColorHex = sampleDominantCoverHex(art, this.book.accentColor, COVER_ASPECT);
 
     const frontCoverTex = this.staticTextures.get('outer:front');
     if (frontCoverTex) {
