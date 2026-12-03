@@ -14,6 +14,7 @@ interface CurrentlyReadingPageProps {
 }
 
 type ReadingSort = 'recent' | 'title' | 'progress';
+const BOOKS_PER_SHELF = 6;
 
 export function CurrentlyReadingPage({
   books,
@@ -88,14 +89,7 @@ export function CurrentlyReadingPage({
     return genreShelves.find((s) => s.genre === focusedGenre) ?? null;
   }, [focusedGenre, genreShelves]);
 
-  const focusedShelfRows = useMemo(() => {
-    if (!activeFocusedShelf) return [];
-    const rows: BookEntry[][] = [];
-    for (let i = 0; i < activeFocusedShelf.books.length; i += 6) {
-      rows.push(activeFocusedShelf.books.slice(i, i + 6));
-    }
-    return rows;
-  }, [activeFocusedShelf]);
+  const visibleShelves = activeFocusedShelf ? [activeFocusedShelf] : genreShelves;
 
   return (
     <section aria-labelledby="currently-reading-heading" className="mx-auto max-w-[1440px]">
@@ -250,53 +244,30 @@ export function CurrentlyReadingPage({
             Browse Books
           </Link>
         </div>
-      ) : activeFocusedShelf ? (
-        <div className="flex flex-col gap-12 py-9">
-          {focusedShelfRows.map((rowBooks, idx) => (
-            <BookshelfRow
-              key={`${activeFocusedShelf.genre}-row-${idx}`}
-              title={
-                idx === 0
-                  ? activeFocusedShelf.genre
-                  : `${activeFocusedShelf.genre} · Shelf ${idx + 1}`
-              }
-              countBadge={
-                idx === 0
-                  ? `${activeFocusedShelf.books.length} ${
-                      activeFocusedShelf.books.length === 1 ? 'Book' : 'Books'
-                    }`
-                  : undefined
-              }
-              actionLabel={idx === 0 && genreShelves.length > 1 ? 'All genres' : undefined}
-              onAction={
-                idx === 0 && genreShelves.length > 1 ? () => setFocusedGenre(null) : undefined
-              }
-              books={rowBooks}
-              badgeByBookId={badgeByBookId}
-              progressMap={progressMap}
-              compact
-              onSelectBook={onSelectBook}
-              onRemoveBook={onRemoveBook}
-            />
-          ))}
-        </div>
       ) : (
         <div className="flex flex-col gap-12 py-9">
-          {genreShelves.map(({ genre, books: genreBooks }) => (
-            <BookshelfRow
-              key={genre}
-              title={genre}
-              countBadge={`${genreBooks.length} ${genreBooks.length === 1 ? 'Book' : 'Books'}`}
-              actionLabel="Full shelf"
-              onAction={() => setFocusedGenre(genre)}
-              books={genreBooks.slice(0, 6)}
-              badgeByBookId={badgeByBookId}
-              progressMap={progressMap}
-              compact
-              onSelectBook={onSelectBook}
-              onRemoveBook={onRemoveBook}
-            />
-          ))}
+          {visibleShelves.flatMap(({ genre, books: genreBooks }) =>
+            Array.from({ length: Math.ceil(genreBooks.length / BOOKS_PER_SHELF) }, (_, index) => {
+              const start = index * BOOKS_PER_SHELF;
+              return (
+                <BookshelfRow
+                  key={`${genre}-row-${index}`}
+                  title={index === 0 ? genre : `${genre} · Shelf ${index + 1}`}
+                  countBadge={
+                    index === 0
+                      ? `${genreBooks.length} ${genreBooks.length === 1 ? 'Book' : 'Books'}`
+                      : undefined
+                  }
+                  books={genreBooks.slice(start, start + BOOKS_PER_SHELF)}
+                  badgeByBookId={badgeByBookId}
+                  progressMap={progressMap}
+                  compact
+                  onSelectBook={onSelectBook}
+                  onRemoveBook={onRemoveBook}
+                />
+              );
+            })
+          )}
         </div>
       )}
     </section>

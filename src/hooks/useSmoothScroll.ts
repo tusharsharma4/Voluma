@@ -90,5 +90,13 @@ export function useSmoothScroll({ isModalOpen, resetScrollKey }: UseSmoothScroll
     lenisRef.current?.start();
   }, []);
 
-  return { pauseScroll, resumeScroll };
+  const scrollToTop = useCallback(() => {
+    if (lenisRef.current) {
+      lenisRef.current.scrollTo(0);
+    } else {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }, []);
+
+  return { pauseScroll, resumeScroll, scrollToTop };
 }

@@ -1045,6 +1045,18 @@ export function BookReaderModal({
       aria-modal="true"
       aria-label={`Reading ${book.title}`}
     >
+      {!isLoading && !loadError && loadedBook && !isFullView && (
+        <button
+          type="button"
+          onClick={onClose}
+          className={`fixed top-3 left-3 z-30 inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold shadow-xs backdrop-blur-md transition-all sm:top-4 sm:left-5 sm:px-3 ${pillControlSurface}`}
+          aria-label="Back to Library"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          <span>Library</span>
+        </button>
+      )}
+
       {/* Main 3D Exhibition Stage */}
       <main className="relative h-full w-full flex-1 overflow-hidden">
         {isLoading && (
@@ -1248,18 +1260,8 @@ export function BookReaderModal({
           <div
             className={`pointer-events-auto flex w-fit max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-2xl border px-3 py-2 shadow-[0_24px_60px_rgba(0,0,0,0.48)] backdrop-blur-xl transition-colors duration-300 group-data-[full-view=true]:rounded-full xl:rounded-full ${hudSurface}`}
           >
-            {/* Library and page progress */}
-            <div className="flex shrink-0 items-center gap-2 group-data-[full-view=true]:hidden">
-              <button
-                type="button"
-                onClick={onClose}
-                className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold shadow-xs transition-all sm:px-3 ${pillControlSurface}`}
-                aria-label="Back to Library"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Library</span>
-              </button>
-
+            {/* Page progress */}
+            <div className="shrink-0 group-data-[full-view=true]:hidden">
               <div className="leading-tight">
                 <div className="flex items-center gap-1 text-xs font-medium">
                   <span>
@@ -1661,15 +1663,6 @@ export function BookReaderModal({
                         RTL (Manga)
                       </button>
                     </div>
-
-                    <p
-                      className={`px-2 py-1 text-[10px] font-bold uppercase tracking-[0.14em] ${mutedInk}`}
-                    >
-                      Orbit + Pan Controls
-                    </p>
-                    <p className={`mb-2 px-2 text-[10.5px] leading-snug ${mutedInk}`}>
-                      Left-drag: Orbit · Right / Space / Shift-drag: Pan · Scroll: Zoom
-                    </p>
 
                     <div className="flex flex-col gap-1">
                       <button

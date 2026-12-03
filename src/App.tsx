@@ -11,6 +11,7 @@ import {
 } from 'react-router-dom';
 import { BookCard } from './components/BookCard';
 import { AppShell, type ShellNavKey } from './components/AppShell';
+import { BackToTopButton } from './components/BackToTopButton';
 import { BookDetailsView } from './components/BookDetailsView';
 import { BookshelfRow } from './components/BookshelfRow';
 import { CatalogGrid } from './components/CatalogGrid';
@@ -561,8 +562,9 @@ export default function App() {
 
   const [ideasShelfChip, setIdeasShelfChip] = useState<'All' | 'Sci-Fi' | 'Philosophy' | 'History' | 'Romance'>('All');
 
-  useSmoothScroll({
-    isModalOpen: Boolean(isReadRoute || isUploadOpen || isQuickReadOpen || isPrivacyModalOpen),
+  const isScrollModalOpen = Boolean(isReadRoute || isUploadOpen || isQuickReadOpen || isPrivacyModalOpen);
+  const { scrollToTop } = useSmoothScroll({
+    isModalOpen: isScrollModalOpen,
     resetScrollKey: !isReadRoute
       ? `${location.pathname}:${activeNav}:${selectedGenre}:${selectedSubject}`
       : undefined,
@@ -1844,6 +1846,12 @@ export default function App() {
                 <>
                   <RouteSEO {...homeSeoProps} />
                   {libraryHomeElement}
+                  {!isScrollModalOpen && (activeNav === 'home' || activeNav === 'all-books') && (
+                    <BackToTopButton
+                      onScrollToTop={scrollToTop}
+                      showAfterPixels={activeNav === 'all-books' ? 280 : 480}
+                    />
+                  )}
                 </>
               }
             />
