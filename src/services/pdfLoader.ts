@@ -525,23 +525,30 @@ export async function renderPdfPageToCanvas(
 
   if (side === 'none') return;
 
-  // Soft spine gutter gradient without any hard vertical stroke
+  // Two-stage curved spine fold shadow matching DearFlip's center binding crease
   const isDarkTheme = paperColor.toUpperCase() === '#1E1D1B';
   const isSepiaTheme = paperColor.toUpperCase() === '#F1E6CE';
-  const gutterW = Math.max(8, Math.round(width * 0.055));
+  const gutterW = Math.max(12, Math.round(width * 0.062));
   const gutterX0 = side === 'left' ? width : 0;
   const gutterX1 = side === 'left' ? width - gutterW : gutterW;
   const gutterGrad = ctx.createLinearGradient(gutterX0, 0, gutterX1, 0);
   void gutterColor;
   gutterGrad.addColorStop(
     0,
-    isDarkTheme ? 'rgba(0, 0, 0, 0.42)' : isSepiaTheme ? 'rgba(38, 22, 8, 0.22)' : 'rgba(15, 18, 24, 0.16)'
+    isDarkTheme ? 'rgba(0, 0, 0, 0.62)' : isSepiaTheme ? 'rgba(36, 20, 6, 0.40)' : 'rgba(12, 15, 22, 0.36)'
   );
   gutterGrad.addColorStop(
-    0.32,
-    isDarkTheme ? 'rgba(0, 0, 0, 0.16)' : isSepiaTheme ? 'rgba(38, 22, 8, 0.08)' : 'rgba(15, 18, 24, 0.06)'
+    0.08,
+    isDarkTheme ? 'rgba(0, 0, 0, 0.34)' : isSepiaTheme ? 'rgba(36, 20, 6, 0.20)' : 'rgba(12, 15, 22, 0.17)'
   );
-  gutterGrad.addColorStop(0.7, 'rgba(0, 0, 0, 0.015)');
+  gutterGrad.addColorStop(
+    0.26,
+    isDarkTheme ? 'rgba(0, 0, 0, 0.14)' : isSepiaTheme ? 'rgba(36, 20, 6, 0.075)' : 'rgba(12, 15, 22, 0.065)'
+  );
+  gutterGrad.addColorStop(
+    0.6,
+    isDarkTheme ? 'rgba(0, 0, 0, 0.035)' : isSepiaTheme ? 'rgba(36, 20, 6, 0.02)' : 'rgba(12, 15, 22, 0.018)'
+  );
   gutterGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = gutterGrad;
   ctx.fillRect(side === 'left' ? width - gutterW : 0, 0, gutterW, height);

@@ -25,6 +25,7 @@ import {
 } from './pageTexture';
 
 const REST_FOV = 22;
+const ANGLED_BASE_MAGNIFICATION = 1.23;
 const PAGE_W = 2.08;
 const PAGE_H = 2.94;
 const COVER_OVERHANG = 0.056;
@@ -32,13 +33,16 @@ const COVER_W = PAGE_W + COVER_OVERHANG;
 const COVER_H = PAGE_H + COVER_OVERHANG * 2;
 const BOARD_T = 0.036;
 const SPINE_GAP = 0.012;
-const SPINE_W = 0.24;
-const STACK_MAX_T = 0.085;
+const STACK_MAX_T = 0.2;
 const FLIP_DURATION_SEC = 0.8;
 const RIFFLE_SHEET_DURATION_SEC = 0.42;
 const MAX_RIFFLE_SHEETS = 5;
-const TURN_ELEVATION = 0.014;
+const TURN_ELEVATION = 0;
 const HOVER_PEEL_AMOUNT = 0.13;
+
+export const DEFAULT_ZOOM = 1;
+export const MIN_ZOOM = DEFAULT_ZOOM;
+export const MAX_ZOOM = 2.2;
 
 export type CornerOrigin = 'bottom-right' | 'top-right' | 'bottom-left' | 'top-left';
 
@@ -237,12 +241,12 @@ function updateRestingPageLiftShadow(
     const cornerFocus =
       pSweep < 0.35
         ? THREE.MathUtils.lerp(
-            isBottomCorner
-              ? THREE.MathUtils.smoothstep(zNorm, -0.35, 1)
-              : THREE.MathUtils.smoothstep(-zNorm, -0.35, 1),
-            1,
-            THREE.MathUtils.smoothstep(pSweep, 0.05, 0.35)
-          )
+          isBottomCorner
+            ? THREE.MathUtils.smoothstep(zNorm, -0.35, 1)
+            : THREE.MathUtils.smoothstep(-zNorm, -0.35, 1),
+          1,
+          THREE.MathUtils.smoothstep(pSweep, 0.05, 0.35)
+        )
         : 1;
 
     let shade = 1;
@@ -617,22 +621,24 @@ function deformFlippingPair(
   const t = THREE.MathUtils.clamp(progress, 0, 1);
   const isFromLeft = cornerOrigin === 'bottom-left' || cornerOrigin === 'top-left';
   const isBottomCorner = cornerOrigin === 'bottom-right' || cornerOrigin === 'bottom-left';
-  const sheetHalfThickness = 0.0028;
-
   // Normalized travel p in [0, 1] starting from the grabbed side
   const p = isFromLeft ? 1 - t : t;
   const dirSign = isFromLeft ? -1 : 1;
 
+  const pSweep = Math.min(1, p / 0.96);
+  // Step 5: Ramp sheet thickness and safe lift smoothly over progress 0..0.05 so nothing pops on grab
+  const liftRamp = THREE.MathUtils.smoothstep(pSweep, 0, 0.05);
+  const sheetHalfThickness = 0.002 * liftRamp;
+
   const zSign = isBottomCorner ? 1 : -1;
   // Gentle diagonal dog-ear lead during initial peel, leveling cleanly to straight sweep by mid-turn
-  const pSweep = Math.min(1, p / 0.96);
   const alpha = 0.22 * Math.pow(Math.max(0, 1 - pSweep / 0.65), 1.5);
   const cosA = Math.cos(alpha);
   const sinA = Math.sin(alpha);
   const nx = dirSign * cosA;
   const nz = zSign * sinA;
   const restFloorY = Math.max(stackTopRightY, stackTopLeftY, spineY);
-  const minSafeY = restFloorY + sheetHalfThickness + 0.005 + layerOffsetY;
+  const minSafeY = restFloorY + layerOffsetY + 0.004 * liftRamp;
 
   // Fold sweep distance settles cleanly by 96% progress so turning leaves never stall as a left sliver
   const sCornerNow = PAGE_W * cosA + PAGE_H * 0.5 * sinA;
@@ -689,9 +695,9 @@ function deformFlippingPair(
 
     let py: number;
     if (s <= 0 || p <= 0.0001) {
-      py = Math.max(minSafeY, startSurfaceY + TURN_ELEVATION + layerOffsetY);
+      py = Math.max(minSafeY, startSurfaceY + layerOffsetY);
     } else if (p >= 0.9999) {
-      py = Math.max(minSafeY, destSurfaceY + TURN_ELEVATION + layerOffsetY);
+      py = Math.max(minSafeY, destSurfaceY + layerOffsetY);
     } else {
       const liftBlend = THREE.MathUtils.smoothstep(s, 0, Math.max(0.08, curlArcLen + 0.14));
       const hingeArc =
@@ -704,7 +710,7 @@ function deformFlippingPair(
         THREE.MathUtils.lerp(startSurfaceY, destSurfaceY, stackBlend) +
         curlLiftY +
         hingeArc +
-        TURN_ELEVATION +
+        TURN_ELEVATION * liftRamp +
         layerOffsetY;
 
       py = Math.max(rawY, minSafeY);
@@ -716,14 +722,15 @@ function deformFlippingPair(
   frontPos.needsUpdate = true;
   frontGeo.computeVertexNormals();
 
-  // Separate front & back faces along normals while keeping every vertex strictly >= restFloorY + epsilon
+  // Separate front & back faces smoothly along normals only once curl lifts (liftRamp > 0),
+  // keeping flat uncurled progress = 0 flush at Z = 0.
   const frontNorm = frontGeo.attributes.normal as THREE.BufferAttribute;
   const backNorm = backGeo.attributes.normal as THREE.BufferAttribute;
   const frontColorAttr = frontGeo.attributes.color as THREE.BufferAttribute | undefined;
   const backColorAttr = backGeo.attributes.color as THREE.BufferAttribute | undefined;
   const curlArch = Math.sin(Math.PI * pSweep);
   const creaseSpan = Math.max(0.14, curlArcLen + 0.24);
-  const vertexMinFloorY = restFloorY + 0.005 + layerOffsetY;
+  const vertexMinFloorY = restFloorY + layerOffsetY + 0.003 * liftRamp;
 
   for (let i = 0; i < frontPos.count; i++) {
     const px = frontPos.getX(i);
@@ -732,36 +739,38 @@ function deformFlippingPair(
     const nrmX = frontNorm.getX(i);
     const nrmY = frontNorm.getY(i);
     const nrmZ = frontNorm.getZ(i);
+    const uCur = baseU[i] ?? 0;
+    const zCur = baseZ[i] ?? 0;
+    const sCur = uCur * PAGE_W * cosA + zCur * nz - foldDist;
+    const localThickness =
+      p > 0.0001 && p < 0.9999 && sCur > 0
+        ? sheetHalfThickness * THREE.MathUtils.smoothstep(sCur, 0, 0.04)
+        : sheetHalfThickness;
 
     frontPos.setXYZ(
       i,
-      px + nrmX * sheetHalfThickness,
-      Math.max(vertexMinFloorY, py + nrmY * sheetHalfThickness),
-      pz + nrmZ * sheetHalfThickness
+      px + nrmX * localThickness,
+      Math.max(vertexMinFloorY, py + nrmY * localThickness),
+      pz + nrmZ * localThickness
     );
     backPos.setXYZ(
       i,
-      px - nrmX * sheetHalfThickness,
-      Math.max(vertexMinFloorY, py - nrmY * sheetHalfThickness),
-      pz - nrmZ * sheetHalfThickness
+      px - nrmX * localThickness,
+      Math.max(vertexMinFloorY, py - nrmY * localThickness),
+      pz - nrmZ * localThickness
     );
     backNorm.setXYZ(i, nrmX, nrmY, nrmZ);
 
     if (frontColorAttr && backColorAttr) {
       let frontShade = 1;
       let backShade = 1;
-      if (p > 0.0001 && p < 0.9999) {
-        const u = baseU[i] ?? 0;
-        const z0 = baseZ[i] ?? 0;
-        const s = u * PAGE_W * cosA + z0 * nz - foldDist;
-        if (s > 0) {
-          const creaseProx = 1 - THREE.MathUtils.smoothstep(s, 0, creaseSpan);
-          const wingProx =
-            1 - THREE.MathUtils.smoothstep(s, creaseSpan, creaseSpan + maxDrapeLen * 0.75);
-          // Underside curl gradient: deep ambient fold inside the rolling lip, lightening across the wing
-          backShade = 1 - curlArch * (0.08 * wingProx + 0.22 * creaseProx);
-          frontShade = 1 - curlArch * 0.06 * creaseProx * (1 - drapeWeight * 0.5);
-        }
+      if (p > 0.0001 && p < 0.9999 && sCur > 0) {
+        const creaseProx = 1 - THREE.MathUtils.smoothstep(sCur, 0, creaseSpan);
+        const wingProx =
+          1 - THREE.MathUtils.smoothstep(sCur, creaseSpan, creaseSpan + maxDrapeLen * 0.75);
+        // Underside curl gradient: deep ambient fold inside the rolling lip, lightening across the wing
+        backShade = 1 - curlArch * (0.08 * wingProx + 0.22 * creaseProx);
+        frontShade = 1 - curlArch * 0.06 * creaseProx * (1 - drapeWeight * 0.5);
       }
       frontColorAttr.setXYZ(i, frontShade, frontShade, frontShade);
       backColorAttr.setXYZ(
@@ -886,6 +895,7 @@ interface BookSceneProps extends Book3DProps {
   domOverlayRef?: React.RefObject<HTMLDivElement | null>;
   domLeftCanvasRef?: React.RefObject<HTMLCanvasElement | null>;
   domRightCanvasRef?: React.RefObject<HTMLCanvasElement | null>;
+  domSpineCreaseRef?: React.RefObject<HTMLDivElement | null>;
 }
 
 function getCameraVectors(
@@ -896,14 +906,9 @@ function getCameraVectors(
   pageCssW = 480
 ): { pos: THREE.Vector3; target: THREE.Vector3 } {
   const targetX = isClosedCover || isSinglePage ? pageCssW / 2 : 0;
-  if (cameraView === 'desk') {
-    return {
-      pos: new THREE.Vector3(targetX, 0, dist),
-      target: new THREE.Vector3(targetX, 0, 0),
-    };
-  }
+  const verticalOffset = cameraView === 'desk' ? 0 : -0.42;
   return {
-    pos: new THREE.Vector3(targetX, -dist * 0.22, dist * 0.975),
+    pos: new THREE.Vector3(targetX, dist * verticalOffset, dist * Math.sqrt(1 - verticalOffset ** 2)),
     target: new THREE.Vector3(targetX, 0, 0),
   };
 }
@@ -921,7 +926,7 @@ function BookScene({
   displayMode = 'double',
   direction = 'ltr',
   pageAspectRatio,
-  zoomLevel = 1,
+  zoomLevel = DEFAULT_ZOOM,
   zoomNonce = 0,
   pageHighlights,
   isClosedCover,
@@ -947,6 +952,7 @@ function BookScene({
   domOverlayRef,
   domLeftCanvasRef,
   domRightCanvasRef,
+  domSpineCreaseRef,
 }: BookSceneProps) {
   const { camera, size, gl } = useThree();
   const baseAspect = PAGE_W / PAGE_H;
@@ -961,10 +967,10 @@ function BookScene({
   const rawDeviceDpr =
     typeof window !== 'undefined' ? Math.max(1, Math.min(2.5, window.devicePixelRatio || 1)) : 1;
   const { pageCssW, pageCssH, worldScaleX, worldScaleY } = useMemo(() => {
-    const availW = Math.max(240, size.width - (isFullView ? 48 : 156));
-    const availH = Math.max(260, size.height - (isFullView ? 36 : 76));
-    const maxW = isClosedCover || isSinglePage ? availW - 24 : (availW - 28) * 0.5;
-    const maxH = availH - 22;
+    const availW = Math.max(240, size.width - (isFullView ? 32 : 124));
+    const availH = Math.max(260, size.height - (isFullView ? 16 : 24));
+    const maxW = isClosedCover || isSinglePage ? availW - 12 : (availW - 16) * 0.5;
+    const maxH = availH - 8;
     const rawH = Math.min(maxH, maxW / clampedPageAspect);
     const snapEvenDev = (cssPx: number) =>
       Math.max(120, (2 * Math.round((cssPx * rawDeviceDpr) / 2)) / rawDeviceDpr);
@@ -978,7 +984,16 @@ function BookScene({
     };
   }, [size.width, size.height, clampedPageAspect, isClosedCover, isSinglePage, isFullView, rawDeviceDpr]);
 
-  const effectiveZoom = THREE.MathUtils.clamp(zoomLevel, 0.75, 2.5);
+  const bufW = gl.domElement.width || Math.round(size.width * rawDeviceDpr);
+  const bufH = gl.domElement.height || Math.round(size.height * rawDeviceDpr);
+  const dprX = bufW / Math.max(1, size.width);
+  const dprY = bufH / Math.max(1, size.height);
+  const originSnapX = (Math.round(bufW * 0.5) - bufW * 0.5) / dprX;
+  const originSnapY = -(Math.round(bufH * 0.5) - bufH * 0.5) / dprY;
+  // Compensate fractional CSS canvas height truncation in gl.domElement so 1 world X unit = exact 1/rawDeviceDpr dev px
+  const worldScaleXAligned = worldScaleX * (dprY / Math.max(0.1, dprX));
+
+  const effectiveZoom = THREE.MathUtils.clamp(zoomLevel, MIN_ZOOM, MAX_ZOOM);
 
   const rootGroupRef = useRef<THREE.Group>(null);
   const frontBoardGroupRef = useRef<THREE.Group>(null);
@@ -994,6 +1009,153 @@ function BookScene({
   const flipBackMatRefs = useRef<Array<THREE.MeshBasicMaterial | null>>([]);
   const lastDebugSigRef = useRef<string>('');
   const debugVecScratch = useMemo(() => new THREE.Vector3(), []);
+  const instrTimerRef = useRef<number | null>(null);
+
+  const captureCornerInstr = useMemo(
+    () => (label: string) => {
+      const cam = camera as THREE.PerspectiveCamera;
+      const controls = controlsRef.current;
+      const rect = gl.domElement.getBoundingClientRect();
+      const bufW = gl.domElement.width;
+      const bufH = gl.domElement.height;
+      rootGroupRef.current?.updateMatrixWorld(true);
+      const worldPos = new THREE.Vector3();
+      const worldScale = new THREE.Vector3();
+      rootGroupRef.current?.getWorldPosition(worldPos);
+      rootGroupRef.current?.getWorldScale(worldScale);
+
+      const measureMeshDevPx = (mesh: THREE.Mesh | null) => {
+        if (!mesh) return null;
+        mesh.updateMatrixWorld(true);
+        const posAttr = mesh.geometry.attributes.position as THREE.BufferAttribute | undefined;
+        if (!posAttr) return null;
+        let minX = Infinity;
+        let maxX = -Infinity;
+        let minY = Infinity;
+        let maxY = -Infinity;
+        let minWZ = Infinity;
+        let maxWZ = Infinity;
+        const v = new THREE.Vector3();
+        for (let i = 0; i < posAttr.count; i++) {
+          v.set(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i));
+          v.applyMatrix4(mesh.matrixWorld);
+          if (v.z < minWZ) minWZ = v.z;
+          if (v.z > maxWZ) maxWZ = v.z;
+          v.project(cam);
+          const sxDev = (v.x * 0.5 + 0.5) * bufW;
+          const syDev = (-v.y * 0.5 + 0.5) * bufH;
+          if (sxDev < minX) minX = sxDev;
+          if (sxDev > maxX) maxX = sxDev;
+          if (syDev < minY) minY = syDev;
+          if (syDev > maxY) maxY = syDev;
+        }
+        const mat = mesh.material as THREE.Material | undefined;
+        return {
+          visible: mesh.visible,
+          matVisible: mat ? mat.visible : true,
+          xMinDev: Number(minX.toFixed(3)),
+          xMaxDev: Number(maxX.toFixed(3)),
+          yMinDev: Number(minY.toFixed(3)),
+          yMaxDev: Number(maxY.toFixed(3)),
+          wDev: Number((maxX - minX).toFixed(3)),
+          hDev: Number((maxY - minY).toFixed(3)),
+          minWorldZ: Number(minWZ.toFixed(4)),
+          maxWorldZ: Number(maxWZ.toFixed(4)),
+        };
+      };
+
+      const dprX = bufW / Math.max(1, rect.width);
+      const dprY = bufH / Math.max(1, rect.height);
+      const toDevRect = (el: HTMLElement | null | undefined) => {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return {
+          display: getComputedStyle(el).display,
+          xMinDev: Number(((r.left - rect.left) * dprX).toFixed(3)),
+          yMinDev: Number(((r.top - rect.top) * dprY).toFixed(3)),
+          wDev: Number((r.width * dprX).toFixed(3)),
+          hDev: Number((r.height * dprY).toFixed(3)),
+        };
+      };
+
+      const snap = {
+        label,
+        ts: Number(performance.now().toFixed(2)),
+        camera: {
+          position: [
+            Number(cam.position.x.toFixed(4)),
+            Number(cam.position.y.toFixed(4)),
+            Number(cam.position.z.toFixed(4)),
+          ],
+          quaternion: [
+            Number(cam.quaternion.x.toFixed(6)),
+            Number(cam.quaternion.y.toFixed(6)),
+            Number(cam.quaternion.z.toFixed(6)),
+            Number(cam.quaternion.w.toFixed(6)),
+          ],
+          fov: cam.fov,
+          zoom: cam.zoom,
+        },
+        orbit: {
+          enabled: controls ? controls.enabled : null,
+          azimuthRad: controls ? Number(controls.getAzimuthalAngle().toFixed(6)) : null,
+          polarRad: controls ? Number(controls.getPolarAngle().toFixed(6)) : null,
+        },
+        canvasRect: {
+          left: Number(rect.left.toFixed(2)),
+          top: Number(rect.top.toFixed(2)),
+          width: Number(rect.width.toFixed(2)),
+          height: Number(rect.height.toFixed(2)),
+          bufW,
+          bufH,
+          dpr: gl.getPixelRatio(),
+        },
+        bookGroupWorld: {
+          position: [
+            Number(worldPos.x.toFixed(4)),
+            Number(worldPos.y.toFixed(4)),
+            Number(worldPos.z.toFixed(4)),
+          ],
+          scale: [
+            Number(worldScale.x.toFixed(4)),
+            Number(worldScale.y.toFixed(4)),
+            Number(worldScale.z.toFixed(4)),
+          ],
+        },
+        peelMode: peelRef.current.mode,
+        peelProgress: Number(peelRef.current.currentProgress.toFixed(4)),
+        meshes: {
+          leftPage: measureMeshDevPx(leftPageMeshRef.current),
+          rightPage: measureMeshDevPx(rightPageMeshRef.current),
+          flipFront: measureMeshDevPx(flipFrontMeshRef.current),
+        },
+        domOverlay: {
+          parentVis: domOverlayRef?.current ? getComputedStyle(domOverlayRef.current).visibility : null,
+          left: toDevRect(domLeftCanvasRef?.current),
+          right: toDevRect(domRightCanvasRef?.current),
+        },
+      };
+
+      console.info('[Voluma CornerInstr]', JSON.stringify(snap));
+      const win = window as unknown as { __volumaCornerLogs?: unknown[] };
+      if (!Array.isArray(win.__volumaCornerLogs)) win.__volumaCornerLogs = [];
+      win.__volumaCornerLogs.push(snap);
+      return snap;
+    },
+    [camera, controlsRef, gl, domOverlayRef, domLeftCanvasRef, domRightCanvasRef]
+  );
+
+  useEffect(() => {
+    const win = window as unknown as { __volumaCaptureInstr?: (label: string) => unknown };
+    win.__volumaCaptureInstr = captureCornerInstr;
+    return () => {
+      delete win.__volumaCaptureInstr;
+      if (instrTimerRef.current !== null) {
+        window.clearTimeout(instrTimerRef.current);
+        instrTimerRef.current = null;
+      }
+    };
+  }, [captureCornerInstr]);
 
   const pointerDownPos = useRef<{ x: number; y: number } | null>(null);
   const clickTimerRef = useRef<number | null>(null);
@@ -1025,7 +1187,7 @@ function BookScene({
       zoomDebounceTimerRef.current = window.setTimeout(() => {
         zoomDebounceTimerRef.current = null;
         setQuantizedZoom((prev) => (prev === nextQ ? prev : nextQ));
-      }, 240);
+      }, 120);
     },
     []
   );
@@ -1052,9 +1214,9 @@ function BookScene({
       dpr: deviceDpr,
       zoom: activeZoomScale,
       pageCssWidth: pageCssW,
-      pageAspectRatio: clampedPageAspect,
+      pageAspectRatio: pageCssW / Math.max(1, pageCssH),
     }),
-    [deviceDpr, activeZoomScale, pageCssW, clampedPageAspect]
+    [deviceDpr, activeZoomScale, pageCssW, pageCssH]
   );
 
   const getTextureOptionsForPage = (
@@ -1097,6 +1259,7 @@ function BookScene({
   });
 
   const preferredCornerRef = useRef<CornerOrigin>('bottom-right');
+  const capturedPointerIdRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
@@ -1232,14 +1395,17 @@ function BookScene({
     leftFlipGeoPairs,
   ]);
 
-  const { baseCameraDist, targetCameraDist } = useMemo(() => {
-    const safeH = Math.max(200, size.height);
-    const baseDist = (safeH / 2) / Math.tan(THREE.MathUtils.degToRad(REST_FOV / 2));
-    return {
-      baseCameraDist: baseDist,
-      targetCameraDist: Math.max(120, baseDist / effectiveZoom),
-    };
-  }, [size.height, effectiveZoom]);
+  const frustumHeightPerUnit = 2 * Math.tan(THREE.MathUtils.degToRad(REST_FOV / 2));
+  const projectionDistance = size.height / frustumHeightPerUnit;
+  // Leave room around the boards within the stage, which already reserves space for the toolbar.
+  const deskFitDistance = Math.max(
+    projectionDistance,
+    (activeCoverH * worldScaleY) / (0.88 * frustumHeightPerUnit)
+  );
+  const angledFitDistance =
+    (projectionDistance * (isClosedCover ? 1.44 : 1.32)) / ANGLED_BASE_MAGNIFICATION;
+  const baseCameraDist = Math.max(120 * MAX_ZOOM, cameraView === 'desk' ? deskFitDistance : angledFitDistance);
+  const targetCameraDist = baseCameraDist / effectiveZoom;
 
   const desiredCamPosRef = useRef(new THREE.Vector3(0, 0, 2200));
   const desiredTargetRef = useRef(new THREE.Vector3(0, 0, 0));
@@ -1253,7 +1419,7 @@ function BookScene({
   const onLiveZoomChangeRef = useRef(onLiveZoomChange);
   onLiveZoomChangeRef.current = onLiveZoomChange;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     magnifiedSideRef.current = null;
     setIsMagnified(false);
     onMagnifyChange?.(false);
@@ -1272,7 +1438,7 @@ function BookScene({
       pageCssW
     );
 
-    const resizeOrResetKey = `${size.width}x${size.height}:${resetCameraNonce}:${book.id}:${clampedPageAspect.toFixed(3)}:${isClosedCover}:${isSinglePage}`;
+    const resizeOrResetKey = `${size.width}x${size.height}:${resetCameraNonce}:${book.id}:${clampedPageAspect.toFixed(3)}:${isClosedCover}:${isSinglePage}:${cameraView}`;
     const isManualZoomStep = zoomNonce !== prevZoomNonceRef.current;
     prevZoomNonceRef.current = zoomNonce;
     const shouldSnap = prevImmediateCamKeyRef.current !== resizeOrResetKey && !isManualZoomStep;
@@ -1288,6 +1454,8 @@ function BookScene({
       if (controlsRef.current) {
         controlsRef.current.target.copy(nextTarget);
         controlsRef.current.update();
+      } else {
+        cam.lookAt(nextTarget);
       }
     } else {
       isCameraLerpingRef.current = true;
@@ -1309,36 +1477,6 @@ function BookScene({
     controlsRef,
     onMagnifyChange,
   ]);
-
-  useEffect(() => {
-    const controls = controlsRef.current;
-    if (!controls) return;
-    const handleStart = () => {
-      isCameraLerpingRef.current = false;
-      isOrbitingRef.current = true;
-    };
-    const handleEnd = () => {
-      isOrbitingRef.current = false;
-      if (isViewLockedRef.current || cameraView !== 'desk' || isClosedCover) return;
-      const cam = camera as THREE.PerspectiveCamera;
-      const tgt = controls.target;
-      const dist = cam.position.distanceTo(tgt);
-      const tiltDelta = Math.hypot(cam.position.x - tgt.x, cam.position.y - tgt.y);
-      if (tiltDelta > 3) {
-        const restX = dist > baseCameraDist * 0.96 ? (isSinglePage ? pageCssW / 2 : 0) : tgt.x;
-        const restY = dist > baseCameraDist * 0.96 ? 0 : tgt.y;
-        desiredTargetRef.current.set(restX, restY, 0);
-        desiredCamPosRef.current.set(restX, restY, dist);
-        isCameraLerpingRef.current = true;
-      }
-    };
-    controls.addEventListener('start', handleStart);
-    controls.addEventListener('end', handleEnd);
-    return () => {
-      controls.removeEventListener('start', handleStart);
-      controls.removeEventListener('end', handleEnd);
-    };
-  }, [controlsRef, camera, cameraView, isClosedCover, isSinglePage, pageCssW, baseCameraDist]);
 
   const clampCameraTarget = useMemo(
     () => () => {
@@ -1368,7 +1506,7 @@ function BookScene({
   const reportLiveZoom = () => {
     const controls = controlsRef.current;
     const dist = controls ? camera.position.distanceTo(controls.target) : targetCameraDist;
-    const liveFactor = THREE.MathUtils.clamp(baseCameraDist / Math.max(10, dist), 1, 2.2);
+    const liveFactor = THREE.MathUtils.clamp(baseCameraDist / dist, MIN_ZOOM, MAX_ZOOM);
     const pct = Math.round(liveFactor * 100);
     if (lastReportedZoomPctRef.current !== pct) {
       lastReportedZoomPctRef.current = pct;
@@ -1402,49 +1540,18 @@ function BookScene({
     }
   };
 
-  const [isSpacePanning, setIsSpacePanning] = useState(false);
-
-  useEffect(() => {
-    const isTypingTarget = (target: EventTarget | null) =>
-      target instanceof HTMLInputElement ||
-      target instanceof HTMLTextAreaElement ||
-      target instanceof HTMLSelectElement;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.code === 'Space' && !isTypingTarget(event.target)) {
-        event.preventDefault();
-        setIsSpacePanning(true);
-      }
-    };
-    const handleKeyUp = (event: KeyboardEvent) => {
-      if (event.code === 'Space') {
-        setIsSpacePanning(false);
-      }
-    };
-    const handleBlur = () => setIsSpacePanning(false);
-
-    window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('keyup', handleKeyUp);
-    window.addEventListener('blur', handleBlur);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('keyup', handleKeyUp);
-      window.removeEventListener('blur', handleBlur);
-    };
-  }, []);
-
   const orbitMouseButtons = useMemo(
     () => ({
-      LEFT: isSpacePanning ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE,
+      LEFT: THREE.MOUSE.PAN,
       MIDDLE: THREE.MOUSE.PAN,
       RIGHT: THREE.MOUSE.PAN,
     }),
-    [isSpacePanning]
+    []
   );
 
   const orbitTouches = useMemo(
     () => ({
-      ONE: THREE.TOUCH.ROTATE,
+      ONE: THREE.TOUCH.PAN,
       TWO: THREE.TOUCH.DOLLY_PAN,
     }),
     []
@@ -1544,8 +1651,8 @@ function BookScene({
 
   const getStackHeights = (spread: number) => {
     const ratio = totalSpreads > 1 ? spread / (totalSpreads - 1) : 0;
-    const maxT = isPaperDesk ? 0.048 : isSoftcover ? 0.062 : STACK_MAX_T;
-    const minT = isPaperDesk ? 0.016 : isSoftcover ? 0.016 : 0.024;
+    const maxT = isPaperDesk ? 0.16 : isSoftcover ? 0.14 : STACK_MAX_T;
+    const minT = isPaperDesk ? 0.03 : isSoftcover ? 0.02 : 0.034;
     const leftH =
       isSinglePage || spread === 0 ? 0.004 : Math.max(minT, maxT * (0.1 + 0.9 * ratio));
     const rightH =
@@ -1813,11 +1920,11 @@ function BookScene({
       const cornerOrigin: CornerOrigin = hasLivePeel
         ? activePeel.cornerOrigin
         : preferredCornerRef.current.startsWith(
-              physicalDirection === 'forward' ? 'bottom-right' : 'bottom-left'
-            ) ||
-            preferredCornerRef.current.startsWith(
-              physicalDirection === 'forward' ? 'top-right' : 'top-left'
-            )
+          physicalDirection === 'forward' ? 'bottom-right' : 'bottom-left'
+        ) ||
+          preferredCornerRef.current.startsWith(
+            physicalDirection === 'forward' ? 'top-right' : 'top-left'
+          )
           ? preferredCornerRef.current
           : physicalDirection === 'forward'
             ? 'bottom-right'
@@ -2010,11 +2117,20 @@ function BookScene({
     };
 
     const handleWindowPointerUp = () => {
+      if (capturedPointerIdRef.current !== null) {
+        try {
+          if (gl.domElement.hasPointerCapture(capturedPointerIdRef.current)) {
+            gl.domElement.releasePointerCapture(capturedPointerIdRef.current);
+          }
+        } catch { }
+        capturedPointerIdRef.current = null;
+      }
       const drag = dragRef.current;
       if (!drag.active) return;
+      captureCornerInstr('pointerup');
       drag.active = false;
 
-      if (controlsRef.current && !isViewLockedRef.current) {
+      if (controlsRef.current && !isViewLockedRef.current && !flipRef.current.active) {
         controlsRef.current.enabled = true;
       }
 
@@ -2061,7 +2177,7 @@ function BookScene({
       window.removeEventListener('pointerup', handleWindowPointerUp);
       window.removeEventListener('pointercancel', handleWindowPointerUp);
     };
-  }, [controlsRef, size.width, onFlipNext, onFlipPrev]);
+  }, [controlsRef, gl, size.width, onFlipNext, onFlipPrev, captureCornerInstr]);
 
   const isTurningVisible = Boolean(debugFlip) || renderFlipState.active || renderPeelState.active;
 
@@ -2223,7 +2339,7 @@ function BookScene({
     const delta = Math.min(rawDelta, 0.05);
 
     const activeSurfaceLocalY = spineAnchorY(leftStackH, rightStackH, isClosedCover);
-    if ((prefersReducedMotion || debugFlip) && entranceRef.current < 1) {
+    if (cameraView === 'desk' || prefersReducedMotion || debugFlip) {
       entranceRef.current = 1;
     } else if (entranceRef.current < 1) {
       entranceRef.current = Math.min(1, entranceRef.current + delta / 0.55);
@@ -2231,9 +2347,17 @@ function BookScene({
     const e = easeOutCubic(entranceRef.current);
     if (rootGroupRef.current) {
       const scale = THREE.MathUtils.lerp(0.86, 1.0, e);
-      rootGroupRef.current.scale.set(scale * worldScaleX, scale * worldScaleY, scale * worldScaleY);
+      rootGroupRef.current.scale.set(
+        scale * worldScaleXAligned,
+        scale * worldScaleY,
+        scale * worldScaleY
+      );
       const restZ = -activeSurfaceLocalY * worldScaleY;
-      rootGroupRef.current.position.set(0, 0, THREE.MathUtils.lerp(restZ - 60, restZ, e));
+      rootGroupRef.current.position.set(
+        originSnapX,
+        originSnapY,
+        THREE.MathUtils.lerp(restZ - 60, restZ, e)
+      );
       rootGroupRef.current.rotation.set(
         Math.PI / 2,
         0,
@@ -2300,7 +2424,7 @@ function BookScene({
     }
 
     const leftVisible = !isClosedCover && !isSinglePage && coverAngleRef.current < Math.PI * 0.52;
-    const rightVisible = !isClosedCover;
+    const rightVisible = coverAngleRef.current < Math.PI - 0.02;
     const frameLeftPageVisible = leftVisible;
     const frameRightPageVisible = rightVisible;
     if (leftStackMeshRef.current) {
@@ -2310,6 +2434,17 @@ function BookScene({
     }
 
     const flip = flipRef.current;
+    // Keep orbit controls locked during active flips, drags, or peels so camera stays at rest pose
+    if (controlsRef.current) {
+      const shouldLockOrbit =
+        isViewLockedRef.current ||
+        flip.active ||
+        dragRef.current.active ||
+        peelRef.current.mode !== 'idle';
+      if (controlsRef.current.enabled === shouldLockOrbit) {
+        controlsRef.current.enabled = !shouldLockOrbit;
+      }
+    }
     if (debugFlip && !isClosedCover) {
       const pair =
         debugFlip.dir === 'backward' ? leftFlipGeoPairs[0]! : rightFlipGeoPairs[0]!;
@@ -2662,9 +2797,11 @@ function BookScene({
       camNow.position.z > 10 &&
       Math.abs(camNow.position.x - tgtNow.x) < 1.2 &&
       Math.abs(camNow.position.y - tgtNow.y) < 1.2;
+    const isCoverSettledOpen = !isClosedCover && Math.abs(coverAngleRef.current) < 0.004;
     const isBookSettled =
       !debugFlip &&
       !isClosedCover &&
+      isCoverSettledOpen &&
       !flip.active &&
       peelRef.current.mode === 'idle' &&
       !renderFlipState.active &&
@@ -2675,6 +2812,7 @@ function BookScene({
     const overlayEl = domOverlayRef?.current;
     const leftDomCanvas = domLeftCanvasRef?.current;
     const rightDomCanvas = domRightCanvasRef?.current;
+    const spineCreaseEl = domSpineCreaseRef?.current;
 
     const syncDomCanvas = (
       domCanvas: HTMLCanvasElement | null | undefined,
@@ -2704,12 +2842,41 @@ function BookScene({
 
     const canShowDomLeft = isSinglePage || syncDomCanvas(leftDomCanvas, staticLeftTex, domLeftLastRef);
     const canShowDomRight = syncDomCanvas(rightDomCanvas, staticRightTex, domRightLastRef);
-    const showDomOverlay = Boolean(
-      overlayEl && leftDomCanvas && rightDomCanvas && isBookSettled && canShowDomLeft && canShowDomRight
+    const keepLeftDomDuringRightPeel =
+      !isSinglePage &&
+      !debugFlip &&
+      isCoverSettledOpen &&
+      !flip.active &&
+      !renderFlipState.active &&
+      entranceRef.current >= 0.999 &&
+      isCameraFlat &&
+      peelRef.current.mode !== 'idle' &&
+      peelRef.current.side === 'right' &&
+      peelRef.current.currentProgress < 0.16;
+    const keepRightDomDuringLeftPeel =
+      !debugFlip &&
+      !isClosedCover &&
+      !flip.active &&
+      !renderFlipState.active &&
+      entranceRef.current >= 0.999 &&
+      isCameraFlat &&
+      peelRef.current.mode !== 'idle' &&
+      peelRef.current.side === 'left' &&
+      peelRef.current.currentProgress > 0.84;
+
+    const showLeftDom = Boolean(
+      overlayEl &&
+      leftDomCanvas &&
+      canShowDomLeft &&
+      !isSinglePage &&
+      (isBookSettled || keepLeftDomDuringRightPeel)
+    );
+    const showRightDom = Boolean(
+      overlayEl && rightDomCanvas && canShowDomRight && (isBookSettled || keepRightDomDuringLeftPeel)
     );
 
-    if (showDomOverlay && overlayEl && leftDomCanvas && rightDomCanvas) {
-      const camScale = baseCameraDist / Math.max(10, camNow.position.z);
+    if ((showLeftDom || showRightDom) && overlayEl && leftDomCanvas && rightDomCanvas) {
+      const camScale = projectionDistance / Math.max(10, camNow.position.z);
       const snapDev = (cssVal: number) => Math.round(cssVal * rawDeviceDpr) / rawDeviceDpr;
       const leftEdge = snapDev(size.width * 0.5 + (-pageCssW - camNow.position.x) * camScale);
       const midX = snapDev(size.width * 0.5 + (0 - camNow.position.x) * camScale);
@@ -2718,7 +2885,7 @@ function BookScene({
       const botEdge = snapDev(size.height * 0.5 - (-pageCssH * 0.5 - camNow.position.y) * camScale);
       const hCss = Math.max(1, botEdge - topEdge);
 
-      if (isSinglePage) {
+      if (!showLeftDom) {
         leftDomCanvas.style.display = 'none';
       } else {
         leftDomCanvas.style.display = 'block';
@@ -2730,17 +2897,40 @@ function BookScene({
           staticLeftMatRef.current ? String(staticLeftMatRef.current.color.r) : '1';
       }
 
-      rightDomCanvas.style.display = 'block';
-      rightDomCanvas.style.left = `${midX}px`;
-      rightDomCanvas.style.top = `${topEdge}px`;
-      rightDomCanvas.style.width = `${Math.max(1, rightEnd - midX)}px`;
-      rightDomCanvas.style.height = `${hCss}px`;
-      rightDomCanvas.style.opacity =
-        staticRightMatRef.current ? String(staticRightMatRef.current.color.r) : '1';
+      if (!showRightDom) {
+        rightDomCanvas.style.display = 'none';
+      } else {
+        rightDomCanvas.style.display = 'block';
+        rightDomCanvas.style.left = `${midX}px`;
+        rightDomCanvas.style.top = `${topEdge}px`;
+        rightDomCanvas.style.width = `${Math.max(1, rightEnd - midX)}px`;
+        rightDomCanvas.style.height = `${hCss}px`;
+        rightDomCanvas.style.opacity =
+          staticRightMatRef.current ? String(staticRightMatRef.current.color.r) : '1';
+      }
+
+      if (spineCreaseEl) {
+        if (isSinglePage || !isBookSettled) {
+          spineCreaseEl.style.display = 'none';
+        } else {
+          const creaseW = Math.max(4, Math.round(6 * Math.min(2, camScale)));
+          spineCreaseEl.style.display = 'block';
+          spineCreaseEl.style.left = `${midX - creaseW * 0.5}px`;
+          spineCreaseEl.style.top = `${topEdge}px`;
+          spineCreaseEl.style.width = `${creaseW}px`;
+          spineCreaseEl.style.height = `${hCss}px`;
+          spineCreaseEl.style.background =
+            theme === 'night'
+              ? 'linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.22) 35%, rgba(0,0,0,0.48) 50%, rgba(0,0,0,0.22) 65%, rgba(0,0,0,0) 100%)'
+              : theme === 'sepia'
+                ? 'linear-gradient(90deg, rgba(60,38,16,0) 0%, rgba(60,38,16,0.11) 35%, rgba(60,38,16,0.30) 50%, rgba(60,38,16,0.11) 65%, rgba(60,38,16,0) 100%)'
+                : 'linear-gradient(90deg, rgba(15,23,42,0) 0%, rgba(15,23,42,0.10) 35%, rgba(15,23,42,0.28) 50%, rgba(15,23,42,0.10) 65%, rgba(15,23,42,0) 100%)';
+        }
+      }
 
       overlayEl.style.visibility = 'visible';
-      if (staticLeftMatRef.current) staticLeftMatRef.current.visible = false;
-      if (staticRightMatRef.current) staticRightMatRef.current.visible = false;
+      if (staticLeftMatRef.current) staticLeftMatRef.current.visible = !showLeftDom;
+      if (staticRightMatRef.current) staticRightMatRef.current.visible = !showRightDom;
     } else {
       if (overlayEl) {
         overlayEl.style.visibility = 'hidden';
@@ -3079,7 +3269,7 @@ function BookScene({
 
     // Grabbing outer 32% margin/corner with primary button (without Pan modifiers) initiates corner-peel drag
     const isPlainPrimaryPointer =
-      e.button === 0 && !isSpacePanning && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+      e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
     if (delta !== 0 && uFromSpine >= 0.68 && isPlainPrimaryPointer && !magnifiedSideRef.current) {
       e.stopPropagation();
       const cornerOrigin: CornerOrigin =
@@ -3095,7 +3285,47 @@ function BookScene({
       const fromSpread = cur;
       const toSpread = cur + delta;
 
-      activateHoverPeel(side, cornerOrigin);
+      captureCornerInstr('before_pointerdown');
+      if (peelRef.current.mode === 'idle') {
+        const restProg = side === 'right' ? 0 : 1;
+        peelRef.current.side = side;
+        peelRef.current.cornerOrigin = cornerOrigin;
+        peelRef.current.fromSpread = fromSpread;
+        peelRef.current.toSpread = toSpread;
+        peelRef.current.currentProgress = restProg;
+        peelRef.current.targetProgress = restProg;
+        texturePool.prewarmSpread(pages, fromSpread, theme, fontScale, displayMode, pageHighlights, {
+          ...textureRenderOptions,
+          syncFull: false,
+        });
+        texturePool.prewarmSpread(pages, toSpread, theme, fontScale, displayMode, pageHighlights, {
+          ...textureRenderOptions,
+          syncFull: false,
+        });
+        const { leftH: fromLeftH, rightH: fromRightH } = getStackHeights(fromSpread);
+        const { leftH: toLeftH, rightH: toRightH } = getStackHeights(toSpread);
+        const maxPeelRightH = Math.max(fromRightH, toRightH);
+        const maxPeelLeftH = Math.max(fromLeftH, toLeftH);
+        const pair = side === 'left' ? leftFlipGeoPairs[0]! : rightFlipGeoPairs[0]!;
+        deformFlippingPair(
+          pair.frontGeo,
+          pair.backGeo,
+          pair.baseU,
+          pair.baseZ,
+          restProg,
+          maxPeelRightH,
+          maxPeelLeftH,
+          spineAnchorY(maxPeelLeftH, maxPeelRightH, false),
+          cornerOrigin,
+          0
+        );
+        setRenderPeelState({
+          active: true,
+          side,
+          fromSpread,
+          toSpread,
+        });
+      }
       peelRef.current.mode = 'drag';
       dragRef.current = {
         active: true,
@@ -3111,6 +3341,20 @@ function BookScene({
       if (controlsRef.current) {
         controlsRef.current.enabled = false;
       }
+      try {
+        gl.domElement.setPointerCapture(e.pointerId);
+        capturedPointerIdRef.current = e.pointerId;
+      } catch { }
+      requestAnimationFrame(() => {
+        captureCornerInstr('pointerdown');
+      });
+      if (instrTimerRef.current !== null) {
+        window.clearTimeout(instrTimerRef.current);
+      }
+      instrTimerRef.current = window.setTimeout(() => {
+        instrTimerRef.current = null;
+        captureCornerInstr('+100ms');
+      }, 100);
     }
   };
 
@@ -3122,7 +3366,6 @@ function BookScene({
     if (
       suppressNextClickRef.current ||
       !pointerDownPos.current ||
-      isSpacePanning ||
       e.button !== 0 ||
       e.shiftKey ||
       e.ctrlKey ||
@@ -3317,33 +3560,33 @@ function BookScene({
   const lightConfig =
     theme === 'night'
       ? {
-          sky: '#b8c1d1',
-          ground: '#262422',
-          hemiInt: 2.15,
-          keyColor: '#ffe9cb',
-          keyInt: 0.65,
-          fillInt: 0.45,
-          spotColor: '#FFE5B4',
-        }
+        sky: '#b8c1d1',
+        ground: '#262422',
+        hemiInt: 2.15,
+        keyColor: '#ffe9cb',
+        keyInt: 0.65,
+        fillInt: 0.45,
+        spotColor: '#FFE5B4',
+      }
       : theme === 'sepia'
         ? {
-            sky: '#fbf1de',
-            ground: '#4d3b2b',
-            hemiInt: 2.42,
-            keyColor: '#fff1d6',
-            keyInt: 0.48,
-            fillInt: 0.42,
-            spotColor: '#FFE4B8',
-          }
+          sky: '#fbf1de',
+          ground: '#4d3b2b',
+          hemiInt: 2.42,
+          keyColor: '#fff1d6',
+          keyInt: 0.48,
+          fillInt: 0.42,
+          spotColor: '#FFE4B8',
+        }
         : {
-            sky: '#ffffff',
-            ground: '#f8f9fb',
-            hemiInt: 2.58,
-            keyColor: '#ffffff',
-            keyInt: 0.34,
-            fillInt: 0.48,
-            spotColor: '#FFFFFF',
-          };
+          sky: '#ffffff',
+          ground: '#f8f9fb',
+          hemiInt: 2.58,
+          keyColor: '#ffffff',
+          keyInt: 0.34,
+          fillInt: 0.48,
+          spotColor: '#FFFFFF',
+        };
 
   const activeSpineY = spineAnchorY(leftStackH, rightStackH, isClosedCover);
   const leftSplayW = Math.min(0.008, 0.003 + leftStackH * 0.035);
@@ -3411,16 +3654,16 @@ function BookScene({
       <mesh
         renderOrder={1}
         position={[
-          isClosedCover || isSinglePage ? pageCssW / 2 : 0,
-          -4,
+          (isClosedCover || isSinglePage ? pageCssW / 2 : 0) + pageCssW * 0.012,
+          -Math.max(12, pageCssH * 0.035),
           shadowPlaneZ,
         ]}
       >
-        <planeGeometry args={[activeBookW * 1.18, activeBookH * 1.18]} />
+        <planeGeometry args={[activeBookW * 1.22, activeBookH * 1.22]} />
         <meshBasicMaterial
           map={deskShadowTex}
           transparent
-          opacity={theme === 'night' ? 0.68 : theme === 'sepia' ? 0.45 : 0.36}
+          opacity={theme === 'night' ? 0.74 : theme === 'sepia' ? 0.56 : 0.46}
           depthWrite={false}
           toneMapped={false}
         />
@@ -3428,9 +3671,9 @@ function BookScene({
 
       <group
         ref={rootGroupRef}
-        position={[0, 0, -activeSpineY * worldScaleY]}
+        position={[originSnapX, originSnapY, -activeSpineY * worldScaleY]}
         rotation={[Math.PI / 2, 0, 0]}
-        scale={[worldScaleX, worldScaleY, worldScaleY]}
+        scale={[worldScaleXAligned, worldScaleY, worldScaleY]}
       >
         {/* Hinged Front Hardcover / Softcover Board */}
         <group
@@ -3477,7 +3720,7 @@ function BookScene({
             />
           </mesh>
 
-          {!isClosedCover && !isSinglePage && (
+          {!isSinglePage && (
             <mesh
               ref={leftStackMeshRef}
               geometry={leftBlockGeo}
@@ -3487,7 +3730,7 @@ function BookScene({
             />
           )}
 
-          {!isClosedCover && !isSinglePage && (
+          {!isSinglePage && (
             <mesh
               ref={leftPageMeshRef}
               renderOrder={0}
@@ -3552,8 +3795,10 @@ function BookScene({
             />
           </mesh>
         ) : (
-          <mesh position={[0, -activeBoardT * 0.94, 0]} castShadow receiveShadow>
-            <boxGeometry args={[isSinglePage ? SPINE_W * 0.4 : SPINE_W, activeBoardT * 0.45, activeCoverH]} />
+          <mesh position={[0, -activeBoardT / 2, 0]} castShadow receiveShadow>
+            <boxGeometry
+              args={[isSinglePage ? SPINE_GAP * 1.4 : SPINE_GAP * 2.2, activeBoardT * 0.96, activeCoverH]}
+            />
             <meshStandardMaterial
               color={coverBaseColor}
               bumpMap={isPaperDesk || isSoftcover ? undefined : linenBumpMap}
@@ -3620,27 +3865,25 @@ function BookScene({
         />
 
         {/* Layer 2: Static Right Open Page */}
-        {!isClosedCover && (
-          <mesh
-            ref={rightPageMeshRef}
-            renderOrder={0}
-            geometry={rightRestingPair.geo}
-            position={[0, 0, 0]}
-            onPointerMove={(e) => handlePagePointerMove('right', e)}
-            onPointerLeave={clearHoverPeel}
-            onPointerDown={(e) => handlePagePointerDown('right', e)}
-            onClick={handleRightPageClick}
-            onDoubleClick={(e) => handlePageDoubleClick('right', e)}
-          >
-            <meshBasicMaterial
-              ref={staticRightMatRef}
-              map={staticRightTex}
-              depthWrite
-              toneMapped={false}
-              color="#ffffff"
-            />
-          </mesh>
-        )}
+        <mesh
+          ref={rightPageMeshRef}
+          renderOrder={0}
+          geometry={rightRestingPair.geo}
+          position={[0, 0, 0]}
+          onPointerMove={(e) => handlePagePointerMove('right', e)}
+          onPointerLeave={clearHoverPeel}
+          onPointerDown={(e) => handlePagePointerDown('right', e)}
+          onClick={handleRightPageClick}
+          onDoubleClick={(e) => handlePageDoubleClick('right', e)}
+        >
+          <meshBasicMaterial
+            ref={staticRightMatRef}
+            map={staticRightTex}
+            depthWrite
+            toneMapped={false}
+            color="#ffffff"
+          />
+        </mesh>
 
         {/* Layer 3: Active Diagonal Corner-Peel / Hover Curl / Multi-Leaf Turning Sheets */}
         {isTurningVisible && !isClosedCover && (
@@ -3648,7 +3891,8 @@ function BookScene({
             {riffleSheetTextures.map((texPair, idx) => {
               const pair = activeFlipGeoPairs[idx];
               if (!pair) return null;
-              const sheetZOffsetLocal = (0.5 + 0.02 * idx) / Math.max(100, worldScaleY);
+              const sheetZOffsetLocal =
+                idx === 0 ? 0 : (0.04 * idx) / Math.max(100, worldScaleY);
               return (
                 <group key={idx} position={[0, sheetZOffsetLocal, 0]}>
                   <mesh
@@ -3699,7 +3943,7 @@ function BookScene({
       <OrbitControls
         ref={controlsRef}
         enabled={!isViewLocked}
-        enableRotate={!isViewLocked}
+        enableRotate={false}
         enableZoom={!isViewLocked}
         enablePan={!isViewLocked}
         mouseButtons={orbitMouseButtons}
@@ -3708,12 +3952,15 @@ function BookScene({
         panSpeed={1.05}
         enableDamping
         dampingFactor={0.08}
-        minDistance={Math.max(120, baseCameraDist / 2.2)}
-        maxDistance={baseCameraDist}
-        minPolarAngle={isClosedCover ? 0.1 : Math.PI * 0.16}
-        maxPolarAngle={isClosedCover ? Math.PI * 0.9 : Math.PI * 0.84}
-        minAzimuthAngle={isClosedCover ? -Infinity : -Math.PI * 0.38}
-        maxAzimuthAngle={isClosedCover ? Infinity : Math.PI * 0.38}
+        minDistance={baseCameraDist / MAX_ZOOM}
+        maxDistance={baseCameraDist / MIN_ZOOM}
+        onStart={() => {
+          isCameraLerpingRef.current = false;
+          isOrbitingRef.current = true;
+        }}
+        onEnd={() => {
+          isOrbitingRef.current = false;
+        }}
         onChange={handleOrbitControlsChange}
       />
     </>
@@ -3725,6 +3972,7 @@ export const Book3D = memo(function Book3D(props: Book3DProps) {
   const domOverlayRef = useRef<HTMLDivElement | null>(null);
   const domLeftCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const domRightCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const domSpineCreaseRef = useRef<HTMLDivElement | null>(null);
   const [isCornerCursor, setIsCornerCursor] = useState(false);
   const [webglContextLost, setWebglContextLost] = useState(false);
   const [contextRestoredNonce, setContextRestoredNonce] = useState(0);
@@ -3774,6 +4022,32 @@ export const Book3D = memo(function Book3D(props: Book3DProps) {
   const maxDpr =
     typeof window !== 'undefined' ? Math.min(Math.max(window.devicePixelRatio || 2, 1), 2.5) : 2;
 
+  const outerStageRef = useRef<HTMLDivElement | null>(null);
+  const [stageSizeCss, setStageSizeCss] = useState<{ w: number; h: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const el = outerStageRef.current;
+    if (!el) return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const dpr = Math.max(1, Math.min(2.5, window.devicePixelRatio || 1));
+      const snapEvenFloor = (cssPx: number) =>
+        Math.max(120, (2 * Math.floor((cssPx * dpr) / 2)) / dpr);
+      const w = snapEvenFloor(rect.width);
+      const h = snapEvenFloor(rect.height);
+      setStageSizeCss((prev) => (prev && prev.w === w && prev.h === h ? prev : { w, h }));
+    };
+    measure();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, []);
+
   const cursorClass = isCornerCursor
     ? 'cursor-pointer'
     : props.isViewLocked
@@ -3782,74 +4056,89 @@ export const Book3D = memo(function Book3D(props: Book3DProps) {
 
   return (
     <div
-      className={`relative h-full w-full touch-none select-none ${cursorClass}`}
+      ref={outerStageRef}
+      className={`relative flex h-full w-full items-start justify-start overflow-hidden touch-none select-none ${cursorClass}`}
       style={{ touchAction: 'none' }}
       onContextMenu={(e) => e.preventDefault()}
     >
-      <Canvas
-        key={canvasRetryKey}
-        dpr={[1, maxDpr]}
-        camera={{
-          fov: REST_FOV,
-          near: 10,
-          far: 20000,
-          position: [0, 0, 2200],
-        }}
-        gl={{
-          alpha: true,
-          antialias: true,
-          toneMapping: THREE.NoToneMapping,
-          powerPreference: 'high-performance',
-        }}
-        onCreated={({ gl }) => {
-          canvasCleanupRef.current?.();
-          const canvas = gl.domElement;
-          const handleContextLost = (event: Event) => {
-            event.preventDefault();
-            setWebglContextLost(true);
-          };
-          const handleContextRestored = () => {
-            setWebglContextLost(false);
-            setContextRestoredNonce((n) => n + 1);
-          };
-          canvas.addEventListener('webglcontextlost', handleContextLost);
-          canvas.addEventListener('webglcontextrestored', handleContextRestored);
-          canvasCleanupRef.current = () => {
-            canvas.removeEventListener('webglcontextlost', handleContextLost);
-            canvas.removeEventListener('webglcontextrestored', handleContextRestored);
-          };
-        }}
-      >
-        <BookScene
-          {...props}
-          controlsRef={controlsRef}
-          onHoverCursorChange={setIsCornerCursor}
-          prefersReducedMotion={prefersReducedMotion}
-          contextRestoredNonce={contextRestoredNonce}
-          debugFlip={debugFlip}
-          onDebugFlipSnapshot={setDebugFlipSnapshot}
-          debugSharpness={debugSharpness}
-          onDebugSharpnessSnapshot={setDebugSharpnessSnapshot}
-          domOverlayRef={domOverlayRef}
-          domLeftCanvasRef={domLeftCanvasRef}
-          domRightCanvasRef={domRightCanvasRef}
-        />
-      </Canvas>
-
-      {/* Aligned DOM Resting Canvas Layer (visible only when book is flat & settled) */}
       <div
-        ref={domOverlayRef}
-        className="pointer-events-none absolute inset-0 overflow-hidden"
-        style={{ visibility: 'hidden' }}
+        className="relative"
+        style={
+          stageSizeCss
+            ? { width: `${stageSizeCss.w}px`, height: `${stageSizeCss.h}px` }
+            : { width: '100%', height: '100%' }
+        }
       >
-        <canvas
-          ref={domLeftCanvasRef}
-          className="pointer-events-none absolute block"
-        />
-        <canvas
-          ref={domRightCanvasRef}
-          className="pointer-events-none absolute block"
-        />
+        <Canvas
+          key={canvasRetryKey}
+          dpr={[1, maxDpr]}
+          camera={{
+            fov: REST_FOV,
+            near: 10,
+            far: 20000,
+            position: [0, 0, 2200],
+          }}
+          gl={{
+            alpha: true,
+            antialias: true,
+            toneMapping: THREE.NoToneMapping,
+            powerPreference: 'high-performance',
+          }}
+          onCreated={({ gl }) => {
+            canvasCleanupRef.current?.();
+            const canvas = gl.domElement;
+            const handleContextLost = (event: Event) => {
+              event.preventDefault();
+              setWebglContextLost(true);
+            };
+            const handleContextRestored = () => {
+              setWebglContextLost(false);
+              setContextRestoredNonce((n) => n + 1);
+            };
+            canvas.addEventListener('webglcontextlost', handleContextLost);
+            canvas.addEventListener('webglcontextrestored', handleContextRestored);
+            canvasCleanupRef.current = () => {
+              canvas.removeEventListener('webglcontextlost', handleContextLost);
+              canvas.removeEventListener('webglcontextrestored', handleContextRestored);
+            };
+          }}
+        >
+          <BookScene
+            {...props}
+            controlsRef={controlsRef}
+            onHoverCursorChange={setIsCornerCursor}
+            prefersReducedMotion={prefersReducedMotion}
+            contextRestoredNonce={contextRestoredNonce}
+            debugFlip={debugFlip}
+            onDebugFlipSnapshot={setDebugFlipSnapshot}
+            debugSharpness={debugSharpness}
+            onDebugSharpnessSnapshot={setDebugSharpnessSnapshot}
+            domOverlayRef={domOverlayRef}
+            domLeftCanvasRef={domLeftCanvasRef}
+            domRightCanvasRef={domRightCanvasRef}
+            domSpineCreaseRef={domSpineCreaseRef}
+          />
+        </Canvas>
+
+        {/* Aligned DOM Resting Canvas Layer (visible only when book is flat & settled) */}
+        <div
+          ref={domOverlayRef}
+          className="pointer-events-none absolute inset-0 overflow-hidden"
+          style={{ visibility: 'hidden' }}
+        >
+          <canvas
+            ref={domLeftCanvasRef}
+            className="pointer-events-none absolute block"
+          />
+          <canvas
+            ref={domRightCanvasRef}
+            className="pointer-events-none absolute block"
+          />
+          <div
+            ref={domSpineCreaseRef}
+            className="pointer-events-none absolute"
+          />
+        </div>
       </div>
 
       {debugSharpness && debugSharpnessSnapshot && (

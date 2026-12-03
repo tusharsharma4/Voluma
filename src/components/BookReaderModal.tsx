@@ -27,7 +27,7 @@ import {
   extractPdfPageSearchIndex,
   findPdfPageHighlightBoxes,
 } from '../services/pdfLoader';
-import { Book3D } from '../three/Book3D';
+import { Book3D, DEFAULT_ZOOM, MAX_ZOOM, MIN_ZOOM } from '../three/Book3D';
 import { preloadCoverImage } from '../three/coverImageCache';
 import { ErrorBoundary } from './ErrorBoundary';
 import {
@@ -101,9 +101,6 @@ const THEMES: readonly { id: ReadingTheme; label: string; icon: typeof Sun }[] =
 const MIN_FONT_SCALE = 0.84;
 const MAX_FONT_SCALE = 1.24;
 const FONT_SCALE_STEP = 0.08;
-const DEFAULT_ZOOM = 1;
-const MIN_ZOOM = 1;
-const MAX_ZOOM = 2.2;
 const ZOOM_STEP = 0.2;
 
 function pageNumToSpread(pageNum: number, displayMode: 'double' | 'single'): number {
@@ -286,6 +283,10 @@ export function BookReaderModal({
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
+
+  useEffect(() => {
+    setCameraView('desk');
+  }, [book.id]);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -1490,7 +1491,7 @@ export function BookReaderModal({
                 </button>
               </div>
 
-              {/* Zoom Controls (- / 120% / +) */}
+              {/* Zoom Controls */}
               <div
                 className={`hidden items-center rounded-full border p-0.5 sm:flex ${isNight
                   ? 'border-white/12 bg-white/6'
@@ -1513,7 +1514,7 @@ export function BookReaderModal({
                   onClick={handleResetZoom}
                   className={`cursor-pointer rounded-full px-1 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
                     }`}
-                  title="Reset zoom to 100% (Press 0)"
+                  title="Fit to screen (Press 0)"
                 >
                   {Math.round(liveZoom * 100)}%
                 </button>
@@ -1621,6 +1622,10 @@ export function BookReaderModal({
                       <button
                         type="button"
                         onClick={() => {
+                          if (cameraView !== 'angled') {
+                            setZoomLevel(DEFAULT_ZOOM);
+                            setLiveZoom(DEFAULT_ZOOM);
+                          }
                           setCameraView('angled');
                           setIsStudioMenuOpen(false);
                         }}

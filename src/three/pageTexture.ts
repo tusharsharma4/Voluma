@@ -43,10 +43,8 @@ export interface TextureUpdateEvent {
 }
 
 export function quantizeZoomScale(zoom = 1): number {
-  const clamped = Math.max(1, Math.min(2.2, zoom));
-  if (clamped <= 1.25) return 1;
-  if (clamped <= 1.7) return 1.5;
-  return 2;
+  const clamped = Math.max(1, Math.min(2.25, zoom));
+  return Math.ceil(clamped * 4) / 4;
 }
 
 export function computePageTextureDimensions({
@@ -70,6 +68,7 @@ export function computePageTextureDimensions({
 
   let w: number;
   if (pageCssWidth && pageCssWidth > 0) {
+    // Match exact on-screen device pixels 1:1 (zoom step * dpr) so WebGL LinearFilter renders without mipmap blur
     w = Math.max(180, Math.round(pageCssWidth * clampedDpr * safeZoom * scaleMultiplier));
   } else {
     const effectiveFactor = Math.max(1.2, clampedDpr * safeZoom) * scaleMultiplier;
@@ -175,12 +174,23 @@ function resetLogicalScale(
   ctx.setTransform(ctx.canvas.width / logicalWidth, 0, 0, ctx.canvas.height / logicalHeight, 0, 0);
 }
 
-function configureTexture(canvas: HTMLCanvasElement, _anisotropy: number): THREE.CanvasTexture {
+function configureTexture(
+  canvas: HTMLCanvasElement,
+  anisotropy: number,
+  mipmaps = false
+): THREE.CanvasTexture {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.minFilter = THREE.LinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.generateMipmaps = false;
+  if (mipmaps) {
+    texture.anisotropy = Math.max(4, anisotropy);
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.generateMipmaps = true;
+  } else {
+    texture.minFilter = THREE.LinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.generateMipmaps = false;
+  }
   texture.needsUpdate = true;
   return texture;
 }
@@ -295,22 +305,29 @@ function paintPaperGrain(
     ctx.restore();
   }
 
-  // Soft center spine fold concentrated gently near the binding (no hard line)
+  // Two-stage curved spine fold shadow matching DearFlip's center binding crease
   const isDarkTheme = palette.paper === '#1E1D1B';
   const isSepiaTheme = palette.paper === '#F1E6CE';
-  const gutterWidth = Math.max(6, Math.round(width * 0.055));
+  const gutterWidth = Math.max(10, Math.round(width * 0.062));
   const gutterX0 = side === 'left' ? width : 0;
   const gutterX1 = side === 'left' ? width - gutterWidth : gutterWidth;
   const gutterGrad = ctx.createLinearGradient(gutterX0, 0, gutterX1, 0);
   gutterGrad.addColorStop(
     0,
-    isDarkTheme ? 'rgba(0, 0, 0, 0.42)' : isSepiaTheme ? 'rgba(38, 22, 8, 0.22)' : 'rgba(15, 18, 24, 0.16)'
+    isDarkTheme ? 'rgba(0, 0, 0, 0.62)' : isSepiaTheme ? 'rgba(36, 20, 6, 0.40)' : 'rgba(12, 15, 22, 0.36)'
   );
   gutterGrad.addColorStop(
-    0.32,
-    isDarkTheme ? 'rgba(0, 0, 0, 0.16)' : isSepiaTheme ? 'rgba(38, 22, 8, 0.08)' : 'rgba(15, 18, 24, 0.06)'
+    0.08,
+    isDarkTheme ? 'rgba(0, 0, 0, 0.34)' : isSepiaTheme ? 'rgba(36, 20, 6, 0.20)' : 'rgba(12, 15, 22, 0.17)'
   );
-  gutterGrad.addColorStop(0.7, 'rgba(0, 0, 0, 0.015)');
+  gutterGrad.addColorStop(
+    0.26,
+    isDarkTheme ? 'rgba(0, 0, 0, 0.14)' : isSepiaTheme ? 'rgba(36, 20, 6, 0.075)' : 'rgba(12, 15, 22, 0.065)'
+  );
+  gutterGrad.addColorStop(
+    0.6,
+    isDarkTheme ? 'rgba(0, 0, 0, 0.035)' : isSepiaTheme ? 'rgba(36, 20, 6, 0.02)' : 'rgba(12, 15, 22, 0.018)'
+  );
   gutterGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = gutterGrad;
   ctx.fillRect(side === 'left' ? width - gutterWidth : 0, 0, gutterWidth, height);
@@ -1560,7 +1577,7 @@ export class PageTexturePool {
       this.coverImage ?? this.pdfCoverCanvas,
       this.coverColorHex
     );
-    const texture = configureTexture(canvas, this.maxAnisotropy);
+    const texture = configureTexture(canvas, this.maxAnisotropy, true);
     this.staticTextures.set(key, texture);
     return texture;
   }
@@ -1573,7 +1590,7 @@ export class PageTexturePool {
     const [sw, sh] = this.fitTextureSize(240, PAGE_TEX_HEIGHT);
     const [canvas, ctx] = createCanvas(sw, sh);
     paintSpineTexture(ctx, this.book, this.coverColorHex);
-    const texture = configureTexture(canvas, this.maxAnisotropy);
+    const texture = configureTexture(canvas, this.maxAnisotropy, true);
     this.staticTextures.set(key, texture);
     return texture;
   }
