@@ -157,7 +157,7 @@ function samplePaperTexture(shader: THREE.WebGLProgramParametersWithUniforms): v
   );
 }
 
-function createSoftDeskShadowTexture(): THREE.CanvasTexture {
+function createSoftDeskShadowTexture(contact: boolean): THREE.CanvasTexture {
   const w = 512;
   const h = 512;
   const canvas = document.createElement('canvas');
@@ -167,11 +167,10 @@ function createSoftDeskShadowTexture(): THREE.CanvasTexture {
   if (ctx) {
     ctx.clearRect(0, 0, w, h);
     // Bring the contact shadow to the book's outline, with a wider falloff underneath.
-    for (const [padX, padY, blur, alpha] of [
-      [44, 43, 27, 0.17],
-      [46, 46, 11, 0.24],
-      [48, 47, 4, 0.28],
-    ] as const) {
+    const layers = contact
+      ? [[44, 43, 18, 0.16], [46, 46, 7, 0.26], [48, 47, 2.5, 0.36]]
+      : [[44, 43, 27, 0.17], [46, 46, 11, 0.24], [48, 47, 4, 0.28]];
+    for (const [padX, padY, blur, alpha] of layers) {
       ctx.save();
       ctx.filter = `blur(${blur}px)`;
       ctx.fillStyle = `rgba(10, 12, 16, ${alpha})`;
@@ -201,21 +200,27 @@ function pageProfileY(distFromSpine: number, spineY: number, edgeY: number): num
   return THREE.MathUtils.lerp(spineY, edgeY, blend) + archBump - gutterDip;
 }
 
-function createBeveledBoardGeometry(width: number, height: number, thickness: number): THREE.ExtrudeGeometry {
-  const bevel = Math.min(0.009, thickness * 0.24);
-  const halfWidth = width / 2 - bevel;
-  const halfHeight = height / 2 - bevel;
+function createBeveledBoardGeometry(
+  width: number,
+  height: number,
+  thickness: number,
+  wideBevel: boolean
+): THREE.ExtrudeGeometry {
+  const bevelThickness = Math.min(0.009, thickness * 0.24);
+  const bevelSize = wideBevel ? 0.021 : bevelThickness;
+  const halfWidth = width / 2 - bevelSize;
+  const halfHeight = height / 2 - bevelSize;
   const outline = new THREE.Shape();
   outline.moveTo(-halfWidth, -halfHeight);
   outline.lineTo(halfWidth, -halfHeight);
   outline.lineTo(halfWidth, halfHeight);
   outline.lineTo(-halfWidth, halfHeight);
   outline.closePath();
-  const depth = thickness - bevel * 2;
+  const depth = thickness - bevelThickness * 2;
   const geometry = new THREE.ExtrudeGeometry(outline, {
     depth,
-    bevelSize: bevel,
-    bevelThickness: bevel,
+    bevelSize,
+    bevelThickness,
     bevelSegments: 2,
   });
   geometry.translate(0, 0, -depth / 2);
@@ -422,7 +427,8 @@ function updateSculptedPageBlockGeometry(
   side: 'left' | 'right',
   topY: number,
   stackH: number,
-  splayW: number
+  splayW: number,
+  deskFlat: boolean
 ): void {
   const segX = 32;
   const foreSteps = 3;
@@ -432,7 +438,7 @@ function updateSculptedPageBlockGeometry(
   const uv = geo.attributes.uv as THREE.BufferAttribute;
   const yBot = Math.max(0, topY - stackH);
   const yTopClamped = Math.max(yBot + 0.002, topY - 0.0005);
-  const endSplay = splayW * 0.85;
+  const endSplay = splayW * (deskFlat ? 0.56 : 0.85);
 
   // Front (+Z) & Back (-Z) side walls
   for (const [wallIdx, z] of [
@@ -444,9 +450,11 @@ function updateSculptedPageBlockGeometry(
       const dist = i / segX;
       const xTop = dir * dist * PAGE_W;
       const xBot = dir * (dist * PAGE_W + Math.pow(dist, 4) * splayW);
-      const vTop = Math.max(0.3, (yTopClamped - yBot) * 6.0);
+      const vTop = deskFlat ? 1 : Math.max(0.3, (yTopClamped - yBot) * 6.0);
+      // The bound ends of the leaves draw inward at the spine.
+      const endFlare = deskFlat ? 0.18 + 0.82 * THREE.MathUtils.smoothstep(dist, 0, 0.085) : 1;
 
-      pos.setXYZ(base + i * 2, xBot, yBot, z + Math.sign(z) * endSplay);
+      pos.setXYZ(base + i * 2, xBot, yBot, z + Math.sign(z) * endSplay * endFlare);
       uv.setXY(base + i * 2, dist, 0);
       pos.setXYZ(base + i * 2 + 1, xTop, yTopClamped, z);
       uv.setXY(base + i * 2 + 1, dist, vTop);
@@ -461,7 +469,7 @@ function updateSculptedPageBlockGeometry(
     [0.7, 0.36],
     [1.0, 0.0],
   ];
-  const foreUvRepeat = Math.max(0.4, (yTopClamped - yBot) * 6.5);
+  const foreUvRepeat = deskFlat ? 1 : Math.max(0.4, (yTopClamped - yBot) * 6.5);
   for (let k = 0; k <= foreSteps; k++) {
     const [sx, sy] = stepProfile[k]!;
     const x = dir * (PAGE_W + sx * splayW);
@@ -909,10 +917,11 @@ function BookScene({
   const isSinglePage = displayMode === 'single';
   const isOnePageWide = isClosedCover || isSinglePage;
   const isRtl = direction === 'rtl';
-  const isPaperDesk = theme === 'paper' && cameraView === 'desk' && !isClosedCover;
+  const isOpenDesk = cameraView === 'desk' && !isClosedCover;
+  const isPaperDesk = theme === 'paper' && isOpenDesk;
   const isSoftcover = coverStyle === 'softcover' && !isPaperDesk;
   const activeBoardT = isSoftcover ? 0.015 : BOARD_T;
-  const activeCoverW = isSoftcover ? PAGE_W + 0.008 : COVER_W;
+  const activeCoverW = (isSoftcover ? PAGE_W + 0.008 : COVER_W) + (isOpenDesk ? 0.037 : 0);
   const activeCoverH = isSoftcover ? PAGE_H + 0.014 : COVER_H;
   const rawDeviceDpr =
     typeof window !== 'undefined' ? Math.max(1, Math.min(2.5, window.devicePixelRatio || 1)) : 1;
@@ -1201,10 +1210,10 @@ function BookScene({
 
   const coverBaseColor = texturePool.getCoverColor();
   const edgeTexture = useMemo(
-    () => createPageBlockEdgeTexture(theme, maxAnisotropy),
-    [theme, maxAnisotropy]
+    () => createPageBlockEdgeTexture(theme, maxAnisotropy, isOpenDesk),
+    [theme, maxAnisotropy, isOpenDesk]
   );
-  const deskShadowTex = useMemo(() => createSoftDeskShadowTexture(), []);
+  const deskShadowTex = useMemo(() => createSoftDeskShadowTexture(isOpenDesk), [isOpenDesk]);
   const paperMaps = useMemo(() => createPaperSurfaceMaps(maxAnisotropy), [maxAnisotropy]);
   const linenBumpMap = useMemo(() => createLinenBumpMap(maxAnisotropy), [maxAnisotropy]);
   const headbandTexture = useMemo(
@@ -1212,12 +1221,8 @@ function BookScene({
     [coverBaseColor, maxAnisotropy]
   );
 
-  useEffect(() => {
-    return () => {
-      edgeTexture.dispose();
-      deskShadowTex.dispose();
-    };
-  }, [edgeTexture, deskShadowTex]);
+  useEffect(() => () => edgeTexture.dispose(), [edgeTexture]);
+  useEffect(() => () => deskShadowTex.dispose(), [deskShadowTex]);
 
   useEffect(() => {
     return () => {
@@ -3115,36 +3120,27 @@ function BookScene({
   };
 
   const palette = THEME_PALETTES[theme];
-  const boardEdgeColor = coverBaseColor;
   const boardGeometry = useMemo(
-    () => createBeveledBoardGeometry(activeCoverW, activeCoverH, activeBoardT),
-    [activeCoverW, activeCoverH, activeBoardT]
+    () => createBeveledBoardGeometry(activeCoverW, activeCoverH, activeBoardT, isOpenDesk),
+    [activeCoverW, activeCoverH, activeBoardT, isOpenDesk]
   );
   useEffect(() => () => boardGeometry.dispose(), [boardGeometry]);
 
-  const frontBoardMaterials = useMemo(() => {
-    const edgeMat = new THREE.MeshStandardMaterial({
-      color: boardEdgeColor,
-      bumpMap: isPaperDesk ? undefined : linenBumpMap,
-      bumpScale: isPaperDesk ? 0 : 0.01,
+  const boardMaterials = useMemo(() => {
+    const cloth = new THREE.Color(coverBaseColor);
+    if (isOpenDesk) cloth.lerp(new THREE.Color('#a68c79'), 0.17);
+    const face = new THREE.MeshStandardMaterial({
+      color: cloth,
+      bumpMap: linenBumpMap,
+      bumpScale: isOpenDesk ? 0.005 : 0.01,
       roughness: 0.85,
       metalness: 0.04,
       envMapIntensity: 0.15,
     });
-    return [edgeMat, edgeMat, edgeMat, edgeMat, edgeMat, edgeMat];
-  }, [boardEdgeColor, linenBumpMap, isPaperDesk]);
-
-  const backBoardMaterials = useMemo(() => {
-    const edgeMat = new THREE.MeshStandardMaterial({
-      color: boardEdgeColor,
-      bumpMap: isPaperDesk ? undefined : linenBumpMap,
-      bumpScale: isPaperDesk ? 0 : 0.01,
-      roughness: 0.85,
-      metalness: 0.04,
-      envMapIntensity: 0.15,
-    });
-    return [edgeMat, edgeMat, edgeMat, edgeMat, edgeMat, edgeMat];
-  }, [boardEdgeColor, linenBumpMap, isPaperDesk]);
+    const bevel = face.clone();
+    if (isOpenDesk) bevel.color.multiplyScalar(0.67);
+    return [face, bevel];
+  }, [coverBaseColor, linenBumpMap, isOpenDesk]);
 
   const stackBlockMaterials = useMemo(() => {
     const sideMat = new THREE.MeshStandardMaterial({
@@ -3162,11 +3158,8 @@ function BookScene({
   }, [edgeTexture, paperMaps.bumpMap, paperMaps.roughnessMap]);
 
   useEffect(() => {
-    return () => {
-      frontBoardMaterials.forEach((m) => m.dispose());
-      backBoardMaterials.forEach((m) => m.dispose());
-    };
-  }, [frontBoardMaterials, backBoardMaterials]);
+    return () => boardMaterials.forEach((m) => m.dispose());
+  }, [boardMaterials]);
 
   useEffect(() => {
     return () => {
@@ -3207,8 +3200,11 @@ function BookScene({
         };
 
   const activeSpineY = spineAnchorY(leftStackH, rightStackH, isClosedCover);
-  const leftSplayW = Math.min(0.02, 0.007 + leftStackH * 0.07);
-  const rightSplayW = isClosedCover ? 0 : Math.min(0.02, 0.007 + rightStackH * 0.07);
+  // From directly overhead, the outer leaves need room to show beyond the top sheet.
+  const getSplayWidth = (height: number) =>
+    isOpenDesk ? 0.038 + height * 0.36 : Math.min(0.02, 0.007 + height * 0.07);
+  const leftSplayW = getSplayWidth(leftStackH);
+  const rightSplayW = isClosedCover ? 0 : getSplayWidth(rightStackH);
 
   useLayoutEffect(() => {
     updateSculptedRestingPageGeometry(
@@ -3230,14 +3226,16 @@ function BookScene({
       'left',
       activeSpineY,
       leftStackH,
-      leftSplayW
+      leftSplayW,
+      isOpenDesk
     );
     updateSculptedPageBlockGeometry(
       rightBlockGeo,
       'right',
       activeSpineY,
       rightStackH,
-      rightSplayW
+      rightSplayW,
+      isOpenDesk
     );
   }, [
     leftRestingPair,
@@ -3249,10 +3247,14 @@ function BookScene({
     rightStackH,
     leftSplayW,
     rightSplayW,
+    isOpenDesk,
   ]);
 
-  const activeBookW = isClosedCover || isSinglePage ? pageCssW + 24 : pageCssW * 2 + 32;
-  const activeBookH = pageCssH + 30;
+  const boardCount = isOnePageWide ? 1 : 2;
+  const activeBookW = isOpenDesk
+    ? (activeCoverW + SPINE_GAP) * boardCount * worldScaleXAligned
+    : isOnePageWide ? pageCssW + 24 : pageCssW * 2 + 32;
+  const activeBookH = isOpenDesk ? activeCoverH * worldScaleY : pageCssH + 30;
   const shadowPlaneZ = -(activeSpineY + activeBoardT) * worldScaleY - 2;
 
   return (
@@ -3272,8 +3274,8 @@ function BookScene({
       <mesh
         renderOrder={1}
         position={[
-          (isClosedCover || isSinglePage ? pageCssW / 2 : 0) + pageCssW * 0.012,
-          -Math.max(8, pageCssH * 0.019),
+          (isOnePageWide ? pageCssW / 2 : 0) + pageCssW * (isOpenDesk ? 0.004 : 0.012),
+          isOpenDesk ? -pageCssH * 0.007 : -Math.max(8, pageCssH * 0.019),
           shadowPlaneZ,
         ]}
       >
@@ -3281,7 +3283,7 @@ function BookScene({
         <meshBasicMaterial
           map={deskShadowTex}
           transparent
-          opacity={theme === 'night' ? 0.74 : theme === 'sepia' ? 0.56 : 0.46}
+          opacity={theme === 'night' ? 0.74 : theme === 'sepia' || isOpenDesk ? 0.56 : 0.46}
           depthWrite={false}
           toneMapped={false}
         />
@@ -3303,7 +3305,7 @@ function BookScene({
             position={[-(activeCoverW / 2) - SPINE_GAP, -activeBoardT / 2, 0]}
             castShadow
             receiveShadow
-            material={frontBoardMaterials}
+            material={boardMaterials}
             geometry={boardGeometry}
             onPointerDown={handlePointerDownCover}
             onPointerEnter={() => {
@@ -3377,7 +3379,7 @@ function BookScene({
           position={[activeCoverW / 2 + SPINE_GAP, -activeBoardT / 2, 0]}
           castShadow
           receiveShadow
-          material={backBoardMaterials}
+          material={boardMaterials}
           geometry={boardGeometry}
         />
 
@@ -3418,7 +3420,7 @@ function BookScene({
               args={[isSinglePage ? SPINE_GAP * 1.4 : SPINE_GAP * 2.2, activeBoardT * 0.96, activeCoverH]}
             />
             <meshStandardMaterial
-              color={coverBaseColor}
+              color={isOpenDesk ? new THREE.Color(coverBaseColor).multiplyScalar(0.58) : coverBaseColor}
               bumpMap={isPaperDesk || isSoftcover ? undefined : linenBumpMap}
               bumpScale={isPaperDesk || isSoftcover ? 0 : 0.01}
               roughness={isSoftcover ? 0.55 : 0.85}

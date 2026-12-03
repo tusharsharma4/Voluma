@@ -1132,7 +1132,8 @@ function paintSpineTexture(
 
 export function createPageBlockEdgeTexture(
   theme: ReadingTheme,
-  anisotropy = 8
+  anisotropy = 8,
+  deskFlat = false
 ): THREE.CanvasTexture {
   const size = 512;
   const [canvas, ctx] = createCanvas(size, size);
@@ -1168,6 +1169,19 @@ export function createPageBlockEdgeTexture(
     }
   }
 
+  if (deskFlat) {
+    // Broader groups of leaves stay visible when the edge is only a few pixels wide.
+    const layers = ctx.createLinearGradient(0, 0, 0, size);
+    const seam = theme === 'night' ? 'rgba(0,0,0,0.38)' : 'rgba(57,45,34,0.28)';
+    for (const y of [0.14, 0.36, 0.63, 0.82]) {
+      layers.addColorStop(y - 0.044, 'rgba(0,0,0,0)');
+      layers.addColorStop(y, seam);
+      layers.addColorStop(y + 0.034, 'rgba(0,0,0,0)');
+    }
+    ctx.fillStyle = layers;
+    ctx.fillRect(0, 0, size, size);
+  }
+
   // Subtle ambient occlusion near the bottom board edge (v = 0 side)
   const bottomShade = ctx.createLinearGradient(0, size * 0.78, 0, size);
   bottomShade.addColorStop(0, 'rgba(0,0,0,0)');
@@ -1179,7 +1193,7 @@ export function createPageBlockEdgeTexture(
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 2.5);
+  tex.repeat.set(1, deskFlat ? 1 : 2.5);
   tex.anisotropy = Math.max(1, anisotropy);
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
