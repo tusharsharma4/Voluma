@@ -96,8 +96,6 @@ export function AppShell({
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
-  const [hidden, setHidden] = useState(false);
   const { user, loading: authLoading, signInWithGoogle, signOutUser } = useAuth();
 
   useEffect(() => {
@@ -137,32 +135,33 @@ export function AppShell({
   }, [accountMenuOpen]);
 
   useEffect(() => {
-    let last = window.scrollY;
+    const progress = progressRef.current;
+    if (!progress) return;
+
+    let extent = 0;
     let frame = 0;
     const update = () => {
       if (frame) return;
       frame = window.requestAnimationFrame(() => {
         frame = 0;
-        const y = window.scrollY;
-        setScrolled(y > 30);
-        setHidden(y > 420 && y > last + 4);
-        const extent = document.documentElement.scrollHeight - window.innerHeight;
-        if (progressRef.current) {
-          progressRef.current.style.transform = `scaleX(${extent > 0 ? y / extent : 0})`;
-        }
-        last = y;
+        const y = Math.max(0, window.scrollY);
+        progress.style.transform = `scaleX(${extent > 0 ? Math.min(1, y / extent) : 0})`;
       });
     };
-    const resize = new ResizeObserver(update);
+    const measure = () => {
+      extent = document.documentElement.scrollHeight - window.innerHeight;
+      update();
+    };
+    const resize = new ResizeObserver(measure);
     resize.observe(document.body);
-    update();
+    measure();
     window.addEventListener('scroll', update, { passive: true });
-    window.addEventListener('resize', update);
+    window.addEventListener('resize', measure);
     return () => {
       window.cancelAnimationFrame(frame);
       resize.disconnect();
       window.removeEventListener('scroll', update);
-      window.removeEventListener('resize', update);
+      window.removeEventListener('resize', measure);
     };
   }, []);
 
@@ -212,7 +211,7 @@ export function AppShell({
   return (
     <div className={`site folio-ui ${motionPaused ? 'motion-paused' : ''}`}>
       <a className="skip-link" href="#main-content">Skip to content</a>
-      <header className={`site-header ${scrolled ? 'is-scrolled' : ''} ${hidden && !mobileNavOpen && !showSearch && !accountMenuOpen ? 'is-hidden' : ''}`}>
+      <header className="site-header">
         <span className="scroll-progress" ref={progressRef} aria-hidden="true" />
         <Link className="wordmark" to="/" aria-label="Voluma home" onClick={(event) => selectNav(event, 'home')}>
           Voluma<i>THE OPEN BOOK LIBRARY</i>

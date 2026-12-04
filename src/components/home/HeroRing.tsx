@@ -1,6 +1,7 @@
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { useContext, useEffect, useRef, type CSSProperties } from 'react';
 import type { BookEntry } from '../../types/book';
 import { BookArtwork } from './BookArtwork';
+import { HomeScrollingContext } from './HomeMotion';
 
 interface HeroRingProps {
   books: readonly BookEntry[];
@@ -18,17 +19,20 @@ interface Drag {
 }
 
 export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
+  const scrolling = useContext(HomeScrollingContext);
   const stageRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const items = useRef<(HTMLDivElement | null)[]>([]);
-  const live = useRef({ books, paused, onOpen, hover: false, focused: false });
+  const live = useRef({ books, paused, scrolling, onOpen, hover: false, focused: false });
   const stepRef = useRef<(direction: number) => void>(() => {});
+  const syncAnimationRef = useRef<() => void>(() => {});
   const suppressClick = useRef(false);
   const count = books.length;
 
   useEffect(() => {
-    live.current = { ...live.current, books, paused, onOpen };
-  }, [books, paused, onOpen]);
+    live.current = { ...live.current, books, paused, scrolling, onOpen };
+    syncAnimationRef.current();
+  }, [books, paused, scrolling, onOpen]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -41,22 +45,34 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
     let velocity = 0;
     let last = 0;
     let animation = 0;
-    let visible = true;
+    let visible = false;
+    let radius = 0;
+    const lighting = new WeakMap<HTMLDivElement, number>();
     let drag: Drag | null = null;
 
     const draw = () => {
-      const width = stage.clientWidth;
-      const radius = Math.max(width < 700 ? 210 : 300, Math.min(520, width * .34));
       track.style.transform = `translateZ(${-radius}px) rotateX(-7deg) rotateY(${angle}deg)`;
       for (let index = 0; index < count; index++) {
         const item = items.current[index];
         if (!item) continue;
         const facing = Math.cos((index * step + angle) * Math.PI / 180);
-        item.style.transform = `rotateY(${index * step}deg) translateZ(${radius}px)`;
-        item.style.setProperty('--f', ((facing + 1) / 2).toFixed(3));
+        const light = Math.round((facing + 1) * 50);
+        if (lighting.get(item) !== light) {
+          lighting.set(item, light);
+          item.style.setProperty('--f', String(light / 100));
+        }
         item.classList.toggle('is-front', facing > .93);
-        item.inert = facing < .15;
+        const inert = facing < .15;
+        if (item.inert !== inert) item.inert = inert;
       }
+    };
+
+    const positionItems = (width: number) => {
+      const nextRadius = Math.max(width < 700 ? 210 : 300, Math.min(520, width * .34));
+      if (nextRadius === radius) return;
+      radius = nextRadius;
+      track.style.setProperty('--ring-radius', `${radius}px`);
+      draw();
     };
 
     stepRef.current = (direction) => {
@@ -70,22 +86,34 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
       }
     };
 
+    const canAnimate = () =>
+      visible && !document.hidden && !drag && !live.current.paused &&
+      !live.current.scrolling && !live.current.focused;
     const frame = (time: number) => {
+      animation = 0;
+      if (!canAnimate()) {
+        last = 0;
+        return;
+      }
       const elapsed = last ? Math.min(.05, (time - last) / 1000) : 0;
       last = time;
-      if (!drag && visible && !document.hidden) {
-        const state = live.current;
-        if (state.paused || state.focused) {
-          velocity = 0;
-        } else {
-          const target = baseSpeed * (state.hover ? .22 : 1);
-          velocity += (target - velocity) * (1 - Math.exp(-elapsed * 2.2));
-          angle += velocity * elapsed;
-          draw();
-        }
-      }
+      const target = baseSpeed * (live.current.hover ? .22 : 1);
+      velocity += (target - velocity) * (1 - Math.exp(-elapsed * 2.2));
+      angle += velocity * elapsed;
+      draw();
       animation = window.requestAnimationFrame(frame);
     };
+    const syncAnimation = () => {
+      if (canAnimate()) {
+        if (!animation) animation = window.requestAnimationFrame(frame);
+      } else {
+        window.cancelAnimationFrame(animation);
+        animation = 0;
+        last = 0;
+        if (live.current.paused || live.current.focused) velocity = 0;
+      }
+    };
+    syncAnimationRef.current = syncAnimation;
 
     const down = (event: PointerEvent) => {
       if (!event.isPrimary || event.button !== 0) return;
@@ -95,11 +123,13 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
         x: event.clientX, time: performance.now(), moved: false,
       };
       velocity = 0;
+      syncAnimation();
     };
     const move = (event: PointerEvent) => {
       if (!drag || drag.id !== event.pointerId) return;
       const total = event.clientX - drag.startX;
-      if (!drag.moved && Math.abs(total) <= 4) return;
+      if (!drag.moved && (Math.abs(total) <= 4 ||
+        (event.pointerType === 'touch' && Math.abs(total) <= Math.abs(event.clientY - drag.startY)))) return;
 
       drag.moved = true;
       if (!stage.hasPointerCapture(event.pointerId)) stage.setPointerCapture(event.pointerId);
@@ -116,6 +146,7 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
       const gesture = drag;
       drag = null;
       velocity = Math.max(-260, Math.min(260, velocity));
+      syncAnimation();
       if (gesture.moved) {
         suppressClick.current = true;
         return;
@@ -134,7 +165,7 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
     };
     const wheel = (event: WheelEvent) => {
       if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
-      if (live.current.paused || live.current.focused) {
+      if (live.current.paused || live.current.scrolling || live.current.focused) {
         angle -= event.deltaX * .16;
         draw();
       } else {
@@ -142,14 +173,15 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
       }
     };
 
-    const resize = new ResizeObserver(draw);
+    const resize = new ResizeObserver(([entry]) => positionItems(entry.contentRect.width));
     resize.observe(stage);
     const intersection = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
+      syncAnimation();
     });
     intersection.observe(stage);
-    draw();
-    animation = window.requestAnimationFrame(frame);
+    positionItems(stage.clientWidth);
+    document.addEventListener('visibilitychange', syncAnimation);
     stage.addEventListener('pointerdown', down);
     stage.addEventListener('pointermove', move);
     stage.addEventListener('pointerup', up);
@@ -161,6 +193,7 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
       window.cancelAnimationFrame(animation);
       resize.disconnect();
       intersection.disconnect();
+      document.removeEventListener('visibilitychange', syncAnimation);
       stage.removeEventListener('pointerdown', down);
       stage.removeEventListener('pointermove', move);
       stage.removeEventListener('pointerup', up);
@@ -168,6 +201,7 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
       stage.removeEventListener('pointerleave', up);
       stage.removeEventListener('wheel', wheel);
       stepRef.current = () => {};
+      syncAnimationRef.current = () => {};
     };
   }, [count]);
 
@@ -178,8 +212,14 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
       aria-label="Featured books carousel"
       onPointerEnter={(event) => { if (event.pointerType !== 'touch') live.current.hover = true; }}
       onPointerLeave={() => { live.current.hover = false; }}
-      onFocus={() => { live.current.focused = true; }}
-      onBlur={(event) => { live.current.focused = event.currentTarget.contains(event.relatedTarget); }}
+      onFocus={() => {
+        live.current.focused = true;
+        syncAnimationRef.current();
+      }}
+      onBlur={(event) => {
+        live.current.focused = event.currentTarget.contains(event.relatedTarget);
+        syncAnimationRef.current();
+      }}
       onKeyDown={(event) => {
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
         event.preventDefault();
@@ -201,7 +241,7 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
             key={book.id}
             data-ring-index={index}
             ref={(element) => { items.current[index] = element; }}
-            style={{ '--f': 0 } as CSSProperties}
+            style={{ '--ring-angle': `${index * 360 / count}deg` } as CSSProperties}
           >
             <BookArtwork book={book} className="ring-book" eager onOpen={onOpen} />
             <span className="ring-label" aria-hidden="true">{book.title} <b>↗</b></span>

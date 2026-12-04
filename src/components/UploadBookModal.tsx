@@ -303,7 +303,7 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
 
   return (
     <div
-      className="voluma-overlay fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-xs"
+      className="voluma-overlay fixed inset-0 flex items-center justify-center p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="upload-modal-title"

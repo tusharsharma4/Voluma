@@ -14,7 +14,6 @@
   --navy: #173a7a;
   --surface: #fffcf6;
   --surface-muted: #e9e7dd;
-  --header-glass: #f5f3edde;
   --button-ink: #232622;
   --button-paper: #fbf9f1;
 }
@@ -29,7 +28,6 @@ html.dark {
   --navy: #759be1;
   --surface: #22251f;
   --surface-muted: #292e25;
-  --header-glass: #181b17ed;
   --button-ink: #ede9dd;
   --button-paper: #22251f;
 }
@@ -54,8 +52,6 @@ html.dark {
 }
 
 .folio-ui .site-header { border-color: var(--line); }
-.folio-ui .site-header.is-scrolled { background: var(--header-glass); }
-.folio-ui .site-header:focus-within { transform: none; }
 .folio-ui .site-header nav :is(a:hover, a[aria-current]) { color: var(--ink); }
 .folio-ui .site-header .header-actions { gap: clamp(.25rem, 1vw, .85rem); }
 .folio-ui .header-actions .icon-button { flex-shrink: 0; color: var(--ink); }
@@ -155,6 +151,8 @@ html.dark {
 .folio-ui .ring-directions .icon-button { background: var(--surface); width: 2rem; height: 2rem; }
 .folio-ui .hero-bottom .underlined { text-transform: none; font-size: .82rem; letter-spacing: 0; }
 .folio-ui .hero-bottom .motion-control:disabled { opacity: .6; }
+.folio-ui .voluma-home .discover { padding-bottom: clamp(1.5rem, 3vw, 2.5rem); }
+.folio-ui .voluma-home-shelves { padding-top: 0; }
 .folio-ui .voluma-home .collection-tools { margin-bottom: 1.75rem; }
 .folio-ui .voluma-home .genre-tabs { display: flex; flex-wrap: wrap; }
 .folio-ui .falling-books-placeholder { height: clamp(15rem, 24vw, 25rem); }
@@ -179,15 +177,25 @@ html.dark {
   .folio-ui .pile-editions { top: 24%; }
   .folio-ui .hero-bottom .underlined { max-width: 60%; font-size: .72rem; }
 }
-.folio-ui .voluma-book-rail { position: relative; margin: 1rem 0 3rem; }
-.folio-ui .voluma-book-rail .hero-rail { position: relative; inset: auto; overflow: hidden; height: auto; padding: 1.5rem 0; }
-.folio-ui .voluma-book-rail .hero-book-wrap { flex: 0 0 clamp(7rem, 13vw, 12rem); }
-.folio-ui .voluma-book-rail .hero-book-wrap .book-object { width: 100%; }
+.folio-ui .voluma-home .showcase { padding-bottom: 0; }
+.folio-ui .voluma-home .featured { padding-top: clamp(1.25rem, 3vw, 2.25rem); }
+.folio-ui .voluma-book-rail { position: relative; margin: clamp(1.25rem, 4vw, 2.75rem) 0 0; }
+.folio-ui .voluma-book-rail .hero-rail { margin: 0; overflow: hidden; height: auto; padding: 1.5rem 0; }
+.folio-ui .voluma-book-rail .rail-track { position: relative; }
+.folio-ui .voluma-book-rail .hero-book-wrap { flex: 0 0 clamp(6rem, 11vw, 9.5rem); height: auto; margin-top: 0; }
+.folio-ui .voluma-book-rail .hero-book-wrap .book-object { width: 100%; height: auto; aspect-ratio: 2 / 3; }
 .folio-ui .voluma-book-rail .rail-group { padding-inline: 1rem; }
 .folio-ui .voluma-book-rail.is-paused .hero-rail,
 .folio-ui .voluma-book-rail .hero-rail:focus-within { overflow-x: auto; }
 .folio-ui .voluma-book-rail.is-paused .rail-track,
 .folio-ui .voluma-book-rail .hero-rail:focus-within .rail-track { animation: none; transform: none; }
+
+.folio-ui [data-viewport-motion]:not([data-motion-visible]) :is(.marquee, .marquee i, .rail-track),
+.folio-ui [data-scroll-active] [data-viewport-motion] :is(.marquee, .marquee i, .rail-track) {
+  animation-play-state: paused;
+}
+.folio-ui [data-viewport-motion]:not([data-motion-visible]) .rail-track { will-change: auto; }
+.folio-ui [data-scroll-active] [data-reveal].in { transition-duration: 0s; transition-delay: 0s; }
 .folio-ui .voluma-book-rail.is-paused [aria-hidden="true"].rail-group,
 .folio-ui .voluma-book-rail .hero-rail:focus-within [aria-hidden="true"].rail-group { display: none; }
 .folio-ui .voluma-catalog-heading { display: flex; align-items: end; flex-wrap: wrap; justify-content: space-between; gap: 1rem; padding: 1.25rem 0 2rem; margin-bottom: 1rem; border-bottom: 1px solid var(--line); }

@@ -948,7 +948,7 @@ export function BookDetailsView({
       {/* Clean 2D Standard Reader Drawer */}
       {isQuickReadOpen && (
         <div
-          className="voluma-overlay fixed inset-0 z-50 flex justify-end backdrop-blur-xs"
+          className="voluma-overlay fixed inset-0 flex justify-end backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           aria-label={`Standard Reader: ${book.title}`}

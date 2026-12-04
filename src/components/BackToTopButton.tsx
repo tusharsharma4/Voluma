@@ -10,21 +10,29 @@ export function BackToTopButton({ onScrollToTop, showAfterPixels }: BackToTopBut
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
+    let showAt = Infinity;
+    let wasVisible: boolean | undefined;
     const updateVisibility = () => {
+      const nextVisible = window.scrollY >= showAt;
+      if (nextVisible === wasVisible) return;
+      wasVisible = nextVisible;
+      setVisible(nextVisible);
+    };
+    const measure = () => {
       const scrollableHeight = document.documentElement.scrollHeight - window.innerHeight;
-      const threshold = Math.min(scrollableHeight / 2, showAfterPixels ?? Infinity);
-      setVisible(scrollableHeight > 0 && window.scrollY >= threshold);
+      showAt = scrollableHeight > 0 ? Math.min(scrollableHeight / 2, showAfterPixels ?? Infinity) : Infinity;
+      updateVisibility();
     };
 
-    updateVisibility();
+    measure();
     window.addEventListener('scroll', updateVisibility, { passive: true });
-    window.addEventListener('resize', updateVisibility);
-    const observer = new ResizeObserver(updateVisibility);
+    window.addEventListener('resize', measure);
+    const observer = new ResizeObserver(measure);
     observer.observe(document.body);
 
     return () => {
       window.removeEventListener('scroll', updateVisibility);
-      window.removeEventListener('resize', updateVisibility);
+      window.removeEventListener('resize', measure);
       observer.disconnect();
     };
   }, [showAfterPixels]);

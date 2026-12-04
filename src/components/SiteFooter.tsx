@@ -29,7 +29,6 @@ export function SiteFooter({ onOpenPrivacySettings, beforeLinks }: SiteFooterPro
       </div>
       <div className="footer-bottom">
         <span>© {new Date().getFullYear()} Voluma</span>
-        <a href="#main-content">Back to top ↑</a>
       </div>
     </footer>
   );

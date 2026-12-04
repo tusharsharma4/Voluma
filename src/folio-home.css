@@ -1041,6 +1041,7 @@
   top: 0;
   width: 152px;
   height: 228px;
+  transform: rotateY(var(--ring-angle)) translateZ(var(--ring-radius, 300px));
   transform-style: preserve-3d;
 }
 .folio-ui .ring-item .book-object {

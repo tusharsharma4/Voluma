@@ -100,7 +100,7 @@ export function DimensionalRail({ books, onOpen, paused }: Pick<LibraryShowcaseP
   const titles = books.slice(0, 8);
   if (titles.length === 0) return null;
   return (
-    <section className={`voluma-book-rail ${paused ? 'is-paused' : ''}`} aria-label="Explore the dimensional book rail">
+    <section className={`voluma-book-rail ${paused ? 'is-paused' : ''}`} aria-label="Explore the dimensional book rail" data-viewport-motion>
       <div className="hero-rail">
         <div className="rail-track">
           {[0, 1].map((copy) => (

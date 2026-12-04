@@ -65,7 +65,10 @@ html.dark {
 .voluma-missing { min-height: 52vh; }
 .voluma-missing .voluma-display-title { font-style: italic; }
 
-.voluma-overlay { background: #20231e91; }
+.voluma-overlay {
+  z-index: 1100;
+  background: #20231e91;
+}
 
 .voluma-dialog,
 .voluma-reader-opening {

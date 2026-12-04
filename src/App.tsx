@@ -1287,15 +1287,7 @@ export default function App() {
           />
           <DiscoverBooks books={CUSTOM_BOOKS.slice(0, 8)} paused={motionPaused} onOpen={openBookDetails} />
 
-          <section className="collection section-pad" aria-labelledby="home-collection-title">
-            <div className="section-title" data-reveal>
-              <div>
-                <span className="eyebrow">01 / The library</span>
-                <h2 id="home-collection-title">A good place<br />to get <em>lost.</em></h2>
-              </div>
-              <p>Free classics, fresh perspectives, and a place to pick up where you left off.</p>
-              <span className="small-stamp">HAND<br />PICKED<span>✳</span>WITH CARE</span>
-            </div>
+          <section className="collection section-pad voluma-home-shelves" aria-label="Library shelves">
             <div className="collection-tools">
               <div className="genre-tabs" role="group" aria-label="Browse by genre">
                 <button type="button" className="active" onClick={() => updateLibraryParams({ tab: 'all-books', genre: 'All', subject: '', q: '' })}>

@@ -74,7 +74,7 @@ export function PrivacyPreferencesModal({
 
   return (
     <div
-      className="voluma-overlay fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-xs"
+      className="voluma-overlay fixed inset-0 flex items-center justify-center p-4 backdrop-blur-xs"
       onClick={onClose}
     >
       <div
