@@ -37,6 +37,14 @@ export function FilterBar({
             </button>
           ))}
         </nav>
+        <label className="voluma-mobile-genres">
+          <span className="sr-only">Filter by genre</span>
+          <select value={selectedGenre} onChange={(event) => onSelectGenre(genres.find((genre) => genre === event.target.value) ?? 'All')}>
+            {genres.map((genre) => (
+              <option key={genre} value={genre}>{genre === 'All' ? `All books (${count})` : genre}</option>
+            ))}
+          </select>
+        </label>
         <button
           type="button"
           className="text-button search-toggle"

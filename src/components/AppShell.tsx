@@ -121,6 +121,7 @@ export function AppShell({
       if ((event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey)) ||
         (event.key === '/' && !isInput)) {
         event.preventDefault();
+        setMobileNavOpen(false);
         setShowSearch(true);
         searchInputRef.current?.focus();
       } else if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('[role="dialog"],dialog[open]')) {
@@ -249,10 +250,18 @@ export function AppShell({
           >
             Reading room
           </Link>
+          <Link
+            to="/?tab=saved"
+            className="voluma-mobile-nav-link"
+            aria-current={location.pathname === '/' && activeNav === 'saved' ? 'page' : undefined}
+            onClick={(event) => selectNav(event, 'saved')}
+          >
+            Saved books
+          </Link>
           <span className="nav-indicator" ref={indicatorRef} aria-hidden="true" />
         </nav>
         <div className="header-actions">
-          <button ref={searchToggleRef} type="button" className="icon-button" aria-label="Search books" aria-expanded={showSearch} aria-controls="voluma-search" onClick={() => setShowSearch((value) => !value)}>
+          <button ref={searchToggleRef} type="button" className="icon-button" aria-label="Search books" aria-expanded={showSearch} aria-controls="voluma-search" onClick={() => { setMobileNavOpen(false); setShowSearch((value) => !value); }}>
             <Search size={19} />
           </button>
           <Link to="/?tab=saved" className="icon-button saved-nav" aria-label={`Saved books, ${savedCount}`} onClick={(event) => selectNav(event, 'saved')}>
@@ -342,14 +351,14 @@ export function AppShell({
                     onClick={() => void signInWithGoogle()}
                     title="Sign in with Google"
                     aria-label="Sign in with Google"
-                    className="inline-flex h-8 cursor-pointer items-center justify-center gap-2 rounded-full border border-[#d0c4be]/60 bg-white px-2.5 text-xs font-medium text-[#1c1c18] shadow-xs transition-colors hover:bg-[#f7f3ed] sm:px-3 dark:border-[#322d27] dark:bg-[#221f1b] dark:text-[#f4efe6] dark:hover:bg-[#28241f]"
+                    className="voluma-sign-in inline-flex h-8 cursor-pointer items-center justify-center gap-2 rounded-full border border-[#d0c4be]/60 bg-white px-2.5 text-xs font-medium text-[#1c1c18] shadow-xs transition-colors hover:bg-[#f7f3ed] sm:px-3 dark:border-[#322d27] dark:bg-[#221f1b] dark:text-[#f4efe6] dark:hover:bg-[#28241f]"
                   >
                     <GoogleMark />
                     <span className="hidden whitespace-nowrap sm:inline">Sign in</span>
                   </button>
                 ))}
             </div>
-          <button type="button" className="icon-button menu-button" aria-label="Toggle navigation" aria-expanded={mobileNavOpen} aria-controls="voluma-navigation" onClick={() => { setShowSearch(false); setMobileNavOpen((value) => !value); }}>
+          <button type="button" className="icon-button menu-button" aria-label="Toggle navigation" aria-expanded={mobileNavOpen} aria-controls="voluma-navigation" onClick={() => { setShowSearch(false); setAccountMenuOpen(false); setMobileNavOpen((value) => !value); }}>
             {mobileNavOpen ? <X size={19} /> : <Menu size={19} />}
           </button>
         </div>

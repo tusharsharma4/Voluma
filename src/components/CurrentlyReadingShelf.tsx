@@ -309,7 +309,7 @@ function SpineShelfBookCard({
             : 'pointer-events-none opacity-0 [transform:rotateY(72deg)]'
             }`}
         >
-          <div className="relative aspect-[1/1.5] w-[144px] shrink-0 overflow-hidden rounded-r-[4px] rounded-l-[2px] bg-[#f1ede7] shadow-[0_18px_36px_-10px_rgba(28,25,23,0.38)] dark:bg-[#221f1b] dark:shadow-[0_18px_36px_-10px_rgba(0,0,0,0.65)]">
+          <div className="voluma-current-cover relative aspect-[1/1.5] w-[144px] shrink-0 overflow-hidden rounded-r-[4px] rounded-l-[2px] bg-[#f1ede7] shadow-[0_18px_36px_-10px_rgba(28,25,23,0.38)] dark:bg-[#221f1b] dark:shadow-[0_18px_36px_-10px_rgba(0,0,0,0.65)]">
             {showImage ? (
               <img
                 src={book.coverUrl}
@@ -338,7 +338,7 @@ function SpineShelfBookCard({
             )}
           </div>
 
-          <div className="flex h-[216px] min-w-[168px] flex-1 flex-col justify-between py-0.5 pr-1">
+          <div className="voluma-current-copy flex h-[216px] min-w-[168px] flex-1 flex-col justify-between py-0.5 pr-1">
             <div>
               <h3 className="font-editorial line-clamp-2 text-[16px] leading-snug font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
                 {book.title}
@@ -400,7 +400,7 @@ export function CurrentlyReadingShelf({
   badgeByBookId,
   onSelectBook,
   title = 'Currently Reading',
-  subtitle = 'Hover any spine to turn out its cover and reading progress, or click to continue',
+  subtitle = 'Select a spine to see its cover and reading progress.',
   showHeader = true,
   actionLabel,
   onAction,

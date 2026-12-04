@@ -66,7 +66,10 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
     };
 
     const positionItems = (width: number) => {
-      const nextRadius = Math.max(width < 700 ? 210 : 300, Math.min(520, width * .34));
+      const compact = window.matchMedia('(max-width: 760px)').matches;
+      const nextRadius = compact
+        ? width * .425
+        : Math.max(width < 700 ? 210 : 300, Math.min(520, width * .34));
       if (nextRadius === radius) return;
       radius = nextRadius;
       track.style.setProperty('--ring-radius', `${radius}px`);

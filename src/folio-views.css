@@ -123,6 +123,18 @@ html.dark .voluma-edition-action.is-danger { color: #ff9f95; }
 
 .voluma-consent h2 { font: 400 1.4rem/1.13 var(--serif); }
 
+@media (max-width: 760px) {
+  .voluma-book-stage { padding: 1rem; }
+  .voluma-book-copy .voluma-display-title { font-size: clamp(2rem, 9vw, 3rem); }
+  .voluma-doc-toc ul { display: flex; flex-wrap: wrap; gap: .25rem .5rem; border-left: none; }
+  .voluma-doc-toc ul button { padding-inline: .5rem; min-height: 2rem; }
+  .voluma-upload :is(input:not([type="checkbox"]), textarea, select) { min-width: 0; font-size: 1rem; }
+}
+
+@media (max-width: 380px) {
+  .voluma-source-modes { grid-template-columns: minmax(0, 1fr); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .voluma-dialog *, .voluma-edition-action { transition-duration: .01ms !important; }
 }

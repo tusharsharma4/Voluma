@@ -53,6 +53,8 @@ html.dark {
 
 .folio-ui .site-header { border-color: var(--line); }
 .folio-ui .site-header nav :is(a:hover, a[aria-current]) { color: var(--ink); }
+.folio-ui .voluma-mobile-nav-link,
+.folio-ui .voluma-mobile-genres { display: none; }
 .folio-ui .site-header .header-actions { gap: clamp(.25rem, 1vw, .85rem); }
 .folio-ui .header-actions .icon-button { flex-shrink: 0; color: var(--ink); }
 .voluma-theme-glyph { display: inline-grid; place-items: center; }
@@ -251,3 +253,127 @@ html.dark {
 @media (max-width: 1050px) { .folio-ui .voluma-catalog-shelves { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .folio-ui .voluma-catalog-shelves { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 540px) { .folio-ui .voluma-catalog-shelves { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+@media (max-width: 760px) {
+  .folio-ui .site-header {
+    --header-target: clamp(2.25rem, 10vw, 2.75rem);
+    height: auto;
+    min-height: 4.25rem;
+    gap: .35rem;
+    padding-inline: clamp(.65rem, 3.8vw, 1.25rem);
+  }
+
+  .folio-ui .site-header .wordmark { font-size: clamp(1.65rem, 7vw, 2.25rem); }
+  .folio-ui .site-header .header-actions { gap: 0; }
+  .folio-ui .site-header .header-actions :is(.icon-button, .voluma-sign-in) {
+    min-width: var(--header-target);
+    min-height: var(--header-target);
+    height: var(--header-target);
+  }
+  .folio-ui .site-header .header-actions .icon-button { width: var(--header-target); }
+  .folio-ui .site-header .header-actions .voluma-account-trigger { width: auto; }
+  .folio-ui .site-header .header-actions .saved-nav { display: none; }
+  .folio-ui .site-header nav.mobile-open {
+    inset: 100% 0 auto;
+    gap: 0;
+    padding: .45rem clamp(.75rem, 4vw, 1.5rem) .65rem;
+    background: var(--surface);
+  }
+  .folio-ui .site-header nav.mobile-open a {
+    display: flex;
+    align-items: center;
+    min-height: 2.75rem;
+    padding: .4rem .6rem;
+    color: var(--ink);
+    font-size: 1rem;
+  }
+  .folio-ui .site-header nav.mobile-open a[aria-current] {
+    box-shadow: inset 2px 0 var(--red);
+    background: var(--surface-muted);
+  }
+
+  .folio-ui .voluma-search { inset: 100% 0 auto; width: auto; padding: .45rem .75rem; }
+  .folio-ui .search-field { min-width: 0; gap: .6rem; }
+  .folio-ui input[type="search"] { min-width: 0; font-size: 1rem; }
+
+  .folio-ui .voluma-home .hero { min-height: 0; padding-bottom: 1.25rem; }
+  .folio-ui .hero-copy { padding: clamp(1.5rem, 6vw, 3rem) 1rem 0; }
+  .folio-ui .hero .eyebrow { font-size: .625rem; }
+  .folio-ui .hero-script { margin: 1rem 0 .05rem; font-size: clamp(1.9rem, 7.5vw, 3rem); }
+  .folio-ui .hero h1 { font-size: clamp(2.6rem, 11vw, 5rem); line-height: .98; text-wrap: balance; }
+  .folio-ui .hero-description { max-width: 36ch; margin: .9rem auto 1rem; color: var(--muted); font-size: .9rem; line-height: 1.55; }
+  .folio-ui .hero-description br { display: none; }
+  .folio-ui .hero-ctas { flex-wrap: wrap; gap: .45rem .85rem; }
+  .folio-ui .hero-ctas :is(.button, .underlined) { min-height: 44px; font-size: .75rem; gap: .45rem; }
+  .folio-ui .hero-ring {
+    --ring-book-width: clamp(2.6rem, 15.5vw, 6rem);
+    height: clamp(9.5rem, 42vw, 16.5rem);
+    margin-top: .75rem;
+  }
+  .folio-ui .hero-ring .ring-item,
+  .folio-ui .hero-ring .ring-item .book-object {
+    width: var(--ring-book-width);
+    height: calc(var(--ring-book-width) * 1.5);
+  }
+  .folio-ui .hero-ring .ring-item { left: calc(var(--ring-book-width) * -.5); }
+  .folio-ui .hero-ring-track { top: clamp(.8rem, 4vw, 2rem); }
+  .folio-ui .hero-ring-floor { top: 59%; height: 35%; }
+  .folio-ui .hero-bottom { position: static; margin: .4rem 1rem 0; justify-content: center; text-align: center; }
+  .folio-ui .hero-bottom .underlined { max-width: 100%; font-size: .78rem; text-wrap: balance; }
+
+  .folio-ui .voluma-home-shelves .genre-tabs,
+  .folio-ui .voluma-collection-filters .genre-tabs { display: none; }
+  .folio-ui .voluma-mobile-genres { display: block; min-width: 0; }
+  .folio-ui .voluma-home-shelves .collection-tools {
+    border-bottom: none;
+    margin-bottom: 1rem;
+  }
+  .folio-ui .voluma-home-shelves .voluma-mobile-genres { width: 100%; }
+  .folio-ui :is(.voluma-mobile-genres, .voluma-catalog-sort) select {
+    width: 100%;
+    min-height: 44px;
+    border: 1px solid var(--line);
+    border-radius: .3rem;
+    padding-inline: .6rem;
+    background: var(--surface);
+    color: var(--ink);
+    font-size: 1rem;
+    letter-spacing: normal;
+  }
+  .folio-ui .voluma-collection-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content 2.75rem;
+    gap: .5rem;
+    align-items: center;
+  }
+  .folio-ui .voluma-collection-filters .collection-tools { display: contents; }
+  .folio-ui .voluma-collection-filters .voluma-mobile-genres { grid-area: 1 / 1; }
+  .folio-ui .voluma-collection-filters .catalog-meta { grid-area: 1 / 2; padding: 0; }
+  .folio-ui .voluma-collection-filters .search-toggle {
+    grid-area: 1 / 3;
+    display: grid;
+    place-items: center;
+    min-height: 44px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: .3rem;
+    background: var(--surface);
+  }
+  .folio-ui .voluma-collection-filters .search-row { grid-column: 1 / -1; padding: .5rem 0; }
+  .folio-ui .voluma-catalog-sort > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .folio-ui .voluma-catalog-sort select { max-width: none; padding-right: 1.5rem; }
+  .folio-ui .voluma-catalog-heading { padding-block: .6rem 1.05rem; margin-bottom: .75rem; }
+  .folio-ui .voluma-catalog-results { margin-top: 1rem; }
+  .folio-ui .voluma-shelf-bookmark { width: 2.25rem; height: 2.25rem; }
+  .folio-ui .voluma-current-cover { width: min(144px, 42%); }
+  .folio-ui .voluma-current-copy { min-width: 0; }
+  .folio-ui .site-footer .footer-top { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+  .folio-ui .site-footer .footer-top > p { max-width: none; }
+}
+
+@media (max-width: 350px) {
+  .folio-ui .voluma-collection-filters { grid-template-columns: minmax(0, 1fr) 2.75rem; }
+  .folio-ui .voluma-collection-filters .catalog-meta { grid-area: 2 / 1 / auto / -1; justify-content: start; }
+  .folio-ui .voluma-collection-filters .search-toggle { grid-area: 1 / 2; }
+  .folio-ui .voluma-collection-filters .search-row { grid-row: 3; }
+}

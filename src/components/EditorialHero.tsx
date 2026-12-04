@@ -34,7 +34,7 @@ export function EditorialHero({
           <p className="hero-script">Where books</p>
           <h1 id="voluma-hero-title">COME TO LIFE.</h1>
           <p className="hero-description">
-            Over 100 free classics, plus a shelf for your own books.<br />
+            Over 100 free classics, plus a shelf for your own books.<br />{' '}
             Open a PDF or TXT and read it in an interactive 3D book.
           </p>
           <div className="hero-ctas">

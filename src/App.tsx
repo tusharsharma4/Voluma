@@ -1234,6 +1234,20 @@ export default function App() {
                   </button>
                 ))}
               </div>
+              <label className="voluma-mobile-genres">
+                <span className="sr-only">Browse by genre</span>
+                <select
+                  value=""
+                  onChange={(event) => {
+                    const genre = BOOK_GENRES.find((entry) => entry === event.target.value) ?? 'All';
+                    updateLibraryParams({ tab: 'all-books', genre, subject: '', q: '' });
+                  }}
+                >
+                  <option value="" disabled>Browse by genre</option>
+                  <option value="All">All books ({TOP_100_BOOKS.length})</option>
+                  {BOOK_GENRES.map((genre) => <option key={genre} value={genre}>{genre}</option>)}
+                </select>
+              </label>
             </div>
             <div className="flex flex-col gap-10 pb-6">
             {allCurrentlyReadingBooks.length > 0 && (

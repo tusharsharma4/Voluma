@@ -705,6 +705,7 @@
 }
 @media (max-width:760px) {
   .folio-ui .site-header nav {
+    position: absolute;
     top: 100%;
     gap: 20px;
   }

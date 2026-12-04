@@ -400,13 +400,13 @@ export function BookDetailsView({
                 }
               }}
               aria-label={`Inspect and open ${book.title} in 3D viewer`}
-              className="group relative my-2 cursor-pointer focus:outline-none"
+              className="group relative my-2 w-full max-w-56 cursor-pointer focus:outline-none sm:max-w-64"
               style={{ perspective: '1000px' }}
             >
               <div className="absolute -bottom-7 left-1/2 h-9 w-48 -translate-x-1/2 rounded-full bg-[#1c1c18]/25 blur-xl transition-all duration-300 group-hover:w-56 group-hover:bg-[#1c1c18]/35 dark:bg-black/60" />
 
               <div
-                className="relative flex aspect-[2/3] w-56 overflow-hidden rounded-r-lg rounded-l-xs shadow-2xl transition-transform duration-300 ease-out sm:w-64"
+                className="relative flex aspect-[2/3] w-full overflow-hidden rounded-r-lg rounded-l-xs shadow-2xl transition-transform duration-300 ease-out"
                 style={{
                   transform: coverTilt.active
                     ? `rotateX(${coverTilt.rx.toFixed(2)}deg) rotateY(${coverTilt.ry.toFixed(2)}deg) translateY(-6px)`
@@ -898,16 +898,16 @@ export function BookDetailsView({
             </button>
           </div>
 
-          <div className="relative px-4 pt-4 pb-2 sm:px-6">
-            <div className="relative z-10 grid grid-cols-2 items-end gap-6 md:grid-cols-4">
+          <div className="relative px-1 pt-4 pb-2 sm:px-6">
+            <div className="relative z-10 grid grid-cols-2 items-end gap-3 sm:gap-6 md:grid-cols-4">
               {relatedBooks.map((rel) => (
                 <Link
                   key={rel.id}
                   to={`/book/${rel.id}`}
                   onClick={() => onSelectBook?.(rel)}
-                  className="group flex flex-col items-center focus:outline-none"
+                  className="group flex min-w-0 flex-col items-center focus:outline-none"
                 >
-                  <div className="relative flex h-52 w-36 overflow-hidden rounded shadow-md transition-transform duration-300 group-hover:-translate-y-2">
+                  <div className="relative flex aspect-[9/13] w-full max-w-36 overflow-hidden rounded shadow-md transition-transform duration-300 group-hover:-translate-y-2">
                     <div className="z-10 h-full w-3 shrink-0 bg-black/35" />
                     {rel.coverUrl ? (
                       <img
@@ -923,8 +923,8 @@ export function BookDetailsView({
                     )}
                     <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
                   </div>
-                  <div className="mt-1 h-2 w-32 rounded-full bg-[#1c1c18]/25 blur-[2px] dark:bg-black/55" />
-                  <div className="mt-3 max-w-[160px] text-center">
+                  <div className="mt-1 h-2 w-full max-w-32 rounded-full bg-[#1c1c18]/25 blur-[2px] dark:bg-black/55" />
+                  <div className="mt-3 w-full max-w-[160px] text-center">
                     <h4 className="font-editorial truncate text-[16px] font-semibold text-[#1c1c18] transition-colors group-hover:text-[#7d562d] dark:text-[#f4efe6] dark:group-hover:text-[#f0bd8b]">
                       {rel.title}
                     </h4>
