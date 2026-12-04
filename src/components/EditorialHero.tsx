@@ -186,22 +186,15 @@ export function EditorialHero({
               type="button"
               tabIndex={isVisible ? 0 : -1}
               aria-hidden={!isVisible}
-              aria-label={
-                isCenter
-                  ? `Open ${book.title} by ${book.author}`
-                  : `Focus ${book.title} by ${book.author}`
-              }
-              onClick={() => {
-                if (didDragRef.current) {
+              aria-label={`Open ${book.title} by ${book.author}`}
+              onClick={(event) => {
+                if (didDragRef.current && event.detail > 0) {
                   didDragRef.current = false;
                   return;
                 }
-                if (isCenter) {
-                  onOpenBook?.(book);
-                  navigate(`/book/${book.id}`);
-                } else {
-                  setActiveIndex(idx);
-                }
+                if (!isVisible) return;
+                onOpenBook?.(book);
+                navigate(`/book/${book.id}`);
               }}
               style={{
                 zIndex,
