@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "./folio-chrome.css";
+@import "./voluma-skin.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 

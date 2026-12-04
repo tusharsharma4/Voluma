@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import {
-  BookOpen,
-  BookText,
   Bookmark,
   FileUp,
-  Library,
   LogOut,
+  Menu,
+  Pause,
+  Play,
   Moon,
   Search,
   Shield,
@@ -13,7 +13,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import type { BookEntry, LastReadProgress } from '../types/book';
 import type { SiteTheme } from '../utils/readingStorage';
@@ -32,32 +32,14 @@ interface AppShellProps {
   continueProgress: LastReadProgress | null;
   authNotice: string | null;
   onDismissAuthNotice: () => void;
+  savedCount: number;
+  motionPaused: boolean;
+  reducedMotion: boolean;
+  onToggleMotion: () => void;
   isOffline?: boolean;
   onOpenPrivacySettings?: () => void;
   footer: ReactNode;
   children: ReactNode;
-}
-
-function VolumaMark({ className = 'h-8 w-8' }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" className={className}>
-      <rect
-        x="2"
-        y="2"
-        width="60"
-        height="60"
-        rx="14"
-        fill="#1c1c18"
-        stroke="#3b352f"
-        strokeWidth="2"
-      />
-      <path d="M11 21L32 25L53 21V47L32 51L11 47V21Z" fill="#7d562d" />
-      <path d="M14 17C21 16 27 18 32 22V47C27 44 21 43 14 44V17Z" fill="#fdf9f3" />
-      <path d="M50 17C43 16 37 18 32 22V47C37 44 43 43 50 44V17Z" fill="#efe6d8" />
-      <path d="M32 22V47" stroke="#c7baa9" strokeWidth="1.6" strokeLinecap="round" />
-      <path d="M38 14H44V29L41 26.2L38 29V14Z" fill="#d4a373" />
-    </svg>
-  );
 }
 
 function GoogleMark() {
@@ -95,309 +77,189 @@ export function AppShell({
   continueProgress,
   authNotice,
   onDismissAuthNotice,
+  savedCount,
+  motionPaused,
+  reducedMotion,
+  onToggleMotion,
   isOffline = false,
   onOpenPrivacySettings,
   footer,
   children,
 }: AppShellProps) {
+  const location = useLocation();
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchToggleRef = useRef<HTMLButtonElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const indicatorRef = useRef<HTMLSpanElement>(null);
+  const progressRef = useRef<HTMLSpanElement>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const [sidebarHovered, setSidebarHovered] = useState(false);
-
-  const isSidebarExpanded = sidebarHovered;
-
+  const [showSearch, setShowSearch] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const [hidden, setHidden] = useState(false);
   const { user, loading: authLoading, signInWithGoogle, signOutUser } = useAuth();
 
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      const isInput =
-        target?.tagName === 'INPUT' ||
-        target?.tagName === 'TEXTAREA' ||
-        target?.tagName === 'SELECT';
+    if (showSearch) searchInputRef.current?.focus();
+  }, [showSearch]);
 
-      if ((event.key === 'k' || event.key === 'K') && (event.metaKey || event.ctrlKey)) {
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target;
+      const isInput = target instanceof HTMLElement &&
+        (target.matches('input, textarea, select') || target.isContentEditable);
+      if ((event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey)) ||
+        (event.key === '/' && !isInput)) {
         event.preventDefault();
+        setShowSearch(true);
         searchInputRef.current?.focus();
-        return;
-      }
-      if (event.key === '/' && !isInput) {
-        event.preventDefault();
-        searchInputRef.current?.focus();
-      } else if (event.key === 'Escape') {
+      } else if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('[role="dialog"],dialog[open]')) {
         setAccountMenuOpen(false);
+        setMobileNavOpen(false);
+        if (showSearch) {
+          setShowSearch(false);
+          if (document.activeElement === searchInputRef.current) searchToggleRef.current?.focus();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [showSearch]);
 
   useEffect(() => {
     if (!accountMenuOpen) return;
     const handleOutside = (event: MouseEvent) => {
-      if (accountMenuRef.current && !accountMenuRef.current.contains(event.target as Node)) {
-        setAccountMenuOpen(false);
-      }
+      if (!accountMenuRef.current?.contains(event.target as Node)) setAccountMenuOpen(false);
     };
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [accountMenuOpen]);
 
-  const navItems: ReadonlyArray<{
-    id: ShellNavKey;
-    label: string;
-    Icon: typeof BookOpen;
-  }> = [
-      { id: 'home', label: 'Home', Icon: BookOpen },
-      { id: 'my-library', label: 'My Library', Icon: Library },
-      { id: 'all-books', label: 'All Books', Icon: BookText },
-      { id: 'saved', label: 'Saved', Icon: Bookmark },
-    ];
+  useEffect(() => {
+    let last = window.scrollY;
+    let frame = 0;
+    const update = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        const y = window.scrollY;
+        setScrolled(y > 30);
+        setHidden(y > 420 && y > last + 4);
+        const extent = document.documentElement.scrollHeight - window.innerHeight;
+        if (progressRef.current) {
+          progressRef.current.style.transform = `scaleX(${extent > 0 ? y / extent : 0})`;
+        }
+        last = y;
+      });
+    };
+    const resize = new ResizeObserver(update);
+    resize.observe(document.body);
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      resize.disconnect();
+      window.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+  }, []);
 
-  const continuePct =
-    continueProgress && continueProgress.totalPages > 0
-      ? Math.min(100, Math.round((continueProgress.currentPage / continueProgress.totalPages) * 100))
-      : 0;
+  const moveIndicator = (target?: HTMLElement) => {
+    const nav = navRef.current;
+    const indicator = indicatorRef.current;
+    if (!nav || !indicator) return;
+    const selected = target ?? nav.querySelector<HTMLElement>('[aria-current="page"]');
+    indicator.style.opacity = selected ? '1' : '0';
+    if (selected) {
+      const bounds = selected.getBoundingClientRect();
+      indicator.style.width = `${bounds.width}px`;
+      indicator.style.transform = `translateX(${bounds.left - nav.getBoundingClientRect().left}px)`;
+    }
+  };
+
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const resize = new ResizeObserver(() => moveIndicator());
+    resize.observe(nav);
+    for (const link of nav.querySelectorAll('a')) resize.observe(link);
+    moveIndicator();
+    return () => resize.disconnect();
+  }, [activeNav, location.pathname, mobileNavOpen]);
+
+  const navItems: ReadonlyArray<{ id: ShellNavKey; label: string; href: string }> = [
+    { id: 'home', label: 'Home', href: '/' },
+    { id: 'all-books', label: 'All Books', href: '/?tab=all-books' },
+    { id: 'my-library', label: 'My Library', href: '/?tab=my-library' },
+  ];
+  const selectNav = (event: ReactMouseEvent<HTMLAnchorElement>, id: ShellNavKey) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey ||
+      event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    setMobileNavOpen(false);
+    setShowSearch(false);
+    onSelectNav(id);
+  };
   const continueHref = continueProgress
     ? `/read/${continueBook.id}?page=${Math.max(1, continueProgress.currentPage)}`
     : `/book/${continueBook.id}`;
-
-  const safePhotoUrl =
-    user?.photoURL && /^https:\/\//i.test(user.photoURL) ? user.photoURL : null;
-  const userInitial =
-    user?.displayName?.charAt(0).toUpperCase() ||
-    user?.email?.charAt(0).toUpperCase() ||
-    'V';
+  const safePhotoUrl = user?.photoURL && /^https:\/\//i.test(user.photoURL) ? user.photoURL : null;
+  const userInitial = user?.displayName?.charAt(0).toUpperCase() || user?.email?.charAt(0).toUpperCase() || 'V';
+  const onHome = location.pathname === '/' && activeNav === 'home';
 
   return (
-    <div className="min-h-screen bg-[#fdf9f3] text-[#1c1c18] dark:bg-[#141210] dark:text-[#f4efe6]">
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:rounded-full focus:bg-[#1c1c18] focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-[#fdf9f3] focus:shadow-lg dark:focus:bg-[#f4efe6] dark:focus:text-[#141210]"
-      >
-        Skip to main content
-      </a>
-
-      {/* Collapsible Left Sidebar (Desktop >= 1024px: closed icon rail by default, opens on hover) */}
-      <aside
-        onMouseEnter={() => setSidebarHovered(true)}
-        onMouseLeave={() => setSidebarHovered(false)}
-        onFocus={() => setSidebarHovered(true)}
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-            setSidebarHovered(false);
-          }
-        }}
-        className={`fixed top-0 left-0 z-40 hidden h-screen flex-col justify-between overflow-x-hidden border-r border-[#d0c4be]/45 bg-white px-3 py-5 transition-[width,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:flex dark:border-[#322d27] dark:bg-[#1c1a17] ${isSidebarExpanded
-          ? 'w-60 shadow-[12px_0_36px_-10px_rgba(28,25,23,0.14)] dark:shadow-[12px_0_36px_-10px_rgba(0,0,0,0.65)]'
-          : 'w-[72px]'
-          }`}
-      >
-        <div className="flex flex-col gap-6">
-          <button
-            type="button"
-            onClick={() => onSelectNav('home')}
-            title={isSidebarExpanded ? undefined : 'Voluma Home'}
-            className="flex items-center gap-3 rounded-lg pl-[8px] text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7d562d]"
-          >
-            <VolumaMark className="h-8 w-8 shrink-0" />
-            <span
-              className={`font-editorial text-[20px] font-semibold tracking-tight whitespace-nowrap text-[#1c1c18] transition-all duration-200 dark:text-[#f4efe6] ${isSidebarExpanded ? 'w-auto opacity-100' : 'w-0 overflow-hidden opacity-0'
-                }`}
+    <div className={`site folio-ui ${motionPaused ? 'motion-paused' : ''}`}>
+      <a className="skip-link" href="#main-content">Skip to content</a>
+      <header className={`site-header ${scrolled ? 'is-scrolled' : ''} ${hidden && !mobileNavOpen && !showSearch && !accountMenuOpen ? 'is-hidden' : ''}`}>
+        <span className="scroll-progress" ref={progressRef} aria-hidden="true" />
+        <Link className="wordmark" to="/" aria-label="Voluma home" onClick={(event) => selectNav(event, 'home')}>
+          Voluma<i>THE OPEN BOOK LIBRARY</i>
+        </Link>
+        <nav id="voluma-navigation" ref={navRef} className={mobileNavOpen ? 'mobile-open' : ''} aria-label="Main navigation" onPointerLeave={() => moveIndicator()} onBlur={() => moveIndicator()}>
+          {navItems.map(({ id, label, href }) => (
+            <Link
+              key={id}
+              to={href}
+              aria-current={location.pathname === '/' && activeNav === id ? 'page' : undefined}
+              onPointerEnter={(event) => moveIndicator(event.currentTarget)}
+              onFocus={(event) => moveIndicator(event.currentTarget)}
+              onClick={(event) => selectNav(event, id)}
             >
-              Voluma<span className="text-[#7d562d] dark:text-[#f0bd8b]">.</span>
-            </span>
-          </button>
-
-          <nav aria-label="Primary sidebar navigation" className="flex flex-col gap-1.5">
-            {navItems.map(({ id, label, Icon }) => {
-              const active = activeNav === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  title={isSidebarExpanded ? undefined : label}
-                  aria-label={label}
-                  aria-current={active ? 'page' : undefined}
-                  onClick={() => onSelectNav(id)}
-                  className={`flex h-11 cursor-pointer items-center gap-3 rounded-full pl-[15px] pr-3 text-left text-[13px] transition-all ${active
-                    ? 'bg-[#f1ede7] font-semibold text-[#1c1c18] shadow-[0_1px_3px_rgba(28,25,23,0.06)] dark:bg-[#28241f] dark:text-[#f4efe6]'
-                    : 'font-medium text-[#4d4540] hover:bg-[#f7f3ed] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:bg-[#221f1b] dark:hover:text-[#f4efe6]'
-                    }`}
-                >
-                  <Icon className="h-[18px] w-[18px] shrink-0" />
-                  <span
-                    className={`whitespace-nowrap transition-opacity duration-200 ${isSidebarExpanded ? 'opacity-100' : 'pointer-events-none w-0 overflow-hidden opacity-0'
-                      }`}
-                  >
-                    {label}
-                  </span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Bottom Dock: Continue Reading + Account & Theme */}
-        <div className="flex flex-col gap-3">
+              {label}
+            </Link>
+          ))}
           <Link
-            to={continueHref}
-            title={
-              isSidebarExpanded
-                ? undefined
-                : `${continueProgress ? 'Continue' : 'Featured'}: ${continueBook.title}`
-            }
-            className={`block rounded-xl border border-[#d0c4be]/35 bg-[#f7f3ed] shadow-[0_2px_8px_rgba(28,25,23,0.04)] transition-colors hover:bg-[#f1ede7] dark:border-[#322d27] dark:bg-[#221f1b] dark:hover:bg-[#28241f] ${isSidebarExpanded ? 'p-3' : 'p-2'
-              }`}
+            to="/currently-reading"
+            aria-current={location.pathname === '/currently-reading' ? 'page' : undefined}
+            onPointerEnter={(event) => moveIndicator(event.currentTarget)}
+            onFocus={(event) => moveIndicator(event.currentTarget)}
+            onClick={() => setMobileNavOpen(false)}
           >
-            <div className={`flex items-center ${isSidebarExpanded ? 'mb-2.5 gap-2.5' : 'justify-center'}`}>
-              <div
-                className="flex h-10 w-7 shrink-0 items-center justify-center overflow-hidden rounded-xs shadow-xs"
-                style={{ backgroundColor: continueBook.accentColor || '#ffdcbd' }}
-              >
-                {continueBook.coverUrl ? (
-                  <img
-                    src={continueBook.coverUrl}
-                    alt=""
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <BookOpen className="h-3.5 w-3.5 text-white" />
-                )}
-              </div>
-              {isSidebarExpanded && (
-                <div className="min-w-0 flex-1">
-                  <p className="text-[10px] font-bold tracking-widest uppercase text-[#7d562d] dark:text-[#f0bd8b]">
-                    {continueProgress ? 'Continue' : 'Featured'}
-                  </p>
-                  <p className="truncate text-[13px] font-medium text-[#1c1c18] dark:text-[#f4efe6]">
-                    {continueBook.title}
-                  </p>
-                </div>
-              )}
-            </div>
-            <div
-              className={`h-1.5 w-full overflow-hidden rounded-full bg-[#e6e2dc] dark:bg-[#322d27] ${isSidebarExpanded ? '' : 'mt-2'
-                }`}
-            >
-              <div
-                className="h-full rounded-full bg-[#7d562d] transition-all dark:bg-[#f0bd8b]"
-                style={{ width: `${Math.max(continueProgress ? 6 : 0, continuePct)}%` }}
-              />
-            </div>
-            {isSidebarExpanded && (
-              <div className="mt-1.5 flex items-center justify-between text-[11px] font-medium text-[#4d4540] dark:text-[#b5aba0]">
-                <span>
-                  {continueProgress
-                    ? `Page ${continueProgress.currentPage} of ${continueProgress.totalPages}`
-                    : 'Open in 3D'}
-                </span>
-                <span className="font-semibold text-[#7d562d] dark:text-[#f0bd8b]">
-                  {continueProgress ? `${continuePct}%` : 'Start'}
-                </span>
-              </div>
-            )}
+            Reading room
           </Link>
-        </div>
-      </aside>
-
-      {/* Main Content Wrapper */}
-      <div className="flex min-h-screen flex-col lg:pl-[72px]">
-        {/* Top Fixed Utility Header */}
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-[#d0c4be]/35 bg-[#f7f3ed]/90 px-4 backdrop-blur-xl sm:px-8 dark:border-[#322d27] dark:bg-[#1c1a17]/90">
-          {/* Mobile Brand Mark */}
-          <button
-            type="button"
-            onClick={() => onSelectNav('home')}
-            className="flex items-center gap-2 text-left sm:hidden"
-          >
-            <VolumaMark className="h-7 w-7" />
-            <span className="font-editorial text-lg font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
-              Voluma<span className="text-[#7d562d] dark:text-[#f0bd8b]">.</span>
-            </span>
+          <span className="nav-indicator" ref={indicatorRef} aria-hidden="true" />
+        </nav>
+        <div className="header-actions">
+          <button ref={searchToggleRef} type="button" className="icon-button" aria-label="Search books" aria-expanded={showSearch} aria-controls="voluma-search" onClick={() => setShowSearch((value) => !value)}>
+            <Search size={19} />
           </button>
-
-          {/* Segmented Control Switcher (Tablet & Desktop) */}
-          <div className="hidden items-center rounded-full border border-[#d0c4be]/25 bg-[#f1ede7] p-1 shadow-inner sm:inline-flex dark:border-[#322d27] dark:bg-[#28241f]">
-            {(
-              [
-                { id: 'home', label: 'Shelves' },
-                { id: 'all-books', label: 'All Books' },
-              ] as const
-            ).map((tab) => {
-              const active = activeNav === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => onSelectNav(tab.id)}
-                  className={`cursor-pointer rounded-full px-3.5 py-1 text-[13px] transition-all ${active
-                    ? 'bg-white font-semibold text-[#1c1c18] shadow-[0_2px_4px_rgba(28,25,23,0.06)] dark:bg-[#1c1a17] dark:text-[#f4efe6]'
-                    : 'font-medium text-[#4d4540] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:text-[#f4efe6]'
-                    }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={onOpenUpload}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1 text-[13px] font-medium text-[#4d4540] transition-all hover:bg-white/70 hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:bg-[#1c1a17]/70 dark:hover:text-[#f4efe6]"
-            >
-              <FileUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Upload PDF / TXT</span>
+          <Link to="/?tab=saved" className="icon-button saved-nav" aria-label={`Saved books, ${savedCount}`} onClick={(event) => selectNav(event, 'saved')}>
+            <Bookmark size={18} />{savedCount > 0 && <i className="dot-count">{savedCount}</i>}
+          </Link>
+          <button type="button" className="icon-button" aria-label="Upload PDF or TXT" title="Upload PDF or TXT" onClick={() => { setShowSearch(false); setMobileNavOpen(false); onOpenUpload(); }}>
+            <FileUp size={18} />
+          </button>
+          <button type="button" className="icon-button" aria-label={siteTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={onToggleSiteTheme}>
+            {siteTheme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+          {!onHome && !reducedMotion && (
+            <button type="button" className="icon-button voluma-inline-motion" aria-label={motionPaused ? 'Play motion' : 'Pause motion'} onClick={onToggleMotion}>
+              {motionPaused ? <Play size={16} /> : <Pause size={16} />}
             </button>
-          </div>
-
-          {/* Search Pill + Theme Toggle & Google Sign-In Controls */}
-          <div className="flex flex-1 items-center justify-end gap-2 sm:max-w-lg sm:gap-2.5">
-            <div className="relative max-w-xs flex-1">
-              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#7e7570] dark:text-[#a19589]" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                inputMode="search"
-                enterKeyHint="search"
-                value={searchQuery}
-                onChange={(e) => onSearchChange(e.target.value)}
-                placeholder="Search in Voluma..."
-                aria-label="Search books by title, author, or genre"
-                className="w-full appearance-none rounded-full border border-[#d0c4be]/50 bg-white py-1.5 pr-11 pl-9 text-xs text-[#1c1c18] shadow-[inset_0_1px_2px_rgba(28,25,23,0.04)] placeholder:text-[#7e7570] focus:ring-1 focus:ring-[#7d562d] focus:outline-none sm:py-2 sm:text-[13px] dark:border-[#322d27] dark:bg-[#141210] dark:text-[#f4efe6] dark:placeholder:text-[#8c8177] dark:focus:ring-[#f0bd8b] [&::-webkit-search-cancel-button]:hidden"
-              />
-              {searchQuery ? (
-                <button
-                  type="button"
-                  onClick={() => onSearchChange('')}
-                  aria-label="Clear search"
-                  className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full p-1 text-[#7e7570] hover:text-[#1c1c18] dark:text-[#a19589] dark:hover:text-[#f4efe6]"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              ) : (
-                <span className="pointer-events-none absolute top-1/2 right-2.5 hidden -translate-y-1/2 rounded border border-[#d0c4be]/40 bg-[#f1ede7] px-1.5 py-0.5 text-[10px] font-medium text-[#7e7570] sm:inline-block dark:border-[#322d27] dark:bg-[#28241f] dark:text-[#a19589]">
-                  ⌘K
-                </span>
-              )}
-            </div>
-
-            {/* Top Navbar Theme Toggle & Google Account Controls */}
-            <button
-              type="button"
-              onClick={onToggleSiteTheme}
-              title={siteTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              aria-label={siteTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#d0c4be]/55 bg-white text-[#4d4540] shadow-xs transition-colors hover:bg-[#f1ede7] hover:text-[#1c1c18] dark:border-[#322d27] dark:bg-[#221f1b] dark:text-[#b5aba0] dark:hover:bg-[#28241f] dark:hover:text-[#f4efe6]"
-            >
-              {siteTheme === 'dark' ? (
-                <Sun className="h-4 w-4" />
-              ) : (
-                <Moon className="h-4 w-4" />
-              )}
-            </button>
-
-            <div ref={accountMenuRef} className="relative flex shrink-0 items-center">
+          )}
+            <div ref={accountMenuRef} className="voluma-account">
               {!authLoading &&
                 (user ? (
                   <>
@@ -406,7 +268,7 @@ export function AppShell({
                       onClick={() => setAccountMenuOpen((prev) => !prev)}
                       title={user.displayName ?? 'Reader account'}
                       aria-label="Open reader account menu"
-                      className="flex h-8 cursor-pointer items-center gap-2 rounded-full border border-[#d0c4be]/55 bg-white pr-1 pl-1 shadow-xs transition-colors hover:bg-[#f7f3ed] sm:pr-3 dark:border-[#322d27] dark:bg-[#221f1b] dark:hover:bg-[#28241f]"
+                      className="icon-button voluma-account-trigger"
                     >
                       {safePhotoUrl ? (
                         <img
@@ -426,7 +288,7 @@ export function AppShell({
                     </button>
 
                     {accountMenuOpen && (
-                      <div className="absolute top-10 right-0 z-50 w-52 rounded-xl border border-[#d0c4be]/50 bg-white py-1.5 shadow-xl dark:border-[#322d27] dark:bg-[#221f1b]">
+                      <div className="voluma-account-panel">
                         <div className="border-b border-[#d0c4be]/30 px-3.5 py-2 dark:border-[#322d27]">
                           <p className="truncate text-xs font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
                             {user.displayName ?? 'Reader'}
@@ -477,81 +339,42 @@ export function AppShell({
                   </button>
                 ))}
             </div>
-          </div>
-        </header>
+          <button type="button" className="icon-button menu-button" aria-label="Toggle navigation" aria-expanded={mobileNavOpen} aria-controls="voluma-navigation" onClick={() => { setShowSearch(false); setMobileNavOpen((value) => !value); }}>
+            {mobileNavOpen ? <X size={19} /> : <Menu size={19} />}
+          </button>
+        </div>
+        <div id="voluma-search" className={`search-row voluma-search ${showSearch ? 'visible' : ''}`}>
+          <label className="search-field">
+            <Search size={17} aria-hidden="true" />
+            <input ref={searchInputRef} type="search" value={searchQuery} onChange={(event) => onSearchChange(event.target.value)} placeholder="Search the shelves" aria-label="Search books by title, author, or genre" />
+          </label>
+          {searchQuery && <button type="button" className="text-button" onClick={() => { onSearchChange(''); searchInputRef.current?.focus(); }}>Clear</button>}
+          <button type="button" className="icon-button" aria-label="Close search" onClick={() => { setShowSearch(false); searchToggleRef.current?.focus(); }}><X size={18} /></button>
+        </div>
+      </header>
 
-        {isOffline && (
-          <div
-            role="status"
-            className="border-b border-[#d0c4be]/40 bg-[#ffdcbd]/45 px-4 py-2 text-xs text-[#2c1600] sm:px-8 dark:border-[#322d27] dark:bg-[#7d562d]/25 dark:text-[#ffdcbd]"
-          >
-            <div className="flex items-center gap-2">
-              <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>
-                You appear offline. Locally cached books and uploaded PDF/TXT files remain readable.
-              </span>
-            </div>
-          </div>
-        )}
+      {isOffline && (
+        <div className="notice voluma-notice" role="status">
+          <WifiOff size={16} aria-hidden="true" />
+          You appear offline. Locally cached books and uploaded PDF/TXT files remain readable.
+        </div>
+      )}
+      {authNotice && (
+        <div className="notice voluma-notice" role="status">
+          <span>{authNotice}</span>
+          <button type="button" className="icon-button" onClick={onDismissAuthNotice} aria-label="Dismiss notice"><X size={16} /></button>
+        </div>
+      )}
 
-        {authNotice && (
-          <div className="border-b border-[#d0c4be]/40 bg-white px-4 py-2.5 text-xs text-[#4d4540] sm:px-8 dark:border-[#322d27] dark:bg-[#1c1a17] dark:text-[#b5aba0]">
-            <div className="flex items-center justify-between gap-4">
-              <span>{authNotice}</span>
-              <button
-                type="button"
-                onClick={onDismissAuthNotice}
-                aria-label="Dismiss notice"
-                className="rounded-full p-1 hover:text-[#1c1c18] dark:hover:text-[#f4efe6]"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        <main
-          id="main-content"
-          tabIndex={-1}
-          className="flex-1 px-4 pt-6 pb-24 focus:outline-none sm:px-8 sm:pt-8 lg:pb-12"
-        >
-          {children}
-        </main>
-
-        <div className="pb-16 lg:pb-0">{footer}</div>
-      </div>
-
-      {/* Mobile & Tablet Bottom Navigation (< 1024px) */}
-      <nav
-        aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-around border-t border-[#d0c4be]/45 bg-white/95 px-2 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] backdrop-blur-lg lg:hidden dark:border-[#322d27] dark:bg-[#1c1a17]/95"
-      >
-        {navItems.map(({ id, label, Icon }) => {
-          const active = activeNav === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onSelectNav(id)}
-              className={`flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-[10px] font-medium transition-colors ${active
-                ? 'text-[#7d562d] dark:text-[#f0bd8b]'
-                : 'text-[#4d4540] dark:text-[#b5aba0]'
-                }`}
-            >
-              <Icon className="h-4 w-4" />
-              <span>{label}</span>
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          onClick={onOpenUpload}
-          className="flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1 text-[10px] font-medium text-[#4d4540] dark:text-[#b5aba0]"
-        >
-          <FileUp className="h-4 w-4" />
-          <span>Upload</span>
-        </button>
-      </nav>
+      <main id="main-content" tabIndex={-1} className={onHome ? 'voluma-main voluma-home' : 'voluma-main'}>
+        {children}
+      </main>
+      {continueProgress && !onHome && (
+        <Link className="voluma-continue text-button" to={continueHref}>
+          Continue reading <span>{continueBook.title}</span>
+        </Link>
+      )}
+      {footer}
     </div>
   );
 }

@@ -27,6 +27,7 @@ import { CUSTOM_BOOKS } from './data/customBooks';
 import { TOP_100_BOOKS } from './data/top100Books';
 import { getSiteBaseUrl, useSEO } from './hooks/useSEO';
 import { useArchiveSearch } from './hooks/useArchiveSearch';
+import { useLibraryMotion } from './hooks/useLibraryMotion';
 import { useSmoothScroll } from './hooks/useSmoothScroll';
 import { logConsentedPageView } from './lib/firebase';
 import { deleteCachedBook, setCachedBook } from './services/bookLoader';
@@ -483,6 +484,7 @@ function BookReaderRoute({
 }
 
 export default function App() {
+  const { motionPaused, reducedMotion, toggleMotion } = useLibraryMotion();
   const { user, authNotice, clearAuthNotice } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -1646,6 +1648,10 @@ export default function App() {
           }
         }}
         onOpenUpload={() => setIsUploadOpen(true)}
+        savedCount={savedSet.size}
+        motionPaused={motionPaused}
+        reducedMotion={reducedMotion}
+        onToggleMotion={toggleMotion}
         searchQuery={searchQuery}
         onSearchChange={(val) => updateLibraryParams({ q: val })}
         siteTheme={siteTheme}
