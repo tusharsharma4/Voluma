@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUpRight, BookOpen, Pause, Play } from 'lucide-react';
+import { ArrowDown, ArrowUpRight, BookOpen } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { BookEntry, LastReadProgress } from '../types/book';
 import { HeroRing } from './home/HeroRing';
@@ -10,8 +10,6 @@ interface EditorialHeroProps {
   onOpenPdf: () => void;
   onBrowse: () => void;
   motionPaused: boolean;
-  reducedMotion: boolean;
-  onToggleMotion: () => void;
 }
 
 const marqueeLines = [
@@ -23,7 +21,7 @@ const marqueeLines = [
 
 export function EditorialHero({
   spotlightBooks, lastRead, onOpenBook, onOpenPdf, onBrowse,
-  motionPaused, reducedMotion, onToggleMotion,
+  motionPaused,
 }: EditorialHeroProps) {
   const featured = spotlightBooks[0];
   const resume = featured && lastRead?.bookId === featured.id ? lastRead : null;
@@ -59,16 +57,6 @@ export function EditorialHero({
               Continue reading {featured.title}
             </Link>
           ) : <span>CURATED WITH CURIOSITY. READ WITH FEELING.</span>}
-          <button
-            type="button"
-            className="motion-control"
-            onClick={onToggleMotion}
-            aria-pressed={motionPaused}
-            disabled={reducedMotion}
-          >
-            {motionPaused ? <Play size={12} /> : <Pause size={12} />}
-            {reducedMotion ? 'REDUCED MOTION' : motionPaused ? 'PLAY MOTION' : 'PAUSE MOTION'}
-          </button>
         </div>
       </section>
       <div className="manifesto-bar" aria-label={marqueeLines[0]} data-viewport-motion>

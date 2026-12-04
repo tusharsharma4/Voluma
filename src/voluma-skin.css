@@ -55,6 +55,29 @@ html.dark {
 .folio-ui .site-header nav :is(a:hover, a[aria-current]) { color: var(--ink); }
 .folio-ui .site-header .header-actions { gap: clamp(.25rem, 1vw, .85rem); }
 .folio-ui .header-actions .icon-button { flex-shrink: 0; color: var(--ink); }
+.voluma-theme-glyph { display: inline-grid; place-items: center; }
+.voluma-theme-glyph > span { grid-area: 1 / 1; }
+.voluma-theme-glyph-out { opacity: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .folio-ui:not(.motion-paused) .voluma-theme-glyph[data-animated] .voluma-theme-glyph-out {
+    animation: theme-glyph-out 160ms ease-in both;
+  }
+  .folio-ui:not(.motion-paused) .voluma-theme-glyph[data-animated] .voluma-theme-glyph-in {
+    animation: theme-glyph-in 220ms var(--ease) both;
+  }
+}
+
+@keyframes theme-glyph-out {
+  from { opacity: 1; transform: rotate(0) scale(1); }
+  to { opacity: 0; transform: rotate(35deg) scale(.65); }
+}
+
+@keyframes theme-glyph-in {
+  from { opacity: 0; transform: rotate(-35deg) scale(.65); }
+  to { opacity: 1; transform: rotate(0) scale(1); }
+}
+
 .folio-ui .site-header .wordmark { color: var(--ink); white-space: nowrap; }
 .folio-ui .voluma-account { position: relative; display: flex; flex-shrink: 0; }
 .folio-ui .voluma-account-trigger { width: auto; min-width: 2.3rem; gap: .35rem; padding-inline: .35rem; }
@@ -103,9 +126,6 @@ html.dark {
 .folio-ui .site-footer .footer-bottom { align-items: baseline; }
 .folio-ui .voluma-footer-name:hover { color: inherit; }
 
-@media (max-width: 1050px) {
-  .folio-ui .voluma-inline-motion { display: none; }
-}
 @media (max-width: 760px) {
   .folio-ui .site-header .header-actions { gap: .15rem; }
   .folio-ui .site-header .header-actions .icon-button { min-width: 2rem; width: 2rem; min-height: 2rem; height: 2rem; }
@@ -141,16 +161,7 @@ html.dark {
 .folio-ui .idea-card { text-align: left; }
 .folio-ui .idea-quote { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .folio-ui .idea-foot b { overflow-wrap: anywhere; }
-.folio-ui .ring-directions {
-  position: absolute;
-  inset: auto 4% 3% auto;
-  z-index: 4;
-  display: flex;
-  gap: .35rem;
-}
-.folio-ui .ring-directions .icon-button { background: var(--surface); width: 2rem; height: 2rem; }
 .folio-ui .hero-bottom .underlined { text-transform: none; font-size: .82rem; letter-spacing: 0; }
-.folio-ui .hero-bottom .motion-control:disabled { opacity: .6; }
 .folio-ui .voluma-home .discover { padding-bottom: clamp(1.5rem, 3vw, 2.5rem); }
 .folio-ui .voluma-home-shelves { padding-top: 0; }
 .folio-ui .voluma-home .collection-tools { margin-bottom: 1.75rem; }
@@ -160,7 +171,6 @@ html.dark {
 .folio-ui .pile-editions summary { cursor: pointer; font-size: .8rem; }
 .folio-ui .pile-editions ul { max-height: 10rem; overflow: auto; background: #282b25; padding: .5rem .75rem; }
 .folio-ui .pile-editions button { color: #f4f0e5; text-align: left; padding-block: .25rem; }
-.folio-ui .motion-control { color: var(--ink); }
 .folio-ui.motion-paused .hero-ring-track { will-change: auto; }
 .folio-ui.motion-paused .showcase .shelf-slot { animation: none; opacity: 1; transform: none; }
 .dark .folio-ui .manifesto-bar { background: #2c3027; color: var(--ink); }
@@ -173,7 +183,6 @@ html.dark {
 .dark .folio-ui .hero-ring-floor { background: radial-gradient(ellipse at center, #000a, #0004 48%, transparent 72%); }
 
 @media (max-width: 760px) {
-  .folio-ui .ring-directions { bottom: 0; }
   .folio-ui .pile-editions { top: 24%; }
   .folio-ui .hero-bottom .underlined { max-width: 60%; font-size: .72rem; }
 }
@@ -191,7 +200,7 @@ html.dark {
 .folio-ui .voluma-book-rail .hero-rail:focus-within .rail-track { animation: none; transform: none; }
 
 .folio-ui [data-viewport-motion]:not([data-motion-visible]) :is(.marquee, .marquee i, .rail-track),
-.folio-ui [data-scroll-active] [data-viewport-motion] :is(.marquee, .marquee i, .rail-track) {
+.folio-ui [data-scroll-active] [data-viewport-motion] .rail-track {
   animation-play-state: paused;
 }
 .folio-ui [data-viewport-motion]:not([data-motion-visible]) .rail-track { will-change: auto; }

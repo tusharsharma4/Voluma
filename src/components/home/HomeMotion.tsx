@@ -1,6 +1,4 @@
-import { createContext, useEffect, useRef, useState, type ReactNode } from 'react';
-
-export const HomeScrollingContext = createContext(false);
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 export function HomeMotion({ children, paused }: { children: ReactNode; paused: boolean }) {
   const root = useRef<HTMLDivElement>(null);
@@ -87,9 +85,5 @@ export function HomeMotion({ children, paused }: { children: ReactNode; paused: 
     };
   }, [paused]);
 
-  return (
-    <HomeScrollingContext.Provider value={scrolling}>
-      <div ref={root} data-scroll-active={scrolling ? '' : undefined}>{children}</div>
-    </HomeScrollingContext.Provider>
-  );
+  return <div ref={root} data-scroll-active={scrolling ? '' : undefined}>{children}</div>;
 }

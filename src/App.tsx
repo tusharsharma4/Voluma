@@ -1,5 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { flushSync } from 'react-dom';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Route,
   Routes,
@@ -63,12 +62,9 @@ import {
   readLastProgress,
   readProgressMap,
   readSavedBookIds,
-  readSiteTheme,
   writeLastProgress,
   writeProgressMap,
   writeSavedBookIds,
-  writeSiteTheme,
-  type SiteTheme,
 } from './utils/readingStorage';
 import {
   applyConsentPreferences,
@@ -487,7 +483,7 @@ function BookReaderRoute({
 }
 
 export default function App() {
-  const { motionPaused, reducedMotion, toggleMotion } = useLibraryMotion();
+  const motionPaused = useLibraryMotion();
   const { user, authNotice, clearAuthNotice } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -495,7 +491,6 @@ export default function App() {
   const isReadRoute = Boolean(useMatch('/read/:bookId'));
   const isDetailsRoute = Boolean(useMatch('/book/:bookId'));
 
-  const [siteTheme, setSiteTheme] = useState<SiteTheme>(() => readSiteTheme());
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [isQuickReadOpen, setIsQuickReadOpen] = useState(false);
   const [consent, setConsent] = useState<CookieConsentPreferences | null>(() => readStoredConsent());
@@ -633,12 +628,6 @@ export default function App() {
     },
     [location.pathname, navigate, searchParams, setSearchParams]
   );
-
-  // Sync HTML .dark class with siteTheme state
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', siteTheme === 'dark');
-    writeSiteTheme(siteTheme);
-  }, [siteTheme]);
 
   // Restore locally uploaded PDF/TXT editions from IndexedDB on mount
   useEffect(() => {
@@ -1089,58 +1078,6 @@ export default function App() {
     [user, findBookById]
   );
 
-  const handleToggleSiteTheme = useCallback(
-    (event?: MouseEvent<HTMLButtonElement>) => {
-      const nextTheme: SiteTheme = siteTheme === 'dark' ? 'light' : 'dark';
-      const prefersReducedMotion =
-        typeof window !== 'undefined' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-      const doc = document as Document & {
-        startViewTransition?: (callback: () => void) => { ready: Promise<void> };
-      };
-
-      if (!doc.startViewTransition || prefersReducedMotion) {
-        setSiteTheme(nextTheme);
-        return;
-      }
-
-      const rect = event?.currentTarget?.getBoundingClientRect();
-      const x =
-        rect && rect.width > 0 ? rect.left + rect.width / 2 : window.innerWidth / 2;
-      const y =
-        rect && rect.height > 0 ? rect.top + rect.height / 2 : 0;
-      const endRadius = Math.hypot(
-        Math.max(x, window.innerWidth - x),
-        Math.max(y, window.innerHeight - y)
-      );
-
-      const transition = doc.startViewTransition(() => {
-        flushSync(() => {
-          setSiteTheme(nextTheme);
-        });
-        document.documentElement.classList.toggle('dark', nextTheme === 'dark');
-      });
-
-      void transition.ready.then(() => {
-        document.documentElement.animate(
-          {
-            clipPath: [
-              `circle(0px at ${x}px ${y}px)`,
-              `circle(${endRadius}px at ${x}px ${y}px)`,
-            ],
-          },
-          {
-            duration: 550,
-            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-            pseudoElement: '::view-transition-new(root)',
-          }
-        );
-      });
-    },
-    [siteTheme]
-  );
-
   const spotlightBooks = useMemo(() => {
     const customIds = new Set(CUSTOM_BOOKS.map((b) => b.id));
     const list: BookEntry[] = [];
@@ -1274,7 +1211,7 @@ export default function App() {
   const libraryHomeElement = (
     <div className="w-full">
       {showShelvesHome ? (
-        <HomeMotion paused={motionPaused}>
+        <HomeMotion key={location.key} paused={motionPaused}>
           <EditorialHero
             spotlightBooks={spotlightBooks}
             onOpenPdf={() => setIsUploadOpen(true)}
@@ -1282,8 +1219,6 @@ export default function App() {
             onOpenBook={openBookDetails}
             onBrowse={() => updateLibraryParams({ tab: 'all-books', genre: 'All', q: '', subject: '' })}
             motionPaused={motionPaused}
-            reducedMotion={reducedMotion}
-            onToggleMotion={toggleMotion}
           />
           <DiscoverBooks books={CUSTOM_BOOKS.slice(0, 8)} paused={motionPaused} onOpen={openBookDetails} />
 
@@ -1669,12 +1604,8 @@ export default function App() {
         onOpenUpload={() => setIsUploadOpen(true)}
         savedCount={savedSet.size}
         motionPaused={motionPaused}
-        reducedMotion={reducedMotion}
-        onToggleMotion={toggleMotion}
         searchQuery={searchQuery}
         onSearchChange={(val) => updateLibraryParams({ q: val })}
-        siteTheme={siteTheme}
-        onToggleSiteTheme={handleToggleSiteTheme}
         continueBook={featuredBook}
         continueProgress={
           progressMap[String(featuredBook.id)] ??

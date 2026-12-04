@@ -103,14 +103,6 @@
   letter-spacing: 1.1px;
   color: #77796f;
 }
-.folio-ui .motion-control {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 8px;
-  letter-spacing: 1px;
-  padding: 8px 0;
-}
 .folio-ui .manifesto-bar {
   display: flex;
   align-items: center;
@@ -734,9 +726,6 @@
     left: 5%;
     right: 5%;
   }
-  .folio-ui .motion-control {
-    font-size: 7px;
-  }
   .folio-ui .manifesto-bar {
     padding: 19px 5%;
     gap: 16px;
@@ -1164,13 +1153,6 @@
   font-size: 20px;
   display: inline-block;
   animation: spin 9s linear infinite;
-}
-.folio-ui .manifesto-bar:hover .marquee {
-  animation-play-state: paused;
-}
-.folio-ui .motion-paused .marquee,
-.folio-ui .motion-paused .marquee i {
-  animation-play-state: paused;
 }
 @keyframes marquee{to{transform:translateX(-50%)}}
 @keyframes spin{to{transform:rotate(360deg)}}

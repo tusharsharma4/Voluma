@@ -4,8 +4,6 @@ import {
   FileUp,
   LogOut,
   Menu,
-  Pause,
-  Play,
   Moon,
   Search,
   Shield,
@@ -16,7 +14,7 @@ import {
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import type { BookEntry, LastReadProgress } from '../types/book';
-import type { SiteTheme } from '../utils/readingStorage';
+import { writeSiteTheme } from '../utils/readingStorage';
 
 export type ShellNavKey = 'home' | 'my-library' | 'all-books' | 'saved';
 
@@ -26,16 +24,12 @@ interface AppShellProps {
   onOpenUpload: () => void;
   searchQuery: string;
   onSearchChange: (value: string) => void;
-  siteTheme: SiteTheme;
-  onToggleSiteTheme: (event?: ReactMouseEvent<HTMLButtonElement>) => void;
   continueBook: BookEntry;
   continueProgress: LastReadProgress | null;
   authNotice: string | null;
   onDismissAuthNotice: () => void;
   savedCount: number;
   motionPaused: boolean;
-  reducedMotion: boolean;
-  onToggleMotion: () => void;
   isOffline?: boolean;
   onOpenPrivacySettings?: () => void;
   footer: ReactNode;
@@ -71,16 +65,12 @@ export function AppShell({
   onOpenUpload,
   searchQuery,
   onSearchChange,
-  siteTheme,
-  onToggleSiteTheme,
   continueBook,
   continueProgress,
   authNotice,
   onDismissAuthNotice,
   savedCount,
   motionPaused,
-  reducedMotion,
-  onToggleMotion,
   isOffline = false,
   onOpenPrivacySettings,
   footer,
@@ -93,10 +83,31 @@ export function AppShell({
   const navRef = useRef<HTMLElement>(null);
   const indicatorRef = useRef<HTMLSpanElement>(null);
   const progressRef = useRef<HTMLSpanElement>(null);
+  const themeFrame = useRef(0);
+  const themeChanged = useRef(false);
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const { user, loading: authLoading, signInWithGoogle, signOutUser } = useAuth();
+
+  useEffect(() => () => {
+    window.cancelAnimationFrame(themeFrame.current);
+    document.documentElement.classList.remove('theme-switching');
+  }, []);
+
+  const toggleTheme = () => {
+    const root = document.documentElement;
+    root.classList.add('theme-switching');
+    const nextDark = root.classList.toggle('dark');
+    themeChanged.current = true;
+    setDark(nextDark);
+    writeSiteTheme(nextDark ? 'dark' : 'light');
+    window.cancelAnimationFrame(themeFrame.current);
+    themeFrame.current = window.requestAnimationFrame(() => {
+      themeFrame.current = window.requestAnimationFrame(() => root.classList.remove('theme-switching'));
+    });
+  };
 
   useEffect(() => {
     if (showSearch) searchInputRef.current?.focus();
@@ -250,14 +261,14 @@ export function AppShell({
           <button type="button" className="icon-button" aria-label="Upload PDF or TXT" title="Upload PDF or TXT" onClick={() => { setShowSearch(false); setMobileNavOpen(false); onOpenUpload(); }}>
             <FileUp size={18} />
           </button>
-          <button type="button" className="icon-button" aria-label={siteTheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} onClick={onToggleSiteTheme}>
-            {siteTheme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+          <button type="button" className="icon-button" aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme}>
+            <span key={Number(dark)} className="voluma-theme-glyph" data-animated={themeChanged.current ? '' : undefined} aria-hidden="true">
+              {themeChanged.current && (
+                <span className="voluma-theme-glyph-out">{dark ? <Moon size={18} /> : <Sun size={18} />}</span>
+              )}
+              <span className="voluma-theme-glyph-in">{dark ? <Sun size={18} /> : <Moon size={18} />}</span>
+            </span>
           </button>
-          {!onHome && !reducedMotion && (
-            <button type="button" className="icon-button voluma-inline-motion" aria-label={motionPaused ? 'Play motion' : 'Pause motion'} onClick={onToggleMotion}>
-              {motionPaused ? <Play size={16} /> : <Pause size={16} />}
-            </button>
-          )}
             <div ref={accountMenuRef} className="voluma-account">
               {!authLoading &&
                 (user ? (

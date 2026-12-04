@@ -1,7 +1,6 @@
-import { useContext, useEffect, useRef, type CSSProperties } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import type { BookEntry } from '../../types/book';
 import { BookArtwork } from './BookArtwork';
-import { HomeScrollingContext } from './HomeMotion';
 
 interface HeroRingProps {
   books: readonly BookEntry[];
@@ -19,20 +18,19 @@ interface Drag {
 }
 
 export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
-  const scrolling = useContext(HomeScrollingContext);
   const stageRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const items = useRef<(HTMLDivElement | null)[]>([]);
-  const live = useRef({ books, paused, scrolling, onOpen, hover: false, focused: false });
+  const live = useRef({ books, paused, onOpen, hover: false });
   const stepRef = useRef<(direction: number) => void>(() => {});
   const syncAnimationRef = useRef<() => void>(() => {});
   const suppressClick = useRef(false);
   const count = books.length;
 
   useEffect(() => {
-    live.current = { ...live.current, books, paused, scrolling, onOpen };
+    live.current = { ...live.current, books, paused, onOpen };
     syncAnimationRef.current();
-  }, [books, paused, scrolling, onOpen]);
+  }, [books, paused, onOpen]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -86,9 +84,13 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
       }
     };
 
+    const hasKeyboardFocus = () => {
+      const active = document.activeElement;
+      return active !== null && stage.contains(active) && active.matches(':focus-visible');
+    };
+
     const canAnimate = () =>
-      visible && !document.hidden && !drag && !live.current.paused &&
-      !live.current.scrolling && !live.current.focused;
+      visible && !document.hidden && !drag && !live.current.paused && !hasKeyboardFocus();
     const frame = (time: number) => {
       animation = 0;
       if (!canAnimate()) {
@@ -110,10 +112,22 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
         window.cancelAnimationFrame(animation);
         animation = 0;
         last = 0;
-        if (live.current.paused || live.current.focused) velocity = 0;
+        if (live.current.paused || hasKeyboardFocus()) velocity = 0;
       }
     };
     syncAnimationRef.current = syncAnimation;
+
+    const refreshVisibility = () => {
+      const bounds = stage.getBoundingClientRect();
+      visible = bounds.height > 0 && bounds.bottom > 0 && bounds.top < window.innerHeight;
+      syncAnimation();
+    };
+    const resetDrag = () => {
+      if (!drag) return;
+      drag = null;
+      velocity = 0;
+      syncAnimation();
+    };
 
     const down = (event: PointerEvent) => {
       if (!event.isPrimary || event.button !== 0) return;
@@ -165,7 +179,7 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
     };
     const wheel = (event: WheelEvent) => {
       if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
-      if (live.current.paused || live.current.scrolling || live.current.focused) {
+      if (live.current.paused || hasKeyboardFocus()) {
         angle -= event.deltaX * .16;
         draw();
       } else {
@@ -181,24 +195,33 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
     });
     intersection.observe(stage);
     positionItems(stage.clientWidth);
-    document.addEventListener('visibilitychange', syncAnimation);
+    refreshVisibility();
+    document.addEventListener('visibilitychange', refreshVisibility);
+    window.addEventListener('pageshow', refreshVisibility);
+    window.addEventListener('focus', refreshVisibility);
+    window.addEventListener('blur', resetDrag);
     stage.addEventListener('pointerdown', down);
     stage.addEventListener('pointermove', move);
     stage.addEventListener('pointerup', up);
     stage.addEventListener('pointercancel', up);
     stage.addEventListener('pointerleave', up);
+    stage.addEventListener('lostpointercapture', up);
     stage.addEventListener('wheel', wheel, { passive: true });
 
     return () => {
       window.cancelAnimationFrame(animation);
       resize.disconnect();
       intersection.disconnect();
-      document.removeEventListener('visibilitychange', syncAnimation);
+      document.removeEventListener('visibilitychange', refreshVisibility);
+      window.removeEventListener('pageshow', refreshVisibility);
+      window.removeEventListener('focus', refreshVisibility);
+      window.removeEventListener('blur', resetDrag);
       stage.removeEventListener('pointerdown', down);
       stage.removeEventListener('pointermove', move);
       stage.removeEventListener('pointerup', up);
       stage.removeEventListener('pointercancel', up);
       stage.removeEventListener('pointerleave', up);
+      stage.removeEventListener('lostpointercapture', up);
       stage.removeEventListener('wheel', wheel);
       stepRef.current = () => {};
       syncAnimationRef.current = () => {};
@@ -212,14 +235,8 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
       aria-label="Featured books carousel"
       onPointerEnter={(event) => { if (event.pointerType !== 'touch') live.current.hover = true; }}
       onPointerLeave={() => { live.current.hover = false; }}
-      onFocus={() => {
-        live.current.focused = true;
-        syncAnimationRef.current();
-      }}
-      onBlur={(event) => {
-        live.current.focused = event.currentTarget.contains(event.relatedTarget);
-        syncAnimationRef.current();
-      }}
+      onFocus={() => syncAnimationRef.current()}
+      onBlur={() => queueMicrotask(() => syncAnimationRef.current())}
       onKeyDown={(event) => {
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
         event.preventDefault();
@@ -248,12 +265,6 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
           </div>
         ))}
       </div>
-      {count > 1 && (
-        <div className="ring-directions">
-          <button className="icon-button" type="button" aria-label="Previous featured book" onClick={() => stepRef.current(-1)}>←</button>
-          <button className="icon-button" type="button" aria-label="Next featured book" onClick={() => stepRef.current(1)}>→</button>
-        </div>
-      )}
     </div>
   );
 }
