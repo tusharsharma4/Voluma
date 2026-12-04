@@ -20,7 +20,7 @@ export function CookieConsentBanner({
     <aside
       role="region"
       aria-label="Cookie and storage consent"
-      className="fixed right-3 bottom-16 left-3 z-50 mx-auto max-w-xl rounded-2xl border border-[#d0c4be]/70 bg-[#fdf9f3]/96 p-4 shadow-[0_20px_50px_rgba(28,25,23,0.22)] backdrop-blur-xl sm:right-6 sm:bottom-6 sm:left-auto sm:p-5 lg:bottom-6 dark:border-[#322d27] dark:bg-[#1c1a17]/96 dark:shadow-[0_20px_50px_rgba(0,0,0,0.6)]"
+      className="voluma-dialog voluma-consent fixed right-3 bottom-4 left-3 z-50 mx-auto max-w-xl border p-4 shadow-2xl sm:right-6 sm:bottom-6 sm:left-auto sm:p-5"
     >
       <div className="flex items-start gap-3">
         <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#7d562d]/12 text-[#7d562d] dark:bg-[#f0bd8b]/15 dark:text-[#f0bd8b]">
@@ -54,14 +54,14 @@ export function CookieConsentBanner({
             <button
               type="button"
               onClick={onAcceptAll}
-              className="cursor-pointer rounded-full bg-[#1c1c18] px-4 py-1.5 text-xs font-semibold text-[#fdf9f3] transition-colors hover:bg-[#312d28] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7d562d] dark:bg-[#f4efe6] dark:text-[#141210] dark:hover:bg-white"
+              className="voluma-edition-action is-primary cursor-pointer px-4 py-1.5 text-xs font-semibold"
             >
               Accept All
             </button>
             <button
               type="button"
               onClick={onRejectAll}
-              className="cursor-pointer rounded-full border border-[#d0c4be] bg-white px-4 py-1.5 text-xs font-semibold text-[#1c1c18] transition-colors hover:bg-[#f7f3ed] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7d562d] dark:border-[#322d27] dark:bg-[#221f1b] dark:text-[#f4efe6] dark:hover:bg-[#2a2621]"
+              className="voluma-edition-action cursor-pointer px-4 py-1.5 text-xs font-semibold"
             >
               Reject Non-Essential
             </button>

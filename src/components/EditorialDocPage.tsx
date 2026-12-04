@@ -69,11 +69,11 @@ export function EditorialDocPage({
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-10">
+    <div className="voluma-document mx-auto max-w-6xl px-4 py-6 sm:px-8 sm:py-10">
       {/* Top Breadcrumb Bar */}
       <nav
         aria-label="Breadcrumb"
-        className="flex flex-wrap items-center gap-2 border-b border-[#EAE7E1] pb-4 text-xs text-[#73716C] dark:border-[#2A2825] dark:text-[#9A958C]"
+        className="voluma-edition-toolbar flex flex-wrap items-center gap-2 border-b pb-4"
       >
         <Link
           to="/"
@@ -91,9 +91,9 @@ export function EditorialDocPage({
       {/* Main 2-Column Editorial Layout */}
       <div className="mt-8 grid grid-cols-1 gap-10 lg:mt-12 lg:grid-cols-12 lg:gap-14">
         {/* Sticky Left Table of Contents ("On this page") */}
-        <aside className="lg:col-span-3">
+        <aside className="voluma-doc-toc lg:col-span-3">
           <div className="lg:sticky lg:top-24">
-            <p className="text-xs font-semibold tracking-wide text-[#141414] dark:text-[#F3F0EA]">
+            <p className="eyebrow">
               On this page
             </p>
             <ul className="mt-4 border-l border-[#EAE7E1] dark:border-[#2A2825]">
@@ -104,6 +104,7 @@ export function EditorialDocPage({
                     <button
                       type="button"
                       onClick={() => scrollToSection(section.id)}
+                      aria-current={isActive ? "location" : undefined}
                       className={`-ml-px block w-full border-l-2 py-1.5 pl-4 text-left text-xs leading-snug ${
                         isActive
                           ? 'border-[#C85A32] font-medium text-[#141414] dark:border-[#D9774A] dark:text-[#F3F0EA]'
@@ -122,7 +123,7 @@ export function EditorialDocPage({
         {/* Right Document Body */}
         <article className="lg:col-span-9 lg:max-w-3xl">
           <header className="border-b border-[#EAE7E1] pb-8 dark:border-[#2A2825]">
-            <h1 className="font-display text-4xl leading-[1.06] font-normal tracking-tight text-[#141414] sm:text-5xl dark:text-[#F3F0EA]">
+            <h1 className="voluma-display-title">
               {pageTitle}
             </h1>
             <p className="mt-3 text-xs text-[#73716C] dark:text-[#9A958C]">{metaLine}</p>
@@ -139,7 +140,7 @@ export function EditorialDocPage({
                 id={section.id}
                 className="scroll-mt-24 py-8 first:pt-8 last:pb-4"
               >
-                <h2 className="text-lg font-semibold tracking-tight text-[#141414] sm:text-xl dark:text-[#F3F0EA]">
+                <h2 className="voluma-doc-section-title">
                   {section.title}
                 </h2>
                 {section.subtitle && (

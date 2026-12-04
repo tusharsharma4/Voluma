@@ -74,7 +74,7 @@ export function PrivacyPreferencesModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+      className="voluma-overlay fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-xs"
       onClick={onClose}
     >
       <div
@@ -82,13 +82,13 @@ export function PrivacyPreferencesModal({
         aria-modal="true"
         aria-labelledby="privacy-modal-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[#d0c4be]/60 bg-[#fdf9f3] text-[#1c1c18] shadow-2xl dark:border-[#322d27] dark:bg-[#1c1a17] dark:text-[#f4efe6]"
+        className="voluma-dialog voluma-privacy flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden border shadow-2xl"
       >
-        <div className="flex items-start justify-between border-b border-[#d0c4be]/40 px-6 py-4 dark:border-[#322d27]">
+        <div className="voluma-dialog-heading flex items-start justify-between border-b px-6 py-4">
           <div className="flex items-center gap-2.5">
             <Shield className="h-5 w-5 text-[#7d562d] dark:text-[#f0bd8b]" aria-hidden="true" />
             <div>
-              <h2 id="privacy-modal-title" className="font-editorial text-xl font-semibold">
+              <h2 id="privacy-modal-title">
                 Privacy &amp; Cookie Settings
               </h2>
               <p className="text-xs text-[#4d4540] dark:text-[#b5aba0]">
@@ -280,7 +280,7 @@ export function PrivacyPreferencesModal({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#d0c4be]/40 bg-[#f7f3ed]/70 px-6 py-3.5 dark:border-[#322d27] dark:bg-[#141210]/60">
+        <div className="voluma-dialog-heading flex flex-wrap items-center justify-between gap-2 border-t px-6 py-3.5">
           <button
             type="button"
             onClick={() => {
@@ -298,7 +298,7 @@ export function PrivacyPreferencesModal({
                 onSave({ functional, analytics });
                 onClose();
               }}
-              className="cursor-pointer rounded-full border border-[#1c1c18] px-4 py-1.5 text-xs font-semibold hover:bg-[#1c1c18]/5 dark:border-[#f4efe6]"
+              className="voluma-edition-action cursor-pointer px-4 py-1.5 text-xs font-semibold"
             >
               Save Preferences
             </button>
@@ -308,7 +308,7 @@ export function PrivacyPreferencesModal({
                 onAcceptAll();
                 onClose();
               }}
-              className="cursor-pointer rounded-full bg-[#1c1c18] px-4 py-1.5 text-xs font-semibold text-[#fdf9f3] hover:bg-[#2e2a27] dark:bg-[#f4efe6] dark:text-[#141210]"
+              className="voluma-edition-action is-primary cursor-pointer px-4 py-1.5 text-xs font-semibold"
             >
               Accept All
             </button>

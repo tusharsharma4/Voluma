@@ -303,7 +303,7 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#141414]/50 p-4 backdrop-blur-xs"
+      className="voluma-overlay fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="upload-modal-title"
@@ -311,20 +311,20 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
     >
       <div
         data-lenis-prevent
-        className="max-h-[90dvh] w-full max-w-xl overflow-y-auto border border-[#EAE7E1] bg-[#FFFFFF] p-5 shadow-2xl sm:p-7 dark:border-[#2A2825] dark:bg-[#1C1B19]"
+        className="voluma-dialog voluma-upload max-h-[90dvh] w-full max-w-xl overflow-y-auto border p-5 shadow-2xl sm:p-7"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-[#EAE7E1] pb-4 dark:border-[#2A2825]">
+        <div className="voluma-dialog-heading flex items-start justify-between gap-4 border-b pb-4">
           <div>
             <p className="flex items-center gap-1.5 text-[10px] font-medium tracking-[0.18em] uppercase text-[#C85A32] dark:text-[#D9774A]">
               <Sparkles className="h-3 w-3" />
-              3D Flipbook Converter Studio
+              Voluma / Your library
             </p>
             <h2
               id="upload-modal-title"
-              className="mt-1 font-display text-2xl font-normal text-[#141414] sm:text-3xl dark:text-[#F3F0EA]"
+              className="mt-1"
             >
-              Convert PDF or TXT to 3D Flipbook
+              Open a PDF or TXT
             </h2>
           </div>
           <button
@@ -338,14 +338,15 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
         </div>
 
         {/* Source Mode Switcher */}
-        <div className="mt-4 grid grid-cols-2 gap-1.5 rounded-lg border border-[#EAE7E1] bg-[#FAF9F6] p-1 dark:border-[#2A2825] dark:bg-[#121110]">
+        <div className="voluma-source-modes mt-4 grid grid-cols-2 gap-1.5 border p-1">
           <button
             type="button"
+            aria-pressed={sourceMode === 'file'}
             onClick={() => {
               setSourceMode('file');
               setError(null);
             }}
-            className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors ${
+            className={`flex items-center justify-center gap-1.5 py-2 text-xs font-medium transition-colors ${
               sourceMode === 'file'
                 ? 'bg-[#141414] text-white dark:bg-[#F3F0EA] dark:text-[#121110]'
                 : 'text-[#73716C] hover:text-[#141414] dark:text-[#9A958C] dark:hover:text-[#F3F0EA]'
@@ -356,11 +357,12 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
           </button>
           <button
             type="button"
+            aria-pressed={sourceMode === 'url'}
             onClick={() => {
               setSourceMode('url');
               setError(null);
             }}
-            className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors ${
+            className={`flex items-center justify-center gap-1.5 py-2 text-xs font-medium transition-colors ${
               sourceMode === 'url'
                 ? 'bg-[#141414] text-white dark:bg-[#F3F0EA] dark:text-[#121110]'
                 : 'text-[#73716C] hover:text-[#141414] dark:text-[#9A958C] dark:hover:text-[#F3F0EA]'
@@ -631,7 +633,7 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
               onClick={() => {
                 void handleCopyCatalogJson();
               }}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#EAE7E1] px-3.5 py-2 text-xs font-medium text-[#141414] transition-colors hover:bg-[#FAF9F6] dark:border-[#2A2825] dark:text-[#F3F0EA] dark:hover:bg-[#2A2825]"
+              className="voluma-edition-action inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium"
               title="Copy JSON entry ready for src/data/customBooks.ts"
             >
               {copiedJson ? (
@@ -658,7 +660,7 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
               <button
                 type="submit"
                 disabled={(sourceMode === 'file' ? !selectedFile : !pdfUrl.trim()) || isParsing}
-                className="rounded-full bg-[#141414] px-5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#2D2D2D] disabled:cursor-not-allowed disabled:opacity-45 dark:bg-[#F3F0EA] dark:text-[#121110] dark:hover:bg-white"
+                className="voluma-edition-action is-primary px-5 py-2 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-45"
               >
                 {isParsing ? 'Converting to 3D…' : 'Open in 3D Flipbook'}
               </button>

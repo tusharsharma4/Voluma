@@ -1,0 +1,125 @@
+:root {
+  --reading-stage: #dce1d1;
+  --dialog-paper: #f0efe6;
+}
+
+html.dark {
+  --reading-stage: #303b31;
+  --dialog-paper: #22271f;
+}
+
+.voluma-book-details { max-width: 1180px; }
+
+.voluma-edition-toolbar {
+  border-color: var(--line);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.voluma-book-details .voluma-edition-toolbar {
+  border-bottom: 1px solid var(--line);
+  padding-block: 12px 20px;
+}
+
+.voluma-book-layout { gap: clamp(24px, 4vw, 54px); }
+
+.voluma-book-stage {
+  background: var(--reading-stage);
+  border: 1px solid var(--line);
+  padding-block: clamp(25px, 4vw, 48px);
+}
+
+.voluma-book-copy { min-width: 0; }
+
+.voluma-display-title {
+  color: var(--ink);
+  font: 400 clamp(3rem, 7vw, 6.25rem)/.96 var(--serif);
+  letter-spacing: -.05em;
+  overflow-wrap: anywhere;
+}
+
+.voluma-book-copy .voluma-display-title {
+  font-size: clamp(2.75rem, 5.4vw, 5rem);
+  line-height: 1.03;
+  margin-top: .45rem;
+}
+
+.voluma-book-excerpt {
+  background: var(--dialog-paper);
+  border-block: 1px solid var(--line);
+}
+
+.voluma-document > article, .voluma-document article > header {
+  border-color: var(--line);
+}
+
+.voluma-document article > header { padding-bottom: clamp(28px, 5vw, 56px); }
+.voluma-document article > header > p:first-of-type { color: var(--accent-ink); }
+.voluma-doc-toc [aria-current="location"] { border-color: var(--red); color: var(--ink); }
+
+.voluma-doc-section-title {
+  font: 400 clamp(1.65rem, 3vw, 2.25rem)/1.13 var(--serif);
+  letter-spacing: -.026em;
+}
+
+.voluma-missing { min-height: 52vh; }
+.voluma-missing .voluma-display-title { font-style: italic; }
+
+.voluma-overlay { background: #20231e91; }
+
+.voluma-dialog,
+.voluma-reader-opening {
+  --font-display: var(--serif);
+  --font-editorial: var(--serif);
+  font-family: var(--sans);
+  background: var(--dialog-paper);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+.voluma-dialog { box-shadow: 0 30px 100px #0005; }
+.voluma-dialog-heading { border-color: var(--line); }
+.voluma-dialog-heading :is(h2, h3) {
+  font: 400 clamp(1.6rem, 4vw, 2.1rem)/1.13 var(--serif);
+  letter-spacing: -.03em;
+}
+
+.voluma-dialog :is(a, button, input, textarea, select, [role="button"]):focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 3px;
+}
+
+.voluma-source-modes { background: var(--surface-muted); border-color: var(--line); }
+.voluma-source-modes [aria-pressed="true"] { background: var(--button-ink); color: var(--button-paper); }
+
+.voluma-edition-action {
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ink);
+  min-height: 42px;
+  transition: border-color .25s, background .25s, color .25s;
+}
+
+.voluma-edition-action:hover { border-color: var(--red); color: var(--accent-ink); }
+
+.voluma-edition-action.is-primary {
+  border-color: var(--button-ink);
+  background: var(--button-ink);
+  color: var(--button-paper);
+}
+
+.voluma-edition-action.is-primary:hover { border-color: var(--red); }
+.voluma-edition-action.is-danger { color: #a42a27; }
+html.dark .voluma-edition-action.is-danger { color: #ff9f95; }
+
+.voluma-quick-reader .voluma-quick-prose { background: var(--surface); }
+.voluma-reader-text { font-family: var(--serif); font-size: 1.15rem; }
+.voluma-quick-prose article { border-color: var(--line); }
+.voluma-reader-opening { font-size: .875rem; }
+
+.voluma-consent h2 { font: 400 1.4rem/1.13 var(--serif); }
+
+@media (prefers-reduced-motion: reduce) {
+  .voluma-dialog *, .voluma-edition-action { transition-duration: .01ms !important; }
+}

@@ -297,7 +297,7 @@ export function BookDetailsView({
   const catalogNumber = isLocalUpload ? 'LOCAL' : `VOL-${book.id}`;
 
   return (
-    <section aria-label={`Details for ${book.title}`} className="relative flex w-full flex-col">
+    <section aria-label={`Details for ${book.title}`} className="voluma-book-details relative mx-auto flex w-full flex-col">
       {/* Subtle Ambient Glows */}
       <div
         aria-hidden="true"
@@ -305,7 +305,7 @@ export function BookDetailsView({
       />
 
       {/* Top Breadcrumb & Utility Bar */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 py-2">
+      <div className="voluma-edition-toolbar mb-4 flex flex-wrap items-center justify-between gap-3 py-2">
         <nav className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-[#4d4540] dark:text-[#b5aba0]">
           <button
             type="button"
@@ -365,11 +365,11 @@ export function BookDetailsView({
       </div>
 
       {/* Main 12-Column Editorial Split */}
-      <div className="grid grid-cols-12 items-start gap-7 lg:gap-8">
+      <div className="voluma-book-layout grid grid-cols-12 items-start gap-7 lg:gap-8">
         {/* Left Column: Physical Showcase & Action Cluster */}
         <div className="col-span-12 flex flex-col gap-5 lg:col-span-5">
           {/* Hardcover Presentation Card */}
-          <div className="relative flex flex-col items-center overflow-hidden rounded-xl bg-[#f7f3ed] p-6 shadow-xs sm:p-8 dark:bg-[#221f1b]">
+          <div className="voluma-book-stage relative flex flex-col items-center overflow-hidden p-6 sm:p-8">
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 top-0 h-36 bg-gradient-to-b from-white/75 via-transparent to-transparent dark:from-white/5"
@@ -462,9 +462,9 @@ export function BookDetailsView({
             <button
               type="button"
               onClick={() => onOpen3D(book, prefetchedBook)}
-              className="group flex w-full items-center justify-center gap-3 rounded-full bg-[#1c1c18] px-6 py-4 text-[13px] font-semibold tracking-wider uppercase text-white shadow-md transition-all hover:bg-[#2e2a27] dark:bg-[#f4efe6] dark:text-[#141210] dark:hover:bg-white"
+              className="voluma-edition-action is-primary group flex w-full items-center justify-center gap-3 px-6 py-4 text-sm font-medium"
             >
-              <Box className="h-5 w-5 text-[#ffdcbd] transition-transform group-hover:rotate-12 dark:text-[#7d562d]" />
+              <Box className="h-5 w-5 transition-transform group-hover:rotate-12" />
               <span>
                 {isResuming
                   ? `Resume 3D Viewer · Page ${savedProgress.currentPage}`
@@ -477,7 +477,7 @@ export function BookDetailsView({
               <button
                 type="button"
                 onClick={() => setIsQuickReadOpen(true)}
-                className="flex items-center justify-center gap-2 rounded-full bg-[#ffdcbd]/60 px-4 py-2.5 text-[13px] font-semibold text-[#2c1600] transition-colors hover:bg-[#ffdcbd] dark:bg-[#7d562d]/40 dark:text-[#ffdcbd] dark:hover:bg-[#7d562d]/60"
+                className="voluma-edition-action flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium"
               >
                 <BookOpen className="h-4 w-4" />
                 <span>Standard Reader</span>
@@ -487,7 +487,7 @@ export function BookDetailsView({
                 <button
                   type="button"
                   onClick={() => onDeleteLocal(book.id)}
-                  className="flex items-center justify-center gap-2 rounded-full bg-[#f1ede7] px-4 py-2.5 text-[13px] font-semibold text-[#ba1a1a] transition-colors hover:bg-[#ffdad6] dark:bg-[#28241f] dark:text-[#ff8a80] dark:hover:bg-[#3f201e]"
+                  className="voluma-edition-action is-danger flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium"
                 >
                   <Trash2 className="h-4 w-4" />
                   <span>Remove Local</span>
@@ -496,10 +496,10 @@ export function BookDetailsView({
                 <button
                   type="button"
                   onClick={() => onToggleSave(book.id)}
-                  className={`flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-[13px] font-semibold transition-colors ${
+                  className={`voluma-edition-action flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium ${
                     isSaved
-                      ? 'bg-[#1c1c18] text-white dark:bg-[#f4efe6] dark:text-[#141210]'
-                      : 'bg-[#f1ede7] text-[#1c1c18] hover:bg-[#ebe8e2] dark:bg-[#28241f] dark:text-[#f4efe6] dark:hover:bg-[#322d27]'
+                      ? 'is-primary'
+                      : ''
                   }`}
                 >
                   <Bookmark className={`h-4 w-4 ${isSaved ? 'fill-current' : ''}`} />
@@ -572,7 +572,7 @@ export function BookDetailsView({
         </div>
 
         {/* Right Column: Editorial Depth, Pull-Quote, Tabs, Specs, Table of Contents */}
-        <div className="col-span-12 flex flex-col gap-7 lg:col-span-7">
+        <div className="voluma-book-copy col-span-12 flex flex-col gap-7 lg:col-span-7">
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center gap-3">
               <span className="rounded-full bg-[#ffdcbd] px-2.5 py-0.5 text-[10px] font-bold tracking-widest uppercase text-[#2c1600] dark:bg-[#7d562d]/45 dark:text-[#ffdcbd]">
@@ -583,7 +583,7 @@ export function BookDetailsView({
               </span>
             </div>
 
-            <h1 className="font-editorial mt-1 text-4xl leading-[1.06] font-semibold tracking-tight text-[#1c1c18] sm:text-5xl lg:text-[52px] dark:text-[#f4efe6]">
+            <h1 className="voluma-display-title">
               {book.title}
             </h1>
 
@@ -607,7 +607,7 @@ export function BookDetailsView({
           </div>
 
           {/* Literary Excerpt Pull-Quote Card */}
-          <div className="relative overflow-hidden rounded-xl bg-[#f7f3ed] p-6 shadow-xs dark:bg-[#221f1b]">
+          <div className="voluma-book-excerpt relative overflow-hidden p-6">
             <Quote
               aria-hidden="true"
               className="pointer-events-none absolute -top-2 -left-2 h-20 w-20 text-[#e6e2dc]/70 dark:text-[#322d27]/70"
@@ -948,19 +948,19 @@ export function BookDetailsView({
       {/* Clean 2D Standard Reader Drawer */}
       {isQuickReadOpen && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-[#1c1c18]/45 backdrop-blur-xs"
+          className="voluma-overlay fixed inset-0 z-50 flex justify-end backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           aria-label={`Standard Reader: ${book.title}`}
           onClick={() => setIsQuickReadOpen(false)}
         >
           <div
-            className="flex h-full w-full max-w-2xl flex-col border-l border-[#d0c4be]/40 bg-[#fdf9f3] shadow-2xl dark:border-[#322d27] dark:bg-[#141210]"
+            className="voluma-dialog voluma-quick-reader flex h-full w-full max-w-2xl flex-col border-l shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[#d0c4be]/40 px-6 py-4 dark:border-[#322d27]">
+            <div className="voluma-dialog-heading flex items-center justify-between border-b px-6 py-4">
               <div className="min-w-0 pr-4">
-                <h3 className="font-editorial truncate text-2xl font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
+                <h3 className="truncate">
                   {book.title}
                 </h3>
                 <p className="text-xs text-[#4d4540] dark:text-[#b5aba0]">{book.author}</p>
@@ -978,7 +978,7 @@ export function BookDetailsView({
             <div
               ref={quickReadScrollRef}
               data-lenis-prevent
-              className="flex-1 overflow-auto px-5 py-6 sm:px-10 sm:py-8"
+              className="voluma-quick-prose flex-1 overflow-auto px-5 py-6 sm:px-10 sm:py-8"
             >
               {prefetchedBook ? (
                 prefetchedBook.pdfDocument ? (
@@ -1016,7 +1016,7 @@ export function BookDetailsView({
                               )}
                             </figure>
                           ) : (
-                            <div className="space-y-4 text-justify font-serif text-[16px] font-medium leading-[1.75] text-black dark:text-[#f5f2eb]">
+                            <div className="voluma-reader-text space-y-4 leading-[1.75]">
                               {page.text.split(/\n\s*\n+/).map((para, idx) => (
                                 <p key={idx}>{para}</p>
                               ))}

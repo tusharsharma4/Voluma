@@ -2,6 +2,7 @@
 @import "./folio-chrome.css";
 @import "./folio-home.css";
 @import "./voluma-skin.css";
+@import "./folio-views.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -17,15 +18,15 @@
   html {
     color-scheme: light;
     font-family: var(--font-sans);
-    background-color: #fdf9f3;
-    color: #1c1c18;
+    background-color: var(--paper);
+    color: var(--ink);
     overflow-x: clip;
   }
 
   html.dark {
     color-scheme: dark;
-    background-color: #141210;
-    color: #f4efe6;
+    background-color: var(--paper);
+    color: var(--ink);
   }
 
   body {

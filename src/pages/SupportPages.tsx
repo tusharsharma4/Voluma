@@ -353,7 +353,7 @@ export function ContactPage() {
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="submit"
-                className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-[#1c1c18] px-5 py-2 text-xs font-semibold text-[#fdf9f3] hover:bg-[#2e2a27] dark:bg-[#f4efe6] dark:text-[#141210]"
+                className="voluma-edition-action is-primary inline-flex cursor-pointer items-center gap-2 px-5 py-2 text-xs font-semibold"
               >
                 <Send className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Draft Email</span>
@@ -549,7 +549,7 @@ const CHANGELOG_SECTIONS: readonly DocSection[] = [
     id: 'v1-2-0',
     title: 'November 2026 — Tactile 3D Reading Chamber Redesign',
     bullets: [
-      'Redesigned the 3D reader shell with floating frosted-parchment HUDs, live `A-` / `A+` canvas typography scaling, double-click page magnify, chapter tick markers, quick page jump, and Folio Contents slide-over drawer.',
+      'Redesigned the 3D reader shell with floating frosted-parchment HUDs, live `A-` / `A+` canvas typography scaling, double-click page magnify, chapter tick markers, quick page jump, and table of contents drawer.',
       'Integrated WebGL fallback 2D reader view inside `BookReaderModal`.',
     ],
   },

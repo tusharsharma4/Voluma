@@ -433,7 +433,7 @@ function BookReaderRoute({
 
   if (!book) {
     return (
-      <div className="min-h-screen bg-[#fdf9f3] dark:bg-[#141210]">
+      <div className="folio-ui">
         <UnresolvedEdition status={status} retry={retry} local={numericId < 0} />
       </div>
     );
@@ -459,7 +459,7 @@ function BookReaderRoute({
   return (
     <Suspense
       fallback={
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#DDD6CA] text-sm text-[#141414]">
+        <div className="voluma-reader-opening fixed inset-0 z-40 flex items-center justify-center" role="status">
           Opening 3D reader…
         </div>
       }
