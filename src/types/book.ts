@@ -11,6 +11,7 @@ export const BOOK_GENRES = [
   'Horror',
   'Adventure',
   'Classics',
+  'Nonfiction',
 ] as const;
 
 export type BookGenre = (typeof BOOK_GENRES)[number];

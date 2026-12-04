@@ -864,7 +864,8 @@ async function resolveAndCacheBook(book: BookEntry): Promise<LoadedBook> {
   }
 
   try {
-    const response = await fetchWithTimeout(`/api/gutenberg?bookId=${book.id}`, 15000);
+    // The proxy can spend just over 20 seconds trying its mirrors and metadata fallback.
+    const response = await fetchWithTimeout(`/api/gutenberg?bookId=${book.id}`, 25000);
     if (response.ok) {
       const raw = await response.text();
       const formatHeader = response.headers.get('X-Voluma-Format');

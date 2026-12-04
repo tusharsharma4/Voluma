@@ -156,6 +156,7 @@ export function BookshelfRow({
                   <button
                     key={chip}
                     type="button"
+                    aria-pressed={isActive}
                     onClick={() => onSelectChip(chip)}
                     className={`rounded-full px-3 py-1 text-[11px] font-semibold transition-all ${isActive
                       ? 'bg-white text-[#1c1c18] shadow-[0_1px_3px_rgba(28,25,23,0.06)] dark:bg-[#1c1a17] dark:text-[#f4efe6]'

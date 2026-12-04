@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import type { BookEntry, LastReadProgress } from '../types/book';
 import { isDirectCorsCoverUrl } from '../three/coverImageCache';
 import { EditorialCover } from './EditorialCover';
@@ -8,6 +8,7 @@ interface EditorialHeroProps {
   spotlightBooks: readonly BookEntry[];
   lastRead: LastReadProgress | null;
   onOpenBook?: (book: BookEntry) => void;
+  onOpenPdf: () => void;
 }
 
 function getCircularOffset(index: number, currentIndex: number, total: number): number {
@@ -23,6 +24,7 @@ export function EditorialHero({
   spotlightBooks,
   lastRead,
   onOpenBook,
+  onOpenPdf,
 }: EditorialHeroProps) {
   const navigate = useNavigate();
   const [activeIndex, setActiveIndex] = useState(0);
@@ -106,6 +108,21 @@ export function EditorialHero({
           <h1 className="font-editorial text-2xl leading-tight font-semibold tracking-tight text-[#1c1c18] sm:text-3xl lg:text-[34px] dark:text-[#f4efe6]">
             Read public-domain classics &amp; personal PDFs in interactive 3D.
           </h1>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Link
+              to="/?tab=all-books&genre=Classics"
+              className="rounded-full bg-[#1c1c18] px-5 py-2.5 text-sm font-semibold text-[#fdf9f3] hover:bg-[#2e2a27] dark:bg-[#f4efe6] dark:text-[#141210] dark:hover:bg-white"
+            >
+              Browse free classics
+            </Link>
+            <button
+              type="button"
+              onClick={onOpenPdf}
+              className="rounded-full border border-[#d0c4be] px-5 py-2.5 text-sm font-semibold text-[#1c1c18] hover:bg-[#f1ede7] dark:border-[#54493d] dark:text-[#f4efe6] dark:hover:bg-[#28241f]"
+            >
+              Open your PDF
+            </button>
+          </div>
         </div>
       </div>
 

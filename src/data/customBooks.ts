@@ -9,7 +9,7 @@ export const CUSTOM_BOOKS: readonly BookEntry[] = [
     id: 5000001,
     title: 'The Science of Getting Rich',
     author: 'Wallace D. Wattles',
-    genre: 'Classics',
+    genre: 'Nonfiction',
     year: 1910,
     coverUrl:
       'https://res.cloudinary.com/m8nmc0jo/image/upload/pg_1,w_600,f_auto,q_auto/v1796151082/The_Science_Of_Getting_Rich.jpg',
@@ -25,7 +25,7 @@ export const CUSTOM_BOOKS: readonly BookEntry[] = [
     id: 5000002,
     title: 'Think and Grow Rich',
     author: 'Napoleon Hill',
-    genre: 'Classics',
+    genre: 'Nonfiction',
     year: 1937,
     coverUrl:
       'https://res.cloudinary.com/m8nmc0jo/image/upload/pg_1,w_600,f_auto,q_auto/v1796151096/Think-And-Grow-Rich.jpg',
@@ -41,7 +41,7 @@ export const CUSTOM_BOOKS: readonly BookEntry[] = [
     id: 5000003,
     title: 'The Power of Your Subconscious Mind',
     author: 'Joseph Murphy',
-    genre: 'Philosophy',
+    genre: 'Nonfiction',
     year: 1963,
     coverUrl:
       'https://res.cloudinary.com/m8nmc0jo/image/upload/pg_1,w_600,f_auto,q_auto/v1796151085/Power_of_The_Subconscious_Mind_-_Joseph_Murphy.jpg',
@@ -57,7 +57,7 @@ export const CUSTOM_BOOKS: readonly BookEntry[] = [
     id: 5000004,
     title: 'Thinking, Fast and Slow',
     author: 'Daniel Kahneman',
-    genre: 'Philosophy',
+    genre: 'Nonfiction',
     year: 2011,
     coverUrl:
       'https://res.cloudinary.com/m8nmc0jo/image/upload/pg_1,w_600,f_auto,q_auto/v1796151129/Daniel_Kahneman_-_Thinking_Fast_and_Slow_2013.jpg',
@@ -73,7 +73,7 @@ export const CUSTOM_BOOKS: readonly BookEntry[] = [
     id: 5000005,
     title: 'Atomic Habits',
     author: 'James Clear',
-    genre: 'Philosophy',
+    genre: 'Nonfiction',
     year: 2018,
     coverUrl:
       'https://res.cloudinary.com/m8nmc0jo/image/upload/pg_1,w_600,f_auto,q_auto/v1796151101/Atomic_habits.jpg',
@@ -89,7 +89,7 @@ export const CUSTOM_BOOKS: readonly BookEntry[] = [
     id: 5000006,
     title: 'The Psychology of Money',
     author: 'Morgan Housel',
-    genre: 'Philosophy',
+    genre: 'Nonfiction',
     year: 2020,
     coverUrl:
       'https://res.cloudinary.com/m8nmc0jo/image/upload/pg_1,w_600,f_auto,q_auto/v1796151093/The_Psychology_of_Money.jpg',
@@ -105,7 +105,7 @@ export const CUSTOM_BOOKS: readonly BookEntry[] = [
     id: 5000007,
     title: 'Zero to One',
     author: 'Peter Thiel & Blake Masters',
-    genre: 'Philosophy',
+    genre: 'Nonfiction',
     year: 2014,
     coverUrl:
       'https://res.cloudinary.com/m8nmc0jo/image/upload/pg_1,w_600,f_auto,q_auto/v1796151102/Zero_to_One.jpg',
@@ -121,7 +121,7 @@ export const CUSTOM_BOOKS: readonly BookEntry[] = [
     id: 5000008,
     title: 'Deep Work',
     author: 'Cal Newport',
-    genre: 'Philosophy',
+    genre: 'Nonfiction',
     year: 2016,
     coverUrl:
       'https://res.cloudinary.com/m8nmc0jo/image/upload/pg_1,w_600,f_auto,q_auto/v1796151077/Deep_Work.jpg',
@@ -137,7 +137,7 @@ export const CUSTOM_BOOKS: readonly BookEntry[] = [
     id: 5000009,
     title: 'The 7 Habits of Highly Effective People',
     author: 'Stephen R. Covey',
-    genre: 'Classics',
+    genre: 'Nonfiction',
     year: 1989,
     coverUrl:
       'https://res.cloudinary.com/m8nmc0jo/image/upload/pg_1,w_600,f_auto,q_auto/v1796151093/The_7_Habits_of_Highly_Effective_People.jpg',
@@ -153,7 +153,7 @@ export const CUSTOM_BOOKS: readonly BookEntry[] = [
     id: 5000010,
     title: 'The Power of Now',
     author: 'Eckhart Tolle',
-    genre: 'Philosophy',
+    genre: 'Nonfiction',
     year: 1997,
     coverUrl:
       'https://res.cloudinary.com/m8nmc0jo/image/upload/pg_1,w_600,f_auto,q_auto/v1796151076/The_Power_Of_Now_-_Eckhart_Tolle.jpg',
@@ -169,7 +169,7 @@ export const CUSTOM_BOOKS: readonly BookEntry[] = [
     id: 5000011,
     title: 'The 48 Laws of Power',
     author: 'Robert Greene',
-    genre: 'History',
+    genre: 'Nonfiction',
     year: 1998,
     coverUrl:
       'https://res.cloudinary.com/m8nmc0jo/image/upload/pg_1,w_600,f_auto,q_auto/v1796151099/The_48_Laws_of_Power.jpg',
@@ -185,7 +185,7 @@ export const CUSTOM_BOOKS: readonly BookEntry[] = [
     id: 5000012,
     title: '21 Lessons for the 21st Century',
     author: 'Yuval Noah Harari',
-    genre: 'History',
+    genre: 'Nonfiction',
     year: 2018,
     coverUrl:
       'https://res.cloudinary.com/m8nmc0jo/image/upload/pg_1,w_600,f_auto,q_auto/v1796151078/21-lessons-for-the-21st-century.jpg',
@@ -201,7 +201,7 @@ export const CUSTOM_BOOKS: readonly BookEntry[] = [
     id: 5000013,
     title: 'The Subtle Art of Not Giving a F*ck',
     author: 'Mark Manson',
-    genre: 'Philosophy',
+    genre: 'Nonfiction',
     year: 2016,
     coverUrl:
       'https://res.cloudinary.com/m8nmc0jo/image/upload/pg_1,w_600,f_auto,q_auto/v1796151099/the-subtle-art-of-not-giving-a-fk-firstnbsped-9780062457714_compress.jpg',
@@ -217,7 +217,7 @@ export const CUSTOM_BOOKS: readonly BookEntry[] = [
     id: 5000014,
     title: 'The Mountain Is You',
     author: 'Brianna Wiest',
-    genre: 'Philosophy',
+    genre: 'Nonfiction',
     year: 2020,
     coverUrl:
       'https://res.cloudinary.com/m8nmc0jo/image/upload/pg_1,w_600,f_auto,q_auto/v1796151100/The_Mountain_is_You.jpg',
@@ -233,7 +233,7 @@ export const CUSTOM_BOOKS: readonly BookEntry[] = [
     id: 5000015,
     title: 'I Will Teach You to Be Rich',
     author: 'Ramit Sethi',
-    genre: 'Classics',
+    genre: 'Nonfiction',
     year: 2009,
     coverUrl:
       'https://res.cloudinary.com/m8nmc0jo/image/upload/pg_1,w_600,f_auto,q_auto/v1796151081/I_Will_Teach_You_to_Be_Rich.jpg',
@@ -249,7 +249,7 @@ export const CUSTOM_BOOKS: readonly BookEntry[] = [
     id: 5000016,
     title: 'The Millionaire Next Door',
     author: 'Thomas J. Stanley & William D. Danko',
-    genre: 'Classics',
+    genre: 'Nonfiction',
     year: 1996,
     coverUrl:
       'https://res.cloudinary.com/m8nmc0jo/image/upload/pg_1,w_600,f_auto,q_auto/v1796151092/The-Millionaire-Next-Door-Surprising-Secrets.jpg',
@@ -265,7 +265,7 @@ export const CUSTOM_BOOKS: readonly BookEntry[] = [
     id: 5000017,
     title: 'Same as Ever',
     author: 'Morgan Housel',
-    genre: 'Philosophy',
+    genre: 'Nonfiction',
     year: 2023,
     coverUrl: '/covers/same-as-ever.jpg',
     contentUrl:
@@ -280,7 +280,7 @@ export const CUSTOM_BOOKS: readonly BookEntry[] = [
     id: 5000018,
     title: "Don't Believe Everything You Think",
     author: 'Joseph Nguyen',
-    genre: 'Philosophy',
+    genre: 'Nonfiction',
     year: 2022,
     coverUrl: '/covers/dont-believe-everything-you-think.jpg',
     contentUrl:

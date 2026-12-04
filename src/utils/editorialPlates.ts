@@ -23,6 +23,7 @@ const GENRE_MOTIF_ROTATION: Record<BookGenre, readonly EditorialPlateMotif[]> = 
   Romance: ['botanical', 'folio', 'classical', 'gothic'],
   Fantasy: ['castle', 'celestial', 'ship', 'botanical'],
   Fiction: ['folio', 'botanical', 'detective', 'classical'],
+  Nonfiction: ['folio', 'classical', 'botanical', 'celestial'],
 };
 
 function selectMotif(

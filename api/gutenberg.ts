@@ -996,8 +996,9 @@ async function fetchArchiveMetadataById(bookId: number): Promise<CatalogSearchBo
         `key:"/works/${workId}" AND ebook_access:public`
       )}&fields=key,title,author_name,author_key,first_publish_year,cover_i,ebook_access,ia,id_project_gutenberg,subject,first_sentence&limit=1`,
       5500
-    ).catch(() => null);
-    const first = olRes?.docs?.[0];
+    );
+    if (!Array.isArray(olRes.docs)) throw new Error('Invalid Open Library lookup response');
+    const first = olRes.docs[0];
     if (!first) return null;
     const mapped = mapOpenLibraryDocToCatalogBook(first, new Set<number>());
     if (mapped) {
@@ -1048,7 +1049,10 @@ async function fetchArchiveMetadataById(bookId: number): Promise<CatalogSearchBo
     }
   }
 
-  return null;
+  if (htmlRes.status === 'rejected' && htmlRes.reason instanceof Error && htmlRes.reason.message === 'HTTP 404') {
+    return null;
+  }
+  throw new Error('Could not resolve book metadata from the archive');
 }
 
 export default async function handler(

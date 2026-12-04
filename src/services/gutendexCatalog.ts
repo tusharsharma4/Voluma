@@ -55,7 +55,6 @@ const SAVED_DYNAMIC_STORAGE_KEY = 'voluma_saved_dynamic_books_v1';
 const READING_DYNAMIC_STORAGE_KEY = 'voluma_reading_archive_books_v1';
 
 const dynamicBookMemory = new Map<number, BookEntry>();
-const inFlightBookLookups = new Map<number, Promise<BookEntry | null>>();
 const searchMemoryCache = new Map<string, ArchiveSearchResult>();
 const subjectMemoryCache = new Map<string, ArchiveSearchResult>();
 const workDetailsCache = new Map<string, OpenLibraryWorkDetails | null>();
@@ -161,7 +160,9 @@ function inferGenre(subjects: readonly string[], bookshelves: readonly string[])
   }
   if (/\b(?:romance|love stories|courtship|marriage)\b/.test(combined)) return 'Romance';
   if (/\b(?:adventure|sea stories|voyages|pirates|expedition)\b/.test(combined)) return 'Adventure';
+  if (/\b(?:nonfiction|non-fiction)\b/.test(combined)) return 'Nonfiction';
   if (/\b(?:fiction|novels|short stories|drama)\b/.test(combined)) return 'Fiction';
+  if (/\b(?:self-help|personal finance|psychology|business)\b/.test(combined)) return 'Nonfiction';
   return 'Classics';
 }
 
@@ -265,26 +266,18 @@ export async function fetchArchiveBookById(
   const cached = getCachedArchiveBook(id);
   if (cached) return cached;
 
-  let shared = inFlightBookLookups.get(id);
-  if (!shared) {
-    shared = fetch(`/api/gutenberg?metaBookId=${id}&v=5`, { signal })
-      .then(async (res) => {
-        if (!res.ok) return null;
-        const data = (await res.json()) as GutendexBookRaw;
-        const mapped = mapGutendexBookToEntry(data);
-        if (mapped) {
-          cacheArchiveBook(mapped);
-        }
-        return mapped;
-      })
-      .catch(() => null)
-      .finally(() => {
-        inFlightBookLookups.delete(id);
-      });
-    inFlightBookLookups.set(id, shared);
-  }
+  const timeout = AbortSignal.timeout(12000);
+  const res = await fetch(`/api/gutenberg?metaBookId=${id}&v=6`, {
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Archive lookup failed (${res.status})`);
 
-  return shared;
+  const data = (await res.json()) as GutendexBookRaw;
+  const mapped = mapGutendexBookToEntry(data);
+  if (!mapped || mapped.id !== id) throw new Error('Invalid archive edition metadata');
+  cacheArchiveBook(mapped);
+  return mapped;
 }
 
 export async function searchGutendexArchive(
@@ -301,16 +294,18 @@ export async function searchGutendexArchive(
   const cached = searchMemoryCache.get(cacheKey);
   if (cached) return cached;
 
+  const timeout = AbortSignal.timeout(12000);
   const res = await fetch(
     `/api/gutenberg?search=${encodeURIComponent(trimmed)}&page=${page}&v=6`,
-    { signal: options?.signal }
+    { signal: options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout }
   );
   if (!res.ok) {
     throw new Error(`Archive search failed (${res.status})`);
   }
 
   const data = (await res.json()) as GutendexListResponse;
-  const rawResults = Array.isArray(data.results) ? data.results : [];
+  if (!Array.isArray(data.results)) throw new Error('Invalid archive search response');
+  const rawResults = data.results;
   const books: BookEntry[] = [];
   for (const item of rawResults) {
     const mapped = mapGutendexBookToEntry(item);

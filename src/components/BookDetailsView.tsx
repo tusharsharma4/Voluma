@@ -155,6 +155,7 @@ export function BookDetailsView({
   const [olDetails, setOlDetails] = useState<OpenLibraryWorkDetails | null>(null);
   const [isQuickReadOpen, setIsQuickReadOpen] = useState(false);
   const [quickReadError, setQuickReadError] = useState<string | null>(null);
+  const [quickReadAttempt, setQuickReadAttempt] = useState(0);
   const [activeTab, setActiveTab] = useState<'overview' | 'typography' | 'controls'>('overview');
   const [showAllChapters, setShowAllChapters] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
@@ -164,13 +165,15 @@ export function BookDetailsView({
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     setImgFailed(false);
     setIsQuickReadOpen(false);
-    setQuickReadError(null);
     setActiveTab('overview');
     setShowAllChapters(false);
 
     // Pre-decode WebGL-ready cover image while user inspects details so 3D cover loads instantly
     void preloadCoverImage(book);
+  }, [book]);
 
+  useEffect(() => {
+    setQuickReadError(null);
     const cached = getCachedBook(book.id);
     if (cached) {
       setPrefetchedBook(cached);
@@ -195,7 +198,7 @@ export function BookDetailsView({
       });
 
     return () => controller.abort();
-  }, [book]);
+  }, [book, quickReadAttempt]);
 
   useEffect(() => {
     if (book.id < 0) {
@@ -1027,9 +1030,18 @@ export function BookDetailsView({
                   </div>
                 )
               ) : quickReadError ? (
-                <p className="text-sm text-[#ba1a1a] dark:text-[#ff8a80]">{quickReadError}</p>
+                <div className="text-sm text-[#ba1a1a] dark:text-[#ff8a80]">
+                  <p role="alert">{quickReadError}</p>
+                  <button
+                    type="button"
+                    className="mt-2 underline"
+                    onClick={() => setQuickReadAttempt((attempt) => attempt + 1)}
+                  >
+                    Retry loading
+                  </button>
+                </div>
               ) : (
-                <p className="text-sm text-[#4d4540] dark:text-[#b5aba0]">Loading full text…</p>
+                <p role="status" className="text-sm text-[#4d4540] dark:text-[#b5aba0]">Loading full text…</p>
               )}
             </div>
           </div>
