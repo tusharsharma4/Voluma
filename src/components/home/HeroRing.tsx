@@ -1,0 +1,219 @@
+import { useEffect, useRef, type CSSProperties } from 'react';
+import type { BookEntry } from '../../types/book';
+import { BookArtwork } from './BookArtwork';
+
+interface HeroRingProps {
+  books: readonly BookEntry[];
+  paused: boolean;
+  onOpen: (book: BookEntry) => void;
+}
+
+interface Drag {
+  id: number;
+  startX: number;
+  startY: number;
+  x: number;
+  time: number;
+  moved: boolean;
+}
+
+export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const items = useRef<(HTMLDivElement | null)[]>([]);
+  const live = useRef({ books, paused, onOpen, hover: false, focused: false });
+  const stepRef = useRef<(direction: number) => void>(() => {});
+  const suppressClick = useRef(false);
+  const count = books.length;
+
+  useEffect(() => {
+    live.current = { ...live.current, books, paused, onOpen };
+  }, [books, paused, onOpen]);
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    const track = trackRef.current;
+    if (!stage || !track || count === 0) return;
+
+    const step = 360 / count;
+    const baseSpeed = -16.5;
+    let angle = 0;
+    let velocity = 0;
+    let last = 0;
+    let animation = 0;
+    let visible = true;
+    let drag: Drag | null = null;
+
+    const draw = () => {
+      const width = stage.clientWidth;
+      const radius = Math.max(width < 700 ? 210 : 300, Math.min(520, width * .34));
+      track.style.transform = `translateZ(${-radius}px) rotateX(-7deg) rotateY(${angle}deg)`;
+      for (let index = 0; index < count; index++) {
+        const item = items.current[index];
+        if (!item) continue;
+        const facing = Math.cos((index * step + angle) * Math.PI / 180);
+        item.style.transform = `rotateY(${index * step}deg) translateZ(${radius}px)`;
+        item.style.setProperty('--f', ((facing + 1) / 2).toFixed(3));
+        item.classList.toggle('is-front', facing > .93);
+        item.inert = facing < .15;
+      }
+    };
+
+    stepRef.current = (direction) => {
+      const previousFocus = document.activeElement;
+      angle -= direction * step;
+      velocity = 0;
+      draw();
+      if (previousFocus instanceof HTMLElement && previousFocus.closest('.ring-item')?.hasAttribute('inert')) {
+        const center = ((Math.round(-angle / step) % count) + count) % count;
+        items.current[center]?.querySelector('button')?.focus({ preventScroll: true });
+      }
+    };
+
+    const frame = (time: number) => {
+      const elapsed = last ? Math.min(.05, (time - last) / 1000) : 0;
+      last = time;
+      if (!drag && visible && !document.hidden) {
+        const state = live.current;
+        if (state.paused || state.focused) {
+          velocity = 0;
+        } else {
+          const target = baseSpeed * (state.hover ? .22 : 1);
+          velocity += (target - velocity) * (1 - Math.exp(-elapsed * 2.2));
+          angle += velocity * elapsed;
+          draw();
+        }
+      }
+      animation = window.requestAnimationFrame(frame);
+    };
+
+    const down = (event: PointerEvent) => {
+      if (!event.isPrimary || event.button !== 0) return;
+      suppressClick.current = false;
+      drag = {
+        id: event.pointerId, startX: event.clientX, startY: event.clientY,
+        x: event.clientX, time: performance.now(), moved: false,
+      };
+      velocity = 0;
+    };
+    const move = (event: PointerEvent) => {
+      if (!drag || drag.id !== event.pointerId) return;
+      const total = event.clientX - drag.startX;
+      if (!drag.moved && Math.abs(total) <= 4) return;
+
+      drag.moved = true;
+      if (!stage.hasPointerCapture(event.pointerId)) stage.setPointerCapture(event.pointerId);
+      const now = performance.now();
+      const change = (event.clientX - drag.x) * .22;
+      velocity = change / Math.max(.008, (now - drag.time) / 1000) * .5;
+      angle += change;
+      drag.time = now;
+      drag.x = event.clientX;
+      draw();
+    };
+    const up = (event: PointerEvent) => {
+      if (!drag || drag.id !== event.pointerId) return;
+      const gesture = drag;
+      drag = null;
+      velocity = Math.max(-260, Math.min(260, velocity));
+      if (gesture.moved) {
+        suppressClick.current = true;
+        return;
+      }
+
+      // Explicit tap handling avoids losing the click after touch pointer capture.
+      if (event.type !== 'pointerup' || event.pointerType !== 'touch' ||
+        Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) > 12 ||
+        performance.now() - gesture.time > 500) return;
+      const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-ring-index]') : null;
+      const book = target && !target.inert ? live.current.books[Number(target.dataset.ringIndex)] : undefined;
+      if (book) {
+        suppressClick.current = true;
+        live.current.onOpen(book);
+      }
+    };
+    const wheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
+      if (live.current.paused || live.current.focused) {
+        angle -= event.deltaX * .16;
+        draw();
+      } else {
+        velocity -= event.deltaX * .6;
+      }
+    };
+
+    const resize = new ResizeObserver(draw);
+    resize.observe(stage);
+    const intersection = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+    });
+    intersection.observe(stage);
+    draw();
+    animation = window.requestAnimationFrame(frame);
+    stage.addEventListener('pointerdown', down);
+    stage.addEventListener('pointermove', move);
+    stage.addEventListener('pointerup', up);
+    stage.addEventListener('pointercancel', up);
+    stage.addEventListener('pointerleave', up);
+    stage.addEventListener('wheel', wheel, { passive: true });
+
+    return () => {
+      window.cancelAnimationFrame(animation);
+      resize.disconnect();
+      intersection.disconnect();
+      stage.removeEventListener('pointerdown', down);
+      stage.removeEventListener('pointermove', move);
+      stage.removeEventListener('pointerup', up);
+      stage.removeEventListener('pointercancel', up);
+      stage.removeEventListener('pointerleave', up);
+      stage.removeEventListener('wheel', wheel);
+      stepRef.current = () => {};
+    };
+  }, [count]);
+
+  return (
+    <div
+      className="hero-ring"
+      ref={stageRef}
+      aria-label="Featured books carousel"
+      onPointerEnter={(event) => { if (event.pointerType !== 'touch') live.current.hover = true; }}
+      onPointerLeave={() => { live.current.hover = false; }}
+      onFocus={() => { live.current.focused = true; }}
+      onBlur={(event) => { live.current.focused = event.currentTarget.contains(event.relatedTarget); }}
+      onKeyDown={(event) => {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        event.preventDefault();
+        stepRef.current(event.key === 'ArrowLeft' ? -1 : 1);
+      }}
+      onClickCapture={(event) => {
+        if (suppressClick.current && event.detail > 0) {
+          event.preventDefault();
+          event.stopPropagation();
+          suppressClick.current = false;
+        }
+      }}
+    >
+      <div className="hero-ring-floor" aria-hidden="true" />
+      <div className="hero-ring-track" ref={trackRef}>
+        {books.map((book, index) => (
+          <div
+            className="ring-item"
+            key={book.id}
+            data-ring-index={index}
+            ref={(element) => { items.current[index] = element; }}
+            style={{ '--f': 0 } as CSSProperties}
+          >
+            <BookArtwork book={book} className="ring-book" eager onOpen={onOpen} />
+            <span className="ring-label" aria-hidden="true">{book.title} <b>↗</b></span>
+          </div>
+        ))}
+      </div>
+      {count > 1 && (
+        <div className="ring-directions">
+          <button className="icon-button" type="button" aria-label="Previous featured book" onClick={() => stepRef.current(-1)}>←</button>
+          <button className="icon-button" type="button" aria-label="Next featured book" onClick={() => stepRef.current(1)}>→</button>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -21,6 +21,9 @@ import { EditorialHero } from './components/EditorialHero';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FilterBar, type GenreFilter } from './components/FilterBar';
 import { HomeFaqSection } from './components/HomeFaqSection';
+import { DiscoverBooks } from './components/home/DiscoverBooks';
+import { HomeMotion } from './components/home/HomeMotion';
+import { DimensionalRail, LibraryShowcase, ReadingRoom } from './components/home/LibraryShowcase';
 import { SiteFooter } from './components/SiteFooter';
 import { useAuth } from './context/AuthContext';
 import { CUSTOM_BOOKS } from './data/customBooks';
@@ -80,6 +83,7 @@ import {
   type UploadedBookSummary,
 } from './utils/uploadedBooksStorage';
 
+const FallingBooks = lazy(() => import('./components/home/FallingBooks'));
 const BookReaderModal = lazy(() =>
   import('./components/BookReaderModal').then((m) => ({ default: m.BookReaderModal }))
 );
@@ -1263,18 +1267,49 @@ export default function App() {
     selectedGenre === 'All' &&
     sortBy === 'popular';
 
+  const openBookDetails = useCallback((book: BookEntry) => {
+    cacheArchiveBook(book);
+    navigate(`/book/${book.id}`);
+  }, [navigate]);
+
   const libraryHomeElement = (
-    <div className="mx-auto flex w-full max-w-[1440px] flex-col">
+    <div className="w-full">
       {showShelvesHome ? (
-        <>
+        <HomeMotion paused={motionPaused}>
           <EditorialHero
             spotlightBooks={spotlightBooks}
             onOpenPdf={() => setIsUploadOpen(true)}
             lastRead={lastRead}
-            onOpenBook={(book) => cacheArchiveBook(book)}
+            onOpenBook={openBookDetails}
+            onBrowse={() => updateLibraryParams({ tab: 'all-books', genre: 'All', q: '', subject: '' })}
+            motionPaused={motionPaused}
+            reducedMotion={reducedMotion}
+            onToggleMotion={toggleMotion}
           />
+          <DiscoverBooks books={CUSTOM_BOOKS.slice(0, 8)} paused={motionPaused} onOpen={openBookDetails} />
 
-          <div className="flex flex-col gap-10 pb-6">
+          <section className="collection section-pad" aria-labelledby="home-collection-title">
+            <div className="section-title" data-reveal>
+              <div>
+                <span className="eyebrow">01 / The library</span>
+                <h2 id="home-collection-title">A good place<br />to get <em>lost.</em></h2>
+              </div>
+              <p>Free classics, fresh perspectives, and a place to pick up where you left off.</p>
+              <span className="small-stamp">HAND<br />PICKED<span>✳</span>WITH CARE</span>
+            </div>
+            <div className="collection-tools">
+              <div className="genre-tabs" role="group" aria-label="Browse by genre">
+                <button type="button" className="active" onClick={() => updateLibraryParams({ tab: 'all-books', genre: 'All', subject: '', q: '' })}>
+                  All books<sup>{TOP_100_BOOKS.length}</sup>
+                </button>
+                {BOOK_GENRES.map((genre) => (
+                  <button key={genre} type="button" onClick={() => updateLibraryParams({ tab: 'all-books', genre, subject: '', q: '' })}>
+                    {genre}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-col gap-10 pb-6">
             {allCurrentlyReadingBooks.length > 0 && (
               <CurrentlyReadingShelf
                 books={allCurrentlyReadingBooks}
@@ -1335,9 +1370,23 @@ export default function App() {
               onSelectBook={(book) => cacheArchiveBook(book)}
             />
 
-            <HomeFaqSection />
-          </div>
-        </>
+            </div>
+          </section>
+          <LibraryShowcase
+            books={[...essentialClassicsShelf, ...CUSTOM_BOOKS, ...adventureFantasyShelf]}
+            onOpen={openBookDetails}
+            paused={motionPaused}
+            onBrowse={(genre) => updateLibraryParams({ tab: 'all-books', genre: genre ?? 'All', subject: '', q: '' })}
+          />
+          <DimensionalRail books={spotlightBooks} onOpen={openBookDetails} paused={motionPaused} />
+          <ReadingRoom
+            book={featuredBook}
+            onOpen={openBookDetails}
+            onRead={() => handleLaunch3D(featuredBook)}
+            paused={motionPaused}
+          />
+          <div className="section-pad"><HomeFaqSection /></div>
+        </HomeMotion>
       ) : (
         <>
           <h1 className="sr-only">
@@ -1597,7 +1646,14 @@ export default function App() {
   }, []);
 
   const footerElement = (
-    <SiteFooter onOpenPrivacySettings={() => setIsPrivacyModalOpen(true)} />
+    <SiteFooter
+      onOpenPrivacySettings={() => setIsPrivacyModalOpen(true)}
+      beforeLinks={location.pathname === '/' && showShelvesHome && (
+        <Suspense fallback={<div className="falling-books-placeholder" aria-hidden="true" />}>
+          <FallingBooks books={spotlightBooks} onOpen={openBookDetails} paused={motionPaused} />
+        </Suspense>
+      )}
+    />
   );
 
   if (isReadRoute) {
