@@ -1,5 +1,5 @@
 import type { BookEntry } from '../types/book';
-import { BookCard } from './BookCard';
+import { CatalogShelves } from './BookshelfRow';
 
 interface CatalogGridProps {
   books: readonly BookEntry[];
@@ -8,6 +8,8 @@ interface CatalogGridProps {
   hideEmptyState?: boolean;
   onSelectBook?: (book: BookEntry) => void;
   onResetFilters: () => void;
+  savedSet: ReadonlySet<number>;
+  onToggleSave: (bookId: number) => void;
 }
 
 export function CatalogGrid({
@@ -17,19 +19,19 @@ export function CatalogGrid({
   hideEmptyState = false,
   onSelectBook,
   onResetFilters,
+  savedSet,
+  onToggleSave,
 }: CatalogGridProps) {
   if (books.length === 0) {
     if (hideEmptyState) return null;
     return (
-      <div className="mx-auto my-14 flex max-w-md flex-col items-center rounded-2xl border border-[#d0c4be]/40 bg-white px-6 py-12 text-center shadow-xs dark:border-[#322d27] dark:bg-[#1c1a17]">
-        <h2 className="font-editorial text-3xl font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
-          {emptyHeading}
-        </h2>
-        <p className="mt-2 text-sm text-[#4d4540] dark:text-[#b5aba0]">{emptyBody}</p>
+      <div className="empty-state voluma-catalog-empty">
+        <h2>{emptyHeading}</h2>
+        <p>{emptyBody}</p>
         <button
           type="button"
           onClick={onResetFilters}
-          className="mt-6 rounded-full bg-[#1c1c18] px-6 py-2.5 text-xs font-semibold text-[#fdf9f3] transition-colors hover:bg-[#2e2a27] dark:bg-[#f4efe6] dark:text-[#141210] dark:hover:bg-white"
+          className="button ink-button"
         >
           View all volumes
         </button>
@@ -38,17 +40,8 @@ export function CatalogGrid({
   }
 
   return (
-    <section aria-label="Voluma book gallery" className="py-6 sm:py-8">
-      <div className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 sm:gap-x-5 sm:gap-y-8 md:grid-cols-4 lg:grid-cols-6">
-        {books.map((book) => (
-          <BookCard
-            key={book.id}
-            book={book}
-            badge={book.id > 0 ? '3D' : undefined}
-            onSelect={onSelectBook}
-          />
-        ))}
-      </div>
+    <section aria-label="Voluma catalog shelves" className="voluma-catalog-results">
+      <CatalogShelves books={books} savedSet={savedSet} onToggleSave={onToggleSave} onSelectBook={onSelectBook} />
     </section>
   );
 }

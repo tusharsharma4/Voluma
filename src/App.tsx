@@ -9,11 +9,10 @@ import {
   useParams,
   useSearchParams,
 } from 'react-router-dom';
-import { BookCard } from './components/BookCard';
 import { AppShell, type ShellNavKey } from './components/AppShell';
 import { BackToTopButton } from './components/BackToTopButton';
 import { BookDetailsView } from './components/BookDetailsView';
-import { BookshelfRow } from './components/BookshelfRow';
+import { BookshelfRow, CatalogShelves } from './components/BookshelfRow';
 import { CatalogGrid } from './components/CatalogGrid';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
 import { CurrentlyReadingShelf } from './components/CurrentlyReadingShelf';
@@ -1389,64 +1388,27 @@ export default function App() {
         </HomeMotion>
       ) : (
         <>
-          <h1 className="sr-only">
-            Voluma — Free Books Online | Interactive 3D Ebook Library
-          </h1>
-
-          {activeNav === 'saved' && (
-            <div className="mb-6 border-b border-[#d0c4be]/40 pb-5 dark:border-[#322d27]">
-              <p className="text-[10px] font-bold tracking-[0.18em] uppercase text-[#7d562d] dark:text-[#f0bd8b]">
-                Personal Shelf
-              </p>
-              <h2 className="font-editorial mt-1 text-3xl font-semibold text-[#1c1c18] sm:text-4xl dark:text-[#f4efe6]">
-                Saved Volumes
-              </h2>
+          <header className="section-title voluma-catalog-heading">
+            <div>
+              <span className="eyebrow">The library</span>
+              <h1>{activeNav === 'my-library' ? 'My Library' : activeNav === 'saved' ? 'Saved books' : trimmedQuery ? 'Search results' : 'All Books'}</h1>
             </div>
-          )}
-
-          {activeNav === 'my-library' && (
-            <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[#d0c4be]/40 pb-5 dark:border-[#322d27]">
-              <div>
-                <p className="text-[10px] font-bold tracking-[0.18em] uppercase text-[#7d562d] dark:text-[#f0bd8b]">
-                  Personal Collection
-                </p>
-                <h2 className="font-editorial mt-1 text-3xl font-semibold text-[#1c1c18] sm:text-4xl dark:text-[#f4efe6]">
-                  My Library &amp; Local PDFs
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsUploadOpen(true)}
-                className="rounded-full bg-[#1c1c18] px-5 py-2.5 text-xs font-semibold text-[#fdf9f3] transition-colors hover:bg-[#2e2a27] dark:bg-[#f4efe6] dark:text-[#141210] dark:hover:bg-white"
-              >
-                + Upload PDF / TXT
+            {activeNav === 'my-library' && (
+              <button type="button" className="button ink-button" onClick={() => setIsUploadOpen(true)}>
+                Upload PDF / TXT
               </button>
-            </div>
-          )}
+            )}
+          </header>
 
           {(activeNav === 'my-library' || filteredUploadedBooks.length > 0) && (
               <section aria-label="Your uploaded editions" className="mb-8">
                 {filteredUploadedBooks.length > 0 ? (
-                  <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 sm:gap-x-6 sm:gap-y-10 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-                    {filteredUploadedBooks.map((item) => {
-                      const prog = progressMap[String(item.id)];
-                      const progressLabel =
-                        prog && prog.currentPage > 1
-                          ? `Page ${prog.currentPage} of ${prog.totalPages}`
-                          : undefined;
-                      return (
-                        <BookCard
-                          key={item.id}
-                          book={item.book}
-                          badge={item.kind.toUpperCase()}
-                          progressLabel={progressLabel}
-                          onRemove={(id) => {
-                            void handleDeleteUploadedBook(id);
-                          }}
-                        />
-                      );
-                    })}
-                  </div>
+                  <CatalogShelves
+                    books={filteredUploadedBooks.map((item) => item.book)}
+                    badgeByBookId={uploadedBadges}
+                    progressMap={progressMap}
+                    onRemoveBook={(id) => void handleDeleteUploadedBook(id)}
+                  />
                 ) : activeNav === 'my-library' ? (
                   <div className="flex flex-col items-center rounded-2xl border border-dashed border-[#d0c4be] bg-white px-6 py-12 text-center dark:border-[#322d27] dark:bg-[#1c1a17]">
                     <h3 className="font-editorial text-2xl font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
@@ -1459,7 +1421,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setIsUploadOpen(true)}
-                      className="mt-6 rounded-full bg-[#1c1c18] px-6 py-2.5 text-xs font-semibold text-[#fdf9f3] hover:bg-[#2e2a27] dark:bg-[#f4efe6] dark:text-[#141210]"
+                      className="button ink-button mt-6"
                     >
                       Upload PDF / TXT
                     </button>
@@ -1480,6 +1442,9 @@ export default function App() {
                   onSelectGenre={(genre) => updateLibraryParams({ genre, subject: '' })}
                   sortBy={sortBy}
                   onSortChange={(sort) => updateLibraryParams({ sort })}
+                  searchQuery={searchQuery}
+                  onSearchChange={(q) => updateLibraryParams({ q })}
+                  count={activeSection === 'saved' ? savedSet.size : TOP_100_BOOKS.length}
                 />
 
                 {selectedSubject.length >= 2 && activeSection === 'library' && searchQuery.trim() === '' && (
@@ -1515,6 +1480,8 @@ export default function App() {
                     }
                     onSelectBook={(book) => cacheArchiveBook(book)}
                     onResetFilters={handleResetFilters}
+                    savedSet={savedSet}
+                    onToggleSave={handleToggleSave}
                   />
                 )}
 
@@ -1545,13 +1512,15 @@ export default function App() {
                       hideEmptyState
                       onSelectBook={cacheArchiveBook}
                       onResetFilters={handleResetFilters}
+                    savedSet={savedSet}
+                    onToggleSave={handleToggleSave}
                     />
                     {subjectResults?.nextPage && (
                       <button
                         type="button"
                         onClick={handleLoadMoreSubject}
                         disabled={subjectResults.isLoadingMore}
-                        className="mt-4 rounded-full bg-[#1c1c18] px-6 py-2.5 text-xs font-semibold text-[#fdf9f3] disabled:opacity-50 dark:bg-[#f4efe6] dark:text-[#141210]"
+                        className="button outline mt-4"
                       >
                         {subjectResults.isLoadingMore ? 'Loading more editions…' : 'Load more editions'}
                       </button>
@@ -1601,6 +1570,8 @@ export default function App() {
                           books={visibleArchiveBooks}
                           onSelectBook={cacheArchiveBook}
                           onResetFilters={handleResetFilters}
+                    savedSet={savedSet}
+                    onToggleSave={handleToggleSave}
                         />
                       </>
                     )}
@@ -1609,7 +1580,7 @@ export default function App() {
                         type="button"
                         onClick={() => void archiveSearch.loadMore()}
                         disabled={archiveResult.isLoadingMore}
-                        className="mt-4 rounded-full bg-[#1c1c18] px-6 py-2.5 text-xs font-semibold text-[#fdf9f3] disabled:opacity-50 dark:bg-[#f4efe6] dark:text-[#141210]"
+                        className="button outline mt-4"
                       >
                         {archiveResult.error ? 'Retry loading more' : 'Load more editions'}
                       </button>

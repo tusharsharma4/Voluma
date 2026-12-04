@@ -92,7 +92,7 @@ export function CurrentlyReadingPage({
   const visibleShelves = activeFocusedShelf ? [activeFocusedShelf] : genreShelves;
 
   return (
-    <section aria-labelledby="currently-reading-heading" className="mx-auto max-w-[1440px]">
+    <section aria-labelledby="currently-reading-heading" className="voluma-reading-library mx-auto max-w-[1440px]">
       <nav
         aria-label="Breadcrumb"
         className="flex items-center gap-2 border-b border-[#d0c4be]/40 pb-4 text-xs text-[#7e7570] dark:border-[#322d27] dark:text-[#a19589]"

@@ -190,3 +190,47 @@ html.dark {
 .folio-ui .voluma-book-rail .hero-rail:focus-within .rail-track { animation: none; transform: none; }
 .folio-ui .voluma-book-rail.is-paused [aria-hidden="true"].rail-group,
 .folio-ui .voluma-book-rail .hero-rail:focus-within [aria-hidden="true"].rail-group { display: none; }
+.folio-ui .voluma-catalog-heading { display: flex; align-items: end; flex-wrap: wrap; justify-content: space-between; gap: 1rem; padding: 1.25rem 0 2rem; margin-bottom: 1rem; border-bottom: 1px solid var(--line); }
+.folio-ui .voluma-catalog-heading h1,
+.folio-ui .voluma-reading-library h1 { font: 440 clamp(2.7rem, 6.4vw, 6.1rem)/1 var(--serif); letter-spacing: -.04em; color: var(--ink); }
+.folio-ui .voluma-collection-filters .collection-tools { margin: 0; }
+.folio-ui .voluma-collection-filters .genre-tabs { flex-wrap: wrap; gap: .75rem 1.4rem; }
+.folio-ui .voluma-collection-filters .genre-tabs button,
+.folio-ui .voluma-catalog-sort { color: var(--ink); }
+.folio-ui .voluma-collection-filters .catalog-meta { display: flex; justify-content: flex-end; }
+.folio-ui .voluma-catalog-sort { display: inline-flex; align-items: center; gap: .45rem; position: relative; }
+.folio-ui .voluma-catalog-sort select { color: var(--ink); background: var(--surface); border-color: var(--line); padding-right: 1.45rem; appearance: none; }
+.folio-ui .voluma-catalog-sort svg { pointer-events: none; position: absolute; right: .4rem; }
+.folio-ui .voluma-catalog-results { margin: 1.35rem 0 2.25rem; }
+.folio-ui .voluma-catalog-shelves {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: clamp(1rem, 2.5vw, 2rem) 0;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+}
+.folio-ui .voluma-shelf-cell { display: flex; flex-direction: column; justify-content: end; min-width: 0; padding-top: 1.15rem; }
+.folio-ui .voluma-shelf-cell > .group { width: min(82%, 10.5rem); margin-inline: auto; margin-bottom: .7rem; }
+.folio-ui .voluma-shelf-ledge {
+  min-height: .8rem;
+  border-top: .2rem solid #f0e4d4;
+  background: linear-gradient(#e7d6c0, #d5c0a5);
+  box-shadow: 0 .35rem .65rem -.45rem #32251a9c;
+}
+.dark .folio-ui .voluma-shelf-ledge { border-top-color: #725b43; background: linear-gradient(#5c452f, #443121); }
+.folio-ui .voluma-shelf-bookmark {
+  position: absolute;
+  top: .4rem;
+  right: .4rem;
+  z-index: 12;
+  width: 1.9rem;
+  height: 1.9rem;
+  color: var(--ink);
+  background: var(--surface);
+}
+.folio-ui .voluma-shelf-bookmark[aria-pressed="true"] { color: var(--accent-ink); }
+.folio-ui .voluma-shelf-progress { color: var(--accent-ink); font-size: .73rem; }
+.folio-ui .voluma-catalog-empty { padding: 3rem 1rem; margin: 1.25rem 0; }
+@media (max-width: 1050px) { .folio-ui .voluma-catalog-shelves { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .folio-ui .voluma-catalog-shelves { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 540px) { .folio-ui .voluma-catalog-shelves { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

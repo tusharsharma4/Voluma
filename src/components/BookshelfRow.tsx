@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, Trash2 } from 'lucide-react';
+import { ArrowRight, Bookmark, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { BookEntry, LastReadProgress } from '../types/book';
 import { isDirectCorsCoverUrl } from '../three/coverImageCache';
@@ -8,6 +8,9 @@ import { EditorialCover } from './EditorialCover';
 interface ShelfBookCardProps {
   book: BookEntry;
   badge?: string;
+  progressLabel?: string;
+  saved?: boolean;
+  onToggleSave?: (bookId: number) => void;
   onSelectBook?: (book: BookEntry) => void;
   onRemoveBook?: (bookId: number) => void;
 }
@@ -15,6 +18,9 @@ interface ShelfBookCardProps {
 function ShelfBookItem({
   book,
   badge,
+  progressLabel,
+  saved,
+  onToggleSave,
   compact = false,
   onSelectBook,
   onRemoveBook,
@@ -72,8 +78,20 @@ function ShelfBookItem({
           {book.title}
         </p>
         <p className="truncate text-xs text-[#7e7570] dark:text-[#a19589]">{book.author}</p>
+        {progressLabel && <p className="voluma-shelf-progress">{progressLabel}</p>}
       </div>
       </Link>
+      {onToggleSave && (
+        <button
+          type="button"
+          className="icon-button voluma-shelf-bookmark"
+          aria-label={saved ? `Remove ${book.title} from saved books` : `Save ${book.title}`}
+          aria-pressed={Boolean(saved)}
+          onClick={() => onToggleSave(book.id)}
+        >
+          <Bookmark size={15} fill={saved ? 'currentColor' : 'none'} />
+        </button>
+      )}
       {onRemoveBook && (
         <button
           type="button"
@@ -89,6 +107,43 @@ function ShelfBookItem({
           <Trash2 className="h-3.5 w-3.5" />
         </button>
       )}
+    </div>
+  );
+}
+
+interface CatalogShelvesProps {
+  books: readonly BookEntry[];
+  badgeByBookId?: Readonly<Record<number, string>>;
+  progressMap?: Readonly<Record<string, LastReadProgress>>;
+  savedSet?: ReadonlySet<number>;
+  onToggleSave?: (bookId: number) => void;
+  onSelectBook?: (book: BookEntry) => void;
+  onRemoveBook?: (bookId: number) => void;
+}
+
+export function CatalogShelves({
+  books, badgeByBookId, progressMap, savedSet, onToggleSave, onSelectBook, onRemoveBook,
+}: CatalogShelvesProps) {
+  return (
+    <div className="voluma-catalog-shelves">
+      {books.map((book) => {
+        const progress = progressMap?.[String(book.id)];
+        return (
+          <div className="voluma-shelf-cell" key={book.id}>
+            <ShelfBookItem
+              book={book}
+              badge={badgeByBookId?.[book.id] ?? (book.id > 0 && !onToggleSave ? '3D' : undefined)}
+              progressLabel={progress && progress.currentPage > 1 ? `Page ${progress.currentPage} of ${progress.totalPages}` : undefined}
+              saved={savedSet?.has(book.id)}
+              compact
+              onToggleSave={onToggleSave}
+              onSelectBook={onSelectBook}
+              onRemoveBook={onRemoveBook}
+            />
+            <div className="voluma-shelf-ledge" aria-hidden="true" />
+          </div>
+        );
+      })}
     </div>
   );
 }
