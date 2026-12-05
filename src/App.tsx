@@ -26,6 +26,7 @@ import { LibraryShowcase, ReadingRoom } from './components/home/LibraryShowcase'
 import { SiteFooter } from './components/SiteFooter';
 import { useAuth } from './context/AuthContext';
 import { CUSTOM_BOOKS } from './data/customBooks';
+import { HARRY_POTTER_BOOKS } from './data/harryPotterBooks';
 import { TOP_100_BOOKS } from './data/top100Books';
 import { getSiteBaseUrl, useSEO } from './hooks/useSEO';
 import { useArchiveSearch } from './hooks/useArchiveSearch';
@@ -301,6 +302,7 @@ function BookDetailsRoute({
   const numericId = /^-?[1-9]\d*$/.test(bookId ?? '') ? Number(bookId) : NaN;
   const { book, status, retry } = useResolvedBook(numericId, findBookById, uploadedBooksReady);
   const siteBaseUrl = getSiteBaseUrl();
+  const showcaseEdition = HARRY_POTTER_BOOKS.some((edition) => edition.id === numericId);
 
   const yearLabel = book
     ? book.year < 0
@@ -310,17 +312,17 @@ function BookDetailsRoute({
 
   useSEO({
     title: book
-      ? `Read ${book.title} by ${book.author} Free Online — Voluma 3D`
+      ? showcaseEdition ? `${book.title} — Voluma` : `Read ${book.title} by ${book.author} Free Online — Voluma 3D`
       : 'Voluma — Free Books Online | Interactive 3D Ebook Library',
     description: book
-      ? `Read ${book.title} (${yearLabel}) by ${book.author} free online in an interactive 3D hardcover reader. ${book.summary.slice(0, 120)}`
+      ? showcaseEdition ? book.summary : `Read ${book.title} (${yearLabel}) by ${book.author} free online in an interactive 3D hardcover reader. ${book.summary.slice(0, 120)}`
       : 'Read the top 100 best books of all time free online in a realistic 3D page-flipping reader.',
     canonicalPath: book ? `/book/${book.id}` : '/',
     ogType: book ? 'book' : 'website',
     ogImage: book?.coverUrl || undefined,
-    noindex: !book || book.id < 0,
+    noindex: !book || book.id < 0 || showcaseEdition,
     jsonLd:
-      book && book.id > 0
+      book && book.id > 0 && !showcaseEdition
         ? {
           '@context': 'https://schema.org',
           '@type': 'Book',
@@ -835,7 +837,9 @@ export default function App() {
       void readingHydrationTick;
       const uploadedMatch = uploadedBooks.find((item) => item.id === id)?.book;
       if (uploadedMatch) return uploadedMatch;
-      return TOP_100_BOOKS.find((b) => b.id === id) ?? getCachedArchiveBook(id);
+      return TOP_100_BOOKS.find((b) => b.id === id)
+        ?? HARRY_POTTER_BOOKS.find((b) => b.id === id)
+        ?? getCachedArchiveBook(id);
     },
     [uploadedBooks, readingHydrationTick]
   );
@@ -867,15 +871,11 @@ export default function App() {
 
   const featuredBook = useMemo(() => {
     if (lastRead) {
-      const uploadedMatch = uploadedBooks.find((item) => item.id === lastRead.bookId)?.book;
-      if (uploadedMatch) return uploadedMatch;
-      const match =
-        TOP_100_BOOKS.find((b) => b.id === lastRead.bookId) ??
-        getCachedArchiveBook(lastRead.bookId);
+      const match = findBookById(lastRead.bookId);
       if (match) return match;
     }
     return TOP_100_BOOKS[0]!;
-  }, [lastRead, uploadedBooks]);
+  }, [lastRead, findBookById]);
 
   const filteredUploadedBooks = useMemo(() => {
     const normalizedQuery = normalizeSearchText(searchQuery);
@@ -899,6 +899,7 @@ export default function App() {
 
     const basePool: BookEntry[] = [...TOP_100_BOOKS];
     if (activeSection === 'saved') {
+      basePool.push(...HARRY_POTTER_BOOKS);
       const seen = new Set(basePool.map((b) => b.id));
       for (const savedDynamic of listSavedDynamicBooks()) {
         if (!seen.has(savedDynamic.id)) {
@@ -1290,6 +1291,7 @@ export default function App() {
           </section>
           <LibraryShowcase
             books={[...essentialClassicsShelf, ...CUSTOM_BOOKS, ...adventureFantasyShelf]}
+            shelfBooks={HARRY_POTTER_BOOKS.slice(1)}
             onOpen={openBookDetails}
             paused={motionPaused}
             onBrowse={(genre) => updateLibraryParams({ tab: 'all-books', genre: genre ?? 'All', subject: '', q: '' })}

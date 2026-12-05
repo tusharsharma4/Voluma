@@ -7,6 +7,7 @@ import { resetTilt, tiltBook } from './DiscoverBooks';
 
 interface LibraryShowcaseProps {
   books: readonly BookEntry[];
+  shelfBooks: readonly BookEntry[];
   onOpen: (book: BookEntry) => void;
   onBrowse: (genre?: BookGenre) => void;
   paused: boolean;
@@ -20,9 +21,19 @@ const promos: ReadonlyArray<{
   { lines: ['New', 'Worlds'], surface: '#1d3a78', button: '#2f6be0', genre: 'Fantasy' },
 ];
 
-export function LibraryShowcase({ books, onOpen, onBrowse, paused }: LibraryShowcaseProps) {
+function ShowcaseShelfBoard({ compact = false }: { compact?: boolean }) {
+  return (
+    <div className={`shelf-board ${compact ? 'shelf-board-compact' : 'shelf-board-wide'}`} aria-hidden="true">
+      <span className="shelf-top" />
+      <span className="shelf-front" />
+    </div>
+  );
+}
+
+export function LibraryShowcase({ books, shelfBooks, onOpen, onBrowse, paused }: LibraryShowcaseProps) {
   const stage = useRef<HTMLDivElement>(null);
   const [landed, setLanded] = useState(false);
+  const shelfRows = [shelfBooks.slice(0, 4), shelfBooks.slice(4, 8)];
   useEffect(() => {
     const target = stage.current;
     if (!target || paused) return;
@@ -56,21 +67,31 @@ export function LibraryShowcase({ books, onOpen, onBrowse, paused }: LibraryShow
           {[0, 1, 2, 3].map((row) => <span key={row}>OPEN SHELVES OPEN SHELVES</span>)}
         </div>
         <div className="shelf-scene">
-          <div className="shelf-books">
-            {books.slice(0, 7).map((book, index) => (
-              <div className="shelf-slot" key={book.id} style={{ '--i': index } as CSSProperties}>
-                <BookArtwork book={book} className="shelf-standing" onOpen={onOpen} />
-                <span className="shelf-tag" aria-hidden="true"><b>{book.title}</b><small>Open book ↗</small></span>
+          <div className="shelf-books" style={{ '--showcase-book-count': shelfBooks.length } as CSSProperties}>
+            {shelfRows.map((row, rowIndex) => (
+              <div
+                className="showcase-shelf-row"
+                key={rowIndex}
+                data-short={row.length < 4 ? '' : undefined}
+                style={{ '--showcase-row-count': row.length } as CSSProperties}
+              >
+                {row.map((book, index) => (
+                  <div className="shelf-slot" key={book.id} style={{ '--i': rowIndex * 4 + index } as CSSProperties}>
+                    <BookArtwork book={book} className="shelf-standing" onOpen={onOpen} />
+                    <span className="shelf-tag" aria-hidden="true"><b>{book.title}</b><small>Open book ↗</small></span>
+                  </div>
+                ))}
+                <ShowcaseShelfBoard compact />
               </div>
             ))}
           </div>
-          <div className="shelf-board" aria-hidden="true"><span className="shelf-top" /><span className="shelf-front" /></div>
+          <ShowcaseShelfBoard />
           <div className="shelf-brackets" aria-hidden="true"><i /><i /><i /><i /></div>
         </div>
         <div className="showcase-copy">
           <span className="showcase-kicker">From the library shelves</span>
           <h2 id="voluma-showcase-title">Something will catch your eye.</h2>
-          <button type="button" className="button navy magnetic" onClick={() => onBrowse()}>Explore the shelves <ArrowUpRight size={18} /></button>
+          <button type="button" className="button ink-button magnetic" onClick={() => onBrowse()}>Explore the shelves <ArrowUpRight size={18} /></button>
         </div>
       </div>
       <div className="promo-grid">

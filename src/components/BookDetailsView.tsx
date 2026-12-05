@@ -459,7 +459,7 @@ export function BookDetailsView({
               </span>
               <span className="inline-flex items-center gap-1 rounded-full bg-[#f1ede7] px-2.5 py-0.5 text-[11px] font-semibold text-[#4d4540] dark:bg-[#28241f] dark:text-[#d8cfc3]">
                 <Globe className="h-3.5 w-3.5 text-[#7d562d] dark:text-[#f0bd8b]" />
-                {isLocalUpload ? 'Local Storage' : 'Public Domain'}
+                {isLocalUpload ? 'Local Storage' : book.archiveSource === 'cloudinary' ? 'Hosted Edition' : 'Public Domain'}
               </span>
               <span className="inline-flex items-center gap-1 rounded-full bg-[#f1ede7] px-2.5 py-0.5 text-[11px] font-semibold text-[#4d4540] dark:bg-[#28241f] dark:text-[#d8cfc3]">
                 <Sparkles className="h-3.5 w-3.5 text-[#7d562d] dark:text-[#f0bd8b]" />

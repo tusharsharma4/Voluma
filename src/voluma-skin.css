@@ -174,8 +174,17 @@ html.dark {
 .dark .folio-ui .manifesto-bar { background: #2c3027; color: var(--ink); }
 .dark .folio-ui .idea-card { background: color-mix(in srgb, var(--tint) 22%, var(--surface)); color: var(--ink); }
 .dark .folio-ui .idea-card :is(.idea-quote, .idea-foot b, .idea-foot small) { color: var(--ink); }
-.dark .folio-ui .showcase-stage { background: #322d43; }
-.dark .folio-ui .showcase-watermark { opacity: .35; }
+.dark .folio-ui .showcase-stage {
+  --showcase-oak-top: #926a44;
+  --showcase-oak-face: #6d4d34;
+  --showcase-oak-shadow: #4b3223;
+}
+.folio-ui .showcase-stage .shelf-tag {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+.folio-ui .showcase-stage .shelf-tag small { color: var(--muted); }
 .dark .folio-ui .featured-art { background: #303829; }
 .dark .folio-ui .featured-copy { background: var(--surface); }
 .dark .folio-ui .hero-ring-floor { background: radial-gradient(ellipse at center, #000a, #0004 48%, transparent 72%); }
