@@ -33,6 +33,21 @@ interface BookArtworkProps {
   onOpen: (book: BookEntry) => void;
 }
 
+export function BookArtworkFaces({ book, eager }: { book: BookEntry; eager?: boolean }) {
+  return (
+    <>
+      <span className="book-pages" aria-hidden="true" />
+      <span className="book-top" aria-hidden="true" />
+      <span className="book-back" aria-hidden="true"><span>{book.title}</span><b>V.</b></span>
+      <span className="book-spine" aria-hidden="true"><span>{book.title}</span><b>V.</b></span>
+      <span className="book-front" aria-hidden="true">
+        <CoverArtwork key={book.coverUrl} book={book} eager={eager} />
+        <span className="book-sheen" />
+      </span>
+    </>
+  );
+}
+
 export function BookArtwork({ book, eager, className = '', onOpen }: BookArtworkProps) {
   return (
     <button
@@ -42,14 +57,7 @@ export function BookArtwork({ book, eager, className = '', onOpen }: BookArtwork
       onClick={() => onOpen(book)}
       aria-label={`Open ${book.title} by ${book.author}`}
     >
-      <span className="book-pages" aria-hidden="true" />
-      <span className="book-top" aria-hidden="true" />
-      <span className="book-back" aria-hidden="true"><span>{book.title}</span><b>V.</b></span>
-      <span className="book-spine" aria-hidden="true"><span>{book.title}</span><b>V.</b></span>
-      <span className="book-front" aria-hidden="true">
-        <CoverArtwork key={book.coverUrl} book={book} eager={eager} />
-        <span className="book-sheen" />
-      </span>
+      <BookArtworkFaces book={book} eager={eager} />
     </button>
   );
 }

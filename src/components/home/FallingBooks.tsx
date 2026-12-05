@@ -50,6 +50,13 @@ export default function FallingBooks({ books, paused, onOpen }: {
     useEffect(() => {
         if (!started || books.length === 0)
             return;
+        const seenTitles = new Set<string>();
+        const pileBooks = books.filter((book) => {
+            const title = book.title.normalize('NFKC').trim().toLowerCase();
+            if (seenTitles.has(title)) return false;
+            seenTitles.add(title);
+            return true;
+        });
         const c = canvas.current;
         const ctx = c?.getContext('2d');
         if (!c || !ctx)
@@ -85,7 +92,37 @@ export default function FallingBooks({ books, paused, onOpen }: {
             context.setTransform(dpr, 0, 0, dpr, 0, 0);
             return W > 0 && H > 0;
         };
-        const make = () => { const stationary = reduce || !active.current; const count = W < 600 ? 14 : W < 1000 ? 20 : 27; bodies = Array.from({ length: count }, (_, i) => { const w = (W < 600 ? 52 : 70) + (i % 4) * (W < 600 ? 7 : 10), h = w * 1.48, m = w * h / 9000; const bi = i % books.length; return { x: w / 2 + ((i * 137.5) % Math.max(1, W - w)), y: stationary ? H - h / 2 - Math.floor(i / Math.max(1, Math.floor(W / (w + 8)))) * h * .6 : -h - (i % 4) * 130 - Math.floor(i / 4) * 40, vx: Math.sin(i * 4) * 2.2, vy: 0, a: Math.sin(i * 11) * .7, va: Math.sin(i * 3) * .03, w, h, radius: Math.hypot(w, h) / 2, inv: 1 / m, invI: 12 / (m * (w * w + h * h)), img: images[bi] ?? null, book: books[bi], delay: stationary ? 0 : i * 4 }; }); frame = 0; quiet = 0; };
+        const make = () => {
+            const stationary = reduce || !active.current;
+            const compact = W < 600;
+            const limit = compact ? 19 : 24;
+            bodies = pileBooks.slice(0, limit).map((book, i) => {
+                const w = (compact ? 52 : 70) + (i % 4) * (compact ? 7 : 10);
+                const h = w * 1.48;
+                const mass = w * h / 9000;
+                const booksPerRow = Math.max(1, Math.floor(W / (w + 8)));
+                return {
+                    x: w / 2 + ((i * 137.5) % Math.max(1, W - w)),
+                    y: stationary
+                        ? H - h / 2 - Math.floor(i / booksPerRow) * h * .6
+                        : -h - (i % 4) * 130 - Math.floor(i / 4) * 40,
+                    vx: Math.sin(i * 4) * 2.2,
+                    vy: 0,
+                    a: Math.sin(i * 11) * .7,
+                    va: Math.sin(i * 3) * .03,
+                    w,
+                    h,
+                    radius: Math.hypot(w, h) / 2,
+                    inv: 1 / mass,
+                    invI: 12 / (mass * (w * w + h * h)),
+                    img: images[i] ?? null,
+                    book,
+                    delay: stationary ? 0 : i * 4,
+                };
+            });
+            frame = 0;
+            quiet = 0;
+        };
         const corners = (b: Body) => { const cs = Math.cos(b.a), sn = Math.sin(b.a), hw = b.w / 2, hh = b.h / 2; return [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => ({ x: b.x + x * cs - y * sn, y: b.y + x * sn + y * cs })); };
         const extent = (b: Body) => ({ x: Math.abs(Math.cos(b.a)) * b.w / 2 + Math.abs(Math.sin(b.a)) * b.h / 2, y: Math.abs(Math.sin(b.a)) * b.w / 2 + Math.abs(Math.cos(b.a)) * b.h / 2 });
         const impulse = (b: Body, jx: number, jy: number, rx: number, ry: number) => { if (drag?.b === b)
@@ -431,7 +468,7 @@ export default function FallingBooks({ books, paused, onOpen }: {
             reset(); });
         resize.observe(c);
         measure();
-        Promise.all(books.map(preloadCoverImage)).then(loaded => {
+        Promise.all(pileBooks.map(preloadCoverImage)).then(loaded => {
             if (!alive)
                 return;
             ready = true;
@@ -453,10 +490,6 @@ export default function FallingBooks({ books, paused, onOpen }: {
     }, [books, replay, started]);
     return <div className="falling-books">
   <div className="pile-controls"><button type="button" disabled={paused} className="pill-button" onClick={() => setReplay(v => v + 1)}><RotateCcw size={14}/> Let them fall again</button><button type="button" disabled={paused} className="pill-button" onClick={() => { shake.current = 1; syncFrames.current(); }}><Shuffle size={14}/> Shake the pile</button></div>
-  <details className="pile-editions">
-    <summary>Open a book from the pile</summary>
-    <ul>{books.map(book => <li key={book.id}><button type="button" className="text-button" onClick={() => onOpen?.(book)}>{book.title}</button></li>)}</ul>
-  </details>
   <span className="pile-hint">GRAB · THROW · FLICK · TAP TO BOUNCE · DOUBLE-CLICK TO OPEN</span>
   <canvas ref={canvas} aria-label="An interactive pile of book covers. Drag books to throw them; double-click a book to open it." role="img"/>
   <span ref={tip} className="pile-tip" aria-hidden="true" hidden />

@@ -553,10 +553,11 @@ export default function App() {
   const [nonfictionFilter, setNonfictionFilter] = useState<NonfictionFilter>('All');
 
   const isScrollModalOpen = Boolean(isReadRoute || isUploadOpen || isQuickReadOpen || isPrivacyModalOpen);
+  const scrollViewKey = `${location.pathname}:${activeNav}`;
   const { scrollToTop } = useSmoothScroll({
     isModalOpen: isScrollModalOpen,
     resetScrollKey: !isReadRoute
-      ? `${location.pathname}:${activeNav}:${selectedGenre}:${selectedSubject}`
+      ? activeNav === 'all-books' ? scrollViewKey : `${scrollViewKey}:${selectedGenre}:${selectedSubject}`
       : undefined,
   });
 
@@ -1134,6 +1135,11 @@ export default function App() {
     return picked.length >= 6 ? picked : TOP_100_BOOKS.slice(0, 6);
   }, []);
 
+  const footerPileBooks = useMemo(
+    () => [...spotlightBooks, ...essentialClassicsShelf],
+    [spotlightBooks, essentialClassicsShelf]
+  );
+
   const nonfictionShelf = useMemo(() => {
     const genres = nonfictionFilter === 'All' ? NONFICTION_FILTERS : [nonfictionFilter];
     return TOP_100_BOOKS.filter((book) => genres.some((genre) => genre === book.genre)).slice(0, 6);
@@ -1356,7 +1362,11 @@ export default function App() {
               <>
                 <FilterBar
                   selectedGenre={selectedGenre}
-                  onSelectGenre={(genre) => updateLibraryParams({ genre, subject: '' })}
+                  onSelectGenre={(genre) => updateLibraryParams({
+                    genre,
+                    subject: '',
+                    tab: activeNav === 'all-books' ? 'all-books' : undefined,
+                  })}
                   sortBy={sortBy}
                   onSortChange={(sort) => updateLibraryParams({ sort })}
                   searchQuery={searchQuery}
@@ -1538,7 +1548,7 @@ export default function App() {
       onOpenPrivacySettings={() => setIsPrivacyModalOpen(true)}
       beforeLinks={location.pathname === '/' && showShelvesHome && (
         <Suspense fallback={<div className="falling-books-placeholder" aria-hidden="true" />}>
-          <FallingBooks books={spotlightBooks} onOpen={openBookDetails} paused={motionPaused} />
+          <FallingBooks books={footerPileBooks} onOpen={openBookDetails} paused={motionPaused} />
         </Suspense>
       )}
     />

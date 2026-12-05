@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, ChevronDown } from 'lucide-react';
+import { ArrowRight, Minus, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 interface FaqItem {
@@ -42,77 +42,38 @@ export function HomeFaqSection() {
     <section
       id="faq"
       aria-labelledby="home-faq-heading"
-      className="rounded-2xl border border-[#d0c4be]/45 bg-[#f5efe3] px-5 py-10 sm:px-8 sm:py-12 dark:border-[#322d27] dark:bg-[#1a1714]"
+      className="voluma-faq"
     >
-      <div className="mx-auto max-w-3xl">
-        <div className="mb-8 text-center">
-          <p className="text-[11px] font-bold tracking-[0.16em] uppercase text-[#9e472a] dark:text-[#f0bd8b]">
-            Preservation &amp; Technical Guide
-          </p>
-          <h2
-            id="home-faq-heading"
-            className="font-editorial mt-1.5 text-2xl font-semibold text-[#1c1c18] sm:text-3xl dark:text-[#f4efe6]"
-          >
-            Frequently Asked Questions
-          </h2>
-          <p className="mt-1.5 text-xs text-[#4d4540] sm:text-sm dark:text-[#b5aba0]">
-            Tactile 3D reading, private client-side uploads, and open-access literary preservation.
-          </p>
-        </div>
+      <header className="voluma-faq-intro">
+        <p className="eyebrow accent-eyebrow">Reader guide</p>
+        <h2 id="home-faq-heading">Frequently asked <em>questions.</em></h2>
+        <Link to="/faq" className="underlined">
+          View the full FAQ <ArrowRight size={15} aria-hidden="true" />
+        </Link>
+      </header>
 
-        <div className="space-y-3">
-          {HOME_FAQ_ITEMS.map((item, idx) => {
-            const isOpen = openIndex === idx;
-            const panelId = `home-faq-panel-${idx}`;
-            return (
-              <div
-                key={item.question}
-                className={`rounded-xl border bg-white/85 shadow-[0_2px_10px_-4px_rgba(28,25,23,0.06)] transition-all dark:bg-[#221f1b]/90 ${
-                  isOpen
-                    ? 'border-[#9e472a]/55 ring-1 ring-[#9e472a]/35 dark:border-[#f0bd8b]/45 dark:ring-[#f0bd8b]/25'
-                    : 'border-[#d0c4be]/65 dark:border-[#322d27]'
-                }`}
-              >
+      <div className="voluma-faq-list">
+        {HOME_FAQ_ITEMS.map((item, idx) => {
+          const isOpen = openIndex === idx;
+          const panelId = `home-faq-panel-${idx}`;
+          const ToggleIcon = isOpen ? Minus : Plus;
+          return (
+            <div key={item.question} className="voluma-faq-item">
+              <h3>
                 <button
                   type="button"
                   aria-expanded={isOpen}
                   aria-controls={panelId}
                   onClick={() => setOpenIndex((prev) => (prev === idx ? null : idx))}
-                  className="flex w-full cursor-pointer items-center justify-between gap-4 px-5 py-4 text-left"
                 >
-                  <span className="font-editorial text-base font-medium text-[#1c1c18] sm:text-[17px] dark:text-[#f4efe6]">
-                    {item.question}
-                  </span>
-                  <ChevronDown
-                    aria-hidden="true"
-                    className={`h-4 w-4 shrink-0 text-[#7e7570] transition-transform duration-200 dark:text-[#a19589] ${
-                      isOpen ? 'rotate-180 text-[#9e472a] dark:text-[#f0bd8b]' : ''
-                    }`}
-                  />
+                  <span>{item.question}</span>
+                  <ToggleIcon aria-hidden="true" size={17} />
                 </button>
-
-                {isOpen && (
-                  <div
-                    id={panelId}
-                    className="border-t border-[#d0c4be]/40 px-5 pt-3 pb-4 text-xs leading-relaxed text-[#4d4540] sm:text-sm dark:border-[#322d27] dark:text-[#c7baa9]"
-                  >
-                    {item.answer}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="mt-6 text-center">
-          <Link
-            to="/faq"
-            className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[#7d562d] transition-colors hover:text-[#1c1c18] dark:text-[#f0bd8b] dark:hover:text-[#f4efe6]"
-          >
-            <span>View complete FAQ &amp; reader guide</span>
-            <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
-          </Link>
-        </div>
+              </h3>
+              <p id={panelId} hidden={!isOpen}>{item.answer}</p>
+            </div>
+          );
+        })}
       </div>
     </section>
   );

@@ -112,7 +112,7 @@ html.dark {
 .folio-ui .voluma-notice button { margin-left: auto; }
 .folio-ui .voluma-main { min-height: 50vh; padding: clamp(1.25rem, 4vw, 3rem) 4% 5rem; }
 .folio-ui .voluma-main:focus { outline: none; }
-.folio-ui .voluma-main.voluma-home { padding: 0 0 5rem; }
+.folio-ui .voluma-main.voluma-home { padding: 0; }
 .folio-ui .voluma-continue { display: flex; gap: .5rem; margin: 0 4% 1.5rem; }
 .folio-ui .voluma-continue span { color: var(--muted); }
 
@@ -169,10 +169,6 @@ html.dark {
 .folio-ui .voluma-home .collection-tools { margin-bottom: 1.75rem; }
 .folio-ui .voluma-home .genre-tabs { display: flex; flex-wrap: wrap; }
 .folio-ui .falling-books-placeholder { height: clamp(15rem, 24vw, 25rem); }
-.folio-ui .pile-editions { position: absolute; z-index: 4; left: 6%; top: 10%; width: min(90%, 16rem); }
-.folio-ui .pile-editions summary { cursor: pointer; font-size: .8rem; }
-.folio-ui .pile-editions ul { max-height: 10rem; overflow: auto; background: #282b25; padding: .5rem .75rem; }
-.folio-ui .pile-editions button { color: #f4f0e5; text-align: left; padding-block: .25rem; }
 .folio-ui.motion-paused .hero-ring-track { will-change: auto; }
 .folio-ui.motion-paused .showcase .shelf-slot { animation: none; opacity: 1; transform: none; }
 .dark .folio-ui .manifesto-bar { background: #2c3027; color: var(--ink); }
@@ -185,16 +181,53 @@ html.dark {
 .dark .folio-ui .hero-ring-floor { background: radial-gradient(ellipse at center, #000a, #0004 48%, transparent 72%); }
 
 @media (max-width: 760px) {
-  .folio-ui .pile-editions { top: 24%; }
   .folio-ui .hero-bottom .underlined { max-width: 60%; font-size: .72rem; }
 }
 .folio-ui .voluma-home .showcase { padding-bottom: 0; }
 .folio-ui .voluma-home .showcase + .manifesto-bar { margin-top: clamp(2rem, 3vw, 2.75rem); }
 .folio-ui .voluma-home .featured {
   padding-top: clamp(2rem, 3vw, 2.75rem);
-  padding-bottom: clamp(1.5rem, 3vw, 2.5rem);
+  padding-bottom: clamp(2rem, 3.5vw, 3.25rem);
 }
-.folio-ui .voluma-home-faq { padding-top: 0; }
+.folio-ui .voluma-home-faq { padding-block: 0 clamp(2rem, 4vw, 3.5rem); }
+.folio-ui .voluma-faq {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
+  gap: clamp(1.5rem, 6vw, 6rem);
+  padding-top: clamp(1.5rem, 3.5vw, 3.25rem);
+  border-top: 1px solid var(--line);
+}
+.folio-ui .voluma-faq-intro h2 {
+  max-width: 12ch;
+  margin: .6rem 0 1rem;
+  font-size: clamp(2.6rem, 5vw, 5rem);
+  text-wrap: balance;
+}
+.folio-ui .voluma-faq-item { border-bottom: 1px solid var(--line); }
+.folio-ui .voluma-faq-item:first-child { border-top: 1px solid var(--line); }
+.folio-ui .voluma-faq-item button {
+  display: flex;
+  width: 100%;
+  min-height: 3.25rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: .8rem;
+  text-align: left;
+  font: 440 clamp(1.1rem, 1.45vw, 1.4rem)/1.22 var(--serif);
+}
+.folio-ui .voluma-faq-item button svg { color: var(--accent-ink); }
+.folio-ui .voluma-faq-item button[aria-expanded="true"] { color: var(--accent-ink); }
+.folio-ui .voluma-faq-item p {
+  max-width: 66ch;
+  padding: 0 1.5rem 1rem 0;
+  color: var(--muted);
+  line-height: 1.65;
+}
+@media (max-width: 760px) {
+  .folio-ui .voluma-faq { grid-template-columns: minmax(0, 1fr); }
+  .folio-ui .voluma-faq-intro h2 { max-width: none; text-wrap: initial; }
+}
 .folio-ui [data-viewport-motion]:not([data-motion-visible]) :is(.marquee, .marquee i) {
   animation-play-state: paused;
 }
@@ -212,29 +245,142 @@ html.dark {
 .folio-ui .voluma-catalog-sort svg { pointer-events: none; position: absolute; right: .4rem; }
 .folio-ui .voluma-catalog-results { margin: 1.35rem 0 2.25rem; }
 .folio-ui .voluma-catalog-shelves {
+  --shelf-frame: #976943;
+  --shelf-back: #dfd0bb;
+  --shelf-top: #c39a70;
+  --shelf-front: #a97c54;
+  --shelf-front-base: #8c613f;
+  --shelf-top-depth: clamp(.65rem, 1.1vw, 1rem);
+  --shelf-board-height: clamp(1.35rem, 2.1vw, 2rem);
+  --shelf-columns: 6;
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: clamp(1rem, 2.5vw, 2rem) 0;
-  border: 1px solid var(--line);
-  background: var(--surface-muted);
+  grid-template-columns: repeat(var(--shelf-columns), minmax(0, 1fr));
+  overflow: clip;
+  border: clamp(.4rem, 1vw, .85rem) solid var(--shelf-frame);
+  background: linear-gradient(90deg, #28140728, transparent 7%, transparent 93%, #28140728), var(--shelf-back);
+  box-shadow: 0 .5rem 1.35rem #21170d24, inset 0 .65rem 1.2rem #28140728;
 }
-.folio-ui .voluma-shelf-cell { display: flex; flex-direction: column; justify-content: end; min-width: 0; padding-top: 1.15rem; }
-.folio-ui .voluma-shelf-cell > .group { width: min(82%, 10.5rem); margin-inline: auto; margin-bottom: .7rem; }
+.dark .folio-ui .voluma-catalog-shelves {
+  --shelf-frame: #543c2a;
+  --shelf-back: #32281e;
+  --shelf-top: #775636;
+  --shelf-front: #66472e;
+  --shelf-front-base: #543923;
+}
+.folio-ui .voluma-shelf-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  min-width: 0;
+  padding-top: clamp(1.25rem, 2.75vw, 2.5rem);
+}
+.folio-ui .voluma-shelf-cell > .group {
+  z-index: 1;
+  width: min(78%, 10.5rem);
+  margin-inline: auto;
+}
+.folio-ui .voluma-shelf-book-stage {
+  position: relative;
+  margin-bottom: calc(var(--shelf-board-height) - .25rem);
+  perspective: 850px;
+}
+.folio-ui .voluma-shelf-book-stage::before {
+  position: absolute;
+  inset: auto -5% -.45rem;
+  height: 1rem;
+  background: radial-gradient(ellipse, #1e120bb0 0%, #1e120b45 44%, transparent 73%);
+  content: '';
+}
+.folio-ui .voluma-shelf-book-stage .book-object {
+  --depth: clamp(.6rem, 1.3vw, 1.2rem);
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2 / 3;
+  transform: rotateY(-19deg);
+  transform-origin: center bottom;
+  box-shadow: none;
+}
+.folio-ui .voluma-catalog-book-tag {
+  top: -.35rem;
+  bottom: auto;
+  width: max-content;
+  max-width: calc(100% + 1.1rem);
+  padding: .4rem .6rem;
+  transform: translateX(-50%);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  white-space: normal;
+  transition: none;
+}
+.folio-ui .voluma-catalog-book-tag b {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.12;
+}
+.folio-ui .voluma-catalog-book-tag small {
+  display: block;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: normal;
+}
+.folio-ui .voluma-shelf-cell > .group:has(:focus-visible) { z-index: 4; }
+.folio-ui .voluma-shelf-cell > .group:has(:focus-visible) .voluma-catalog-book-tag { opacity: 1; }
+.folio-ui .voluma-shelf-format {
+  position: absolute;
+  inset: .4rem .4rem auto auto;
+  padding: .15rem .35rem;
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: .65rem;
+  font-weight: 650;
+}
+.folio-ui .voluma-shelf-cell::before {
+  display: none;
+  position: absolute;
+  inset: auto auto 0 0;
+  width: calc(100% * var(--shelf-columns));
+  height: var(--shelf-board-height);
+  border-top: 1px solid #2c170c66;
+  border-bottom: 1px solid #2c170c9c;
+  background:
+    linear-gradient(90deg, #1d0b0924, transparent 12%, transparent 88%, #1d0b0924),
+    linear-gradient(to bottom, #1d0b0940, var(--shelf-top) .4rem, var(--shelf-top) var(--shelf-top-depth),
+      #ffe9bf40 var(--shelf-top-depth), var(--shelf-front) calc(var(--shelf-top-depth) + 1px), var(--shelf-front-base));
+  box-shadow: 0 .25rem .45rem #28140738;
+  pointer-events: none;
+  content: '';
+}
+@media (hover: hover) and (pointer: fine) {
+  .folio-ui .voluma-shelf-cell { padding-top: 4.25rem; }
+  .folio-ui .voluma-shelf-cell:has(.voluma-shelf-progress) { padding-top: 4.85rem; }
+  .folio-ui .voluma-catalog-book-tag { top: auto; bottom: calc(100% + .25rem); }
+  .folio-ui .voluma-shelf-cell:hover > .group { z-index: 3; }
+  .folio-ui .voluma-shelf-cell:hover .voluma-catalog-book-tag { opacity: 1; }
+}
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .folio-ui .voluma-shelf-cover { transition: transform 190ms var(--ease); }
   .folio-ui .group:hover .voluma-shelf-cover { transform: translateY(-5px); }
+  .folio-ui .voluma-shelf-book-stage .book-object { transition: transform 290ms var(--spring); }
+  .folio-ui .voluma-shelf-book-stage::before { transition: opacity 230ms ease-out; }
+  .folio-ui .voluma-shelf-cell a:hover .book-object {
+    transform: translateY(-.55rem) translateZ(16px) rotateY(10deg) rotateZ(-2deg);
+  }
+  .folio-ui .voluma-shelf-cell a:hover .voluma-shelf-book-stage::before { opacity: .45; }
+  .folio-ui .voluma-shelf-cell:hover .voluma-catalog-book-tag { transition: opacity 125ms ease-out; }
+  .folio-ui .voluma-shelf-cell > .group:has(:focus-visible) .voluma-catalog-book-tag { transition: none; }
 }
 @media (hover: none), (pointer: coarse) {
   .folio-ui .icon-button:hover { transform: none; }
   .folio-ui .icon-button:active { transform: scale(.95); }
 }
-.folio-ui .voluma-shelf-ledge {
-  min-height: .8rem;
-  border-top: .2rem solid #f0e4d4;
-  background: linear-gradient(#e7d6c0, #d5c0a5);
-  box-shadow: 0 .35rem .65rem -.45rem #32251a9c;
-}
-.dark .folio-ui .voluma-shelf-ledge { border-top-color: #725b43; background: linear-gradient(#5c452f, #443121); }
 .folio-ui .voluma-shelf-bookmark {
   position: absolute;
   top: .4rem;
@@ -248,9 +394,21 @@ html.dark {
 .folio-ui .voluma-shelf-bookmark[aria-pressed="true"] { color: var(--accent-ink); }
 .folio-ui .voluma-shelf-progress { color: var(--accent-ink); font-size: .73rem; }
 .folio-ui .voluma-catalog-empty { padding: 3rem 1rem; margin: 1.25rem 0; }
-@media (max-width: 1050px) { .folio-ui .voluma-catalog-shelves { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@media (max-width: 760px) { .folio-ui .voluma-catalog-shelves { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 540px) { .folio-ui .voluma-catalog-shelves { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (width > 1050px) {
+  .folio-ui .voluma-shelf-cell:nth-child(6n + 1)::before { display: block; }
+}
+@media (760px < width <= 1050px) {
+  .folio-ui .voluma-catalog-shelves { --shelf-columns: 4; }
+  .folio-ui .voluma-shelf-cell:nth-child(4n + 1)::before { display: block; }
+}
+@media (540px < width <= 760px) {
+  .folio-ui .voluma-catalog-shelves { --shelf-columns: 3; }
+  .folio-ui .voluma-shelf-cell:nth-child(3n + 1)::before { display: block; }
+}
+@media (width <= 540px) {
+  .folio-ui .voluma-catalog-shelves { --shelf-columns: 2; }
+  .folio-ui .voluma-shelf-cell:nth-child(2n + 1)::before { display: block; }
+}
 
 @media (max-width: 760px) {
   .folio-ui .site-header {

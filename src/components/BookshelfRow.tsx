@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { ArrowRight, Bookmark, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { BookEntry, LastReadProgress } from '../types/book';
 import { isDirectCorsCoverUrl } from '../three/coverImageCache';
 import { EditorialCover } from './EditorialCover';
+import { BookArtworkFaces } from './home/BookArtwork';
 
 interface ShelfBookCardProps {
   book: BookEntry;
@@ -22,9 +23,10 @@ function ShelfBookItem({
   saved,
   onToggleSave,
   compact = false,
+  dimensional = false,
   onSelectBook,
   onRemoveBook,
-}: ShelfBookCardProps & { compact?: boolean }) {
+}: ShelfBookCardProps & { compact?: boolean; dimensional?: boolean }) {
   const [coverFailed, setCoverFailed] = useState(false);
   const showImage = Boolean(book.coverUrl) && !coverFailed;
 
@@ -33,53 +35,71 @@ function ShelfBookItem({
       <Link
         to={`/book/${book.id}`}
         onClick={() => onSelectBook?.(book)}
+        aria-label={dimensional ? `${book.title} by ${book.author}${progressLabel ? `, ${progressLabel}` : ''}` : undefined}
         className="flex flex-col focus:outline-none"
       >
-      <div className="voluma-shelf-cover relative aspect-[1/1.5] w-full overflow-hidden rounded-xs bg-[#f1ede7] shadow-[0_8px_16px_rgba(28,25,23,0.18)] dark:bg-[#221f1b] dark:shadow-[0_10px_20px_rgba(0,0,0,0.45)]">
-        {showImage ? (
-          <img
-            src={book.coverUrl}
-            alt={`${book.title} by ${book.author}`}
-            crossOrigin={isDirectCorsCoverUrl(book.coverUrl) ? 'anonymous' : undefined}
-            loading="lazy"
-            onLoad={(e) => {
-              const img = e.currentTarget;
-              if (img.naturalWidth <= 10 || img.naturalHeight <= 10) {
-                setCoverFailed(true);
-              }
-            }}
-            onError={() => setCoverFailed(true)}
-            className="h-full w-full object-cover"
-          />
+        {dimensional ? (
+          <div className="voluma-shelf-book-stage">
+            <div className="book-object" style={{ '--book-color': book.accentColor } as CSSProperties}>
+              <BookArtworkFaces book={book} />
+            </div>
+            {badge && <span className="voluma-shelf-format">{badge}</span>}
+          </div>
         ) : (
-          <EditorialCover book={book} compact />
+          <div className="voluma-shelf-cover relative aspect-[1/1.5] w-full overflow-hidden rounded-xs bg-[#f1ede7] shadow-[0_8px_16px_rgba(28,25,23,0.18)] dark:bg-[#221f1b] dark:shadow-[0_10px_20px_rgba(0,0,0,0.45)]">
+            {showImage ? (
+              <img
+                src={book.coverUrl}
+                alt={`${book.title} by ${book.author}`}
+                crossOrigin={isDirectCorsCoverUrl(book.coverUrl) ? 'anonymous' : undefined}
+                loading="lazy"
+                onLoad={(e) => {
+                  const img = e.currentTarget;
+                  if (img.naturalWidth <= 10 || img.naturalHeight <= 10) {
+                    setCoverFailed(true);
+                  }
+                }}
+                onError={() => setCoverFailed(true)}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <EditorialCover book={book} compact />
+          )}
+
+          {/* Realistic Left Spine Fold Overlay */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 w-3 bg-gradient-to-r from-black/35 via-white/10 to-transparent"
+          />
+
+          {badge && (
+            <span
+              className={`absolute top-2 right-2 rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase backdrop-blur-xs ${badge === '3D'
+                ? 'bg-[#ffdcbd] text-[#2c1600]'
+                : 'bg-[#fdf9f3]/90 text-[#1c1c18] dark:bg-[#1c1a17]/90 dark:text-[#f4efe6]'
+                }`}
+            >
+              {badge}
+            </span>
+          )}
+        </div>
         )}
 
-        {/* Realistic Left Spine Fold Overlay */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 left-0 w-3 bg-gradient-to-r from-black/35 via-white/10 to-transparent"
-        />
-
-        {badge && (
-          <span
-            className={`absolute top-2 right-2 rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase backdrop-blur-xs ${badge === '3D'
-              ? 'bg-[#ffdcbd] text-[#2c1600]'
-              : 'bg-[#fdf9f3]/90 text-[#1c1c18] dark:bg-[#1c1a17]/90 dark:text-[#f4efe6]'
-              }`}
-          >
-            {badge}
-          </span>
+        {dimensional ? (
+          <div className="shelf-tag voluma-catalog-book-tag" aria-hidden="true">
+            <b>{book.title}</b>
+            <small>{book.author}</small>
+            {progressLabel && <small className="voluma-shelf-progress">{progressLabel}</small>}
+          </div>
+        ) : (
+          <div className="mt-3 min-w-0">
+            <p className="truncate text-[13px] font-semibold text-[#1c1c18] transition-colors group-hover:text-[#7d562d] dark:text-[#f4efe6] dark:group-hover:text-[#f0bd8b]">
+              {book.title}
+            </p>
+            <p className="truncate text-xs text-[#7e7570] dark:text-[#a19589]">{book.author}</p>
+            {progressLabel && <p className="voluma-shelf-progress">{progressLabel}</p>}
+          </div>
         )}
-      </div>
-
-      <div className="mt-3 min-w-0">
-        <p className="truncate text-[13px] font-semibold text-[#1c1c18] transition-colors group-hover:text-[#7d562d] dark:text-[#f4efe6] dark:group-hover:text-[#f0bd8b]">
-          {book.title}
-        </p>
-        <p className="truncate text-xs text-[#7e7570] dark:text-[#a19589]">{book.author}</p>
-        {progressLabel && <p className="voluma-shelf-progress">{progressLabel}</p>}
-      </div>
       </Link>
       {onToggleSave && (
         <button
@@ -136,11 +156,11 @@ export function CatalogShelves({
               progressLabel={progress && progress.currentPage > 1 ? `Page ${progress.currentPage} of ${progress.totalPages}` : undefined}
               saved={savedSet?.has(book.id)}
               compact
+              dimensional
               onToggleSave={onToggleSave}
               onSelectBook={onSelectBook}
               onRemoveBook={onRemoveBook}
             />
-            <div className="voluma-shelf-ledge" aria-hidden="true" />
           </div>
         );
       })}
