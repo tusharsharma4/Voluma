@@ -1339,8 +1339,6 @@
   padding: 0 0 96px;
 }
 .folio-ui .showcase-stage {
-  --px: 0;
-  --py: 0;
   --showcase-board-height: 2.65rem;
   --showcase-board-top: 1.35rem;
   --showcase-board-rise: 3.5rem;
@@ -1371,7 +1369,7 @@
   text-align: center;
   pointer-events: none;
   user-select: none;
-  transform: translate(calc(var(--px) * -36px),calc(var(--py) * -22px));
+  transform: translate(0, 0);
   transition: transform .7s var(--ease);
 }
 .folio-ui .showcase-watermark span:nth-child(even) {
@@ -1382,7 +1380,7 @@
   width: min(1080px, 100%);
   height: 340px;
   transform-style: preserve-3d;
-  transform: rotateX(calc(var(--py) * -5deg)) rotateY(calc(var(--px) * 7deg));
+  transform: rotateX(0deg) rotateY(0deg);
   transition: transform .7s var(--ease);
 }
 .folio-ui .shelf-books {
@@ -1407,23 +1405,38 @@
   animation-delay: calc(var(--i) * 95ms + 120ms);
 }
 @keyframes shelf-drop{0%{opacity:0;transform:translateY(-320px) rotateZ(calc((var(--i) - 3) * 9deg))}55%{opacity:1;transform:translateY(10px) rotateZ(0deg)}75%{transform:translateY(-8px)}100%{opacity:1;transform:none}}
+.folio-ui .shelf-book-trigger {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  transform-style: preserve-3d;
+  cursor: pointer;
+}
 .folio-ui .shelf-slot .book-object {
   --depth: 20px;
   width: 100%;
   height: auto;
   aspect-ratio: 2/3;
+  pointer-events: none;
   transform: rotateY(0deg);
   box-shadow: 0 16px 20px -13px #291b1390;
-  transition: transform .6s var(--spring),box-shadow .45s;
+  transition: transform 240ms var(--ease);
 }
-.folio-ui .shelf-slot:hover .book-object,
-.folio-ui .shelf-slot:focus-within .book-object {
-  transform: translateY(-30px) translateZ(70px) rotateY(-16deg) rotateX(5deg);
-  box-shadow: 0 46px 40px -18px #291b1380;
-}
-.folio-ui .shelf-books:has(.shelf-slot:hover) .shelf-slot:not(:hover) .book-object {
-  transform: translateZ(-12px) rotateY(12deg);
-  box-shadow: 0 12px 14px -10px #291b1366;
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .folio-ui:not(.motion-paused) .shelf-book-trigger:hover .book-object {
+    transform: translateY(-24px) translateZ(52px) rotateY(-16deg) rotateX(5deg);
+  }
+  .folio-ui:not(.motion-paused) .shelf-book-trigger:hover::before {
+    content: '';
+    position: absolute;
+    inset: -24px 0 0;
+  }
+  .folio-ui:not(.motion-paused) .shelf-books:has(.shelf-book-trigger:hover) .shelf-book-trigger:not(:hover) .book-object {
+    transform: translateZ(-8px) rotateY(7deg);
+  }
 }
 .folio-ui .shelf-tag {
   position: absolute;
@@ -1438,7 +1451,7 @@
   white-space: nowrap;
   text-align: center;
   opacity: 0;
-  transition: opacity .25s,transform .45s var(--spring);
+  transition: opacity 150ms var(--ease), transform 180ms var(--ease);
   pointer-events: none;
   z-index: 3;
 }
@@ -1451,10 +1464,22 @@
   letter-spacing: .1em;
   color: #5b5f8e;
 }
-.folio-ui .shelf-slot:hover .shelf-tag,
-.folio-ui .shelf-slot:focus-within .shelf-tag {
+.folio-ui .shelf-book-trigger:focus-visible + .shelf-tag {
   opacity: 1;
   transform: translate(-50%,0);
+  transition: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .folio-ui .shelf-book-trigger:hover + .shelf-tag {
+    opacity: 1;
+    transform: translate(-50%,0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .folio-ui .shelf-slot .shelf-tag {
+    transform: translate(-50%,0);
+    transition: none;
+  }
 }
 .folio-ui .shelf-board {
   position: absolute;

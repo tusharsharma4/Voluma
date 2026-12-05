@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, BookOpen, MoveRight } from 'lucide-react';
 import type { BookEntry, BookGenre } from '../../types/book';
-import { BookArtwork } from './BookArtwork';
+import { BookArtwork, BookArtworkFaces } from './BookArtwork';
 import { resetTilt, tiltBook } from './DiscoverBooks';
 
 interface LibraryShowcaseProps {
@@ -32,6 +32,10 @@ function ShowcaseShelfBoard({ compact = false }: { compact?: boolean }) {
 
 export function LibraryShowcase({ books, shelfBooks, onOpen, onBrowse, paused }: LibraryShowcaseProps) {
   const stage = useRef<HTMLDivElement>(null);
+  const scene = useRef<HTMLDivElement>(null);
+  const watermark = useRef<HTMLDivElement>(null);
+  const tiltFrame = useRef<number | null>(null);
+  const pointer = useRef({ x: 0, y: 0 });
   const [landed, setLanded] = useState(false);
   const shelfRows = [shelfBooks.slice(0, 4), shelfBooks.slice(4, 8)];
   useEffect(() => {
@@ -47,26 +51,51 @@ export function LibraryShowcase({ books, shelfBooks, onOpen, onBrowse, paused }:
     return () => observer.disconnect();
   }, [paused]);
 
+  function moveShelf(event: PointerEvent<HTMLDivElement>) {
+    if (paused || event.pointerType !== 'mouse') return;
+    pointer.current.x = event.clientX;
+    pointer.current.y = event.clientY;
+    if (tiltFrame.current !== null) return;
+
+    tiltFrame.current = requestAnimationFrame(() => {
+      tiltFrame.current = null;
+      if (!stage.current || !scene.current || !watermark.current) return;
+      const bounds = stage.current.getBoundingClientRect();
+      const x = (pointer.current.x - bounds.left) / bounds.width - .5;
+      const y = (pointer.current.y - bounds.top) / bounds.height - .5;
+      scene.current.style.transform = `rotateX(${y * -5}deg) rotateY(${x * 7}deg)`;
+      watermark.current.style.transform = `translate(${x * -36}px, ${y * -22}px)`;
+    });
+  }
+
+  useEffect(() => {
+    const shelf = scene.current;
+    const backdrop = watermark.current;
+    const resetShelfTilt = () => {
+      if (tiltFrame.current !== null) cancelAnimationFrame(tiltFrame.current);
+      tiltFrame.current = null;
+      shelf?.style.removeProperty('transform');
+      backdrop?.style.removeProperty('transform');
+    };
+    const target = stage.current;
+    target?.addEventListener('pointerleave', resetShelfTilt);
+    return () => {
+      target?.removeEventListener('pointerleave', resetShelfTilt);
+      resetShelfTilt();
+    };
+  }, [paused]);
+
   return (
     <section className="showcase" aria-labelledby="voluma-showcase-title">
       <div
         className={`showcase-stage ${landed || paused ? 'landed' : ''}`}
         ref={stage}
-        onPointerMove={(event) => {
-          if (paused || event.pointerType === 'touch') return;
-          const bounds = event.currentTarget.getBoundingClientRect();
-          event.currentTarget.style.setProperty('--px', `${(event.clientX - bounds.left) / bounds.width - .5}`);
-          event.currentTarget.style.setProperty('--py', `${(event.clientY - bounds.top) / bounds.height - .5}`);
-        }}
-        onPointerLeave={(event) => {
-          event.currentTarget.style.removeProperty('--px');
-          event.currentTarget.style.removeProperty('--py');
-        }}
+        onPointerMove={moveShelf}
       >
-        <div className="showcase-watermark" aria-hidden="true">
+        <div ref={watermark} className="showcase-watermark" aria-hidden="true">
           {[0, 1, 2, 3].map((row) => <span key={row}>OPEN SHELVES OPEN SHELVES</span>)}
         </div>
-        <div className="shelf-scene">
+        <div ref={scene} className="shelf-scene">
           <div className="shelf-books" style={{ '--showcase-book-count': shelfBooks.length } as CSSProperties}>
             {shelfRows.map((row, rowIndex) => (
               <div
@@ -77,7 +106,16 @@ export function LibraryShowcase({ books, shelfBooks, onOpen, onBrowse, paused }:
               >
                 {row.map((book, index) => (
                   <div className="shelf-slot" key={book.id} style={{ '--i': rowIndex * 4 + index } as CSSProperties}>
-                    <BookArtwork book={book} className="shelf-standing" onOpen={onOpen} />
+                    <button
+                      type="button"
+                      className="shelf-book-trigger"
+                      aria-label={`Open ${book.title} by ${book.author}`}
+                      onClick={() => onOpen(book)}
+                    >
+                      <span className="book-object" style={{ '--book-color': book.accentColor } as CSSProperties}>
+                        <BookArtworkFaces book={book} />
+                      </span>
+                    </button>
                     <span className="shelf-tag" aria-hidden="true"><b>{book.title}</b><small>Open book ↗</small></span>
                   </div>
                 ))}

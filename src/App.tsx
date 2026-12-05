@@ -80,6 +80,9 @@ import {
   type UploadedBookSummary,
 } from './utils/uploadedBooksStorage';
 
+const harryPotterSeries = HARRY_POTTER_BOOKS.slice(1);
+const catalogBooks = [...TOP_100_BOOKS, ...harryPotterSeries];
+
 const FallingBooks = lazy(() => import('./components/home/FallingBooks'));
 const BookReaderModal = lazy(() =>
   import('./components/BookReaderModal').then((m) => ({ default: m.BookReaderModal }))
@@ -897,9 +900,10 @@ export default function App() {
     const normalizedQuery = normalizeSearchText(searchQuery);
     const terms = normalizedQuery ? normalizedQuery.split(' ') : [];
 
-    const basePool: BookEntry[] = [...TOP_100_BOOKS];
+    const basePool: BookEntry[] = [...catalogBooks];
     if (activeSection === 'saved') {
-      basePool.push(...HARRY_POTTER_BOOKS);
+      // Keep the alternate first-book edition available to readers who already saved it.
+      basePool.push(...HARRY_POTTER_BOOKS.slice(0, 1));
       const seen = new Set(basePool.map((b) => b.id));
       for (const savedDynamic of listSavedDynamicBooks()) {
         if (!seen.has(savedDynamic.id)) {
@@ -1223,7 +1227,7 @@ export default function App() {
             <div className="collection-tools">
               <div className="genre-tabs" role="group" aria-label="Browse by genre">
                 <button type="button" className="active" onClick={() => updateLibraryParams({ tab: 'all-books', genre: 'All', subject: '', q: '' })}>
-                  All books<sup>{TOP_100_BOOKS.length}</sup>
+                  All books<sup>{catalogBooks.length}</sup>
                 </button>
                 {BOOK_GENRES.map((genre) => (
                   <button key={genre} type="button" onClick={() => updateLibraryParams({ tab: 'all-books', genre, subject: '', q: '' })}>
@@ -1241,7 +1245,7 @@ export default function App() {
                   }}
                 >
                   <option value="" disabled>Browse by genre</option>
-                  <option value="All">All books ({TOP_100_BOOKS.length})</option>
+                  <option value="All">All books ({catalogBooks.length})</option>
                   {BOOK_GENRES.map((genre) => <option key={genre} value={genre}>{genre}</option>)}
                 </select>
               </label>
@@ -1291,7 +1295,7 @@ export default function App() {
           </section>
           <LibraryShowcase
             books={[...essentialClassicsShelf, ...CUSTOM_BOOKS, ...adventureFantasyShelf]}
-            shelfBooks={HARRY_POTTER_BOOKS.slice(1)}
+            shelfBooks={harryPotterSeries}
             onOpen={openBookDetails}
             paused={motionPaused}
             onBrowse={(genre) => updateLibraryParams({ tab: 'all-books', genre: genre ?? 'All', subject: '', q: '' })}
@@ -1373,7 +1377,7 @@ export default function App() {
                   onSortChange={(sort) => updateLibraryParams({ sort })}
                   searchQuery={searchQuery}
                   onSearchChange={(q) => updateLibraryParams({ q })}
-                  count={activeSection === 'saved' ? savedSet.size : TOP_100_BOOKS.length}
+                  count={activeSection === 'saved' ? savedSet.size : catalogBooks.length}
                 />
 
                 {selectedSubject.length >= 2 && activeSection === 'library' && searchQuery.trim() === '' && (
@@ -1607,7 +1611,9 @@ export default function App() {
         savedCount={savedSet.size}
         motionPaused={motionPaused}
         searchQuery={searchQuery}
-        onSearchChange={(val) => updateLibraryParams({ q: val })}
+        onSearchChange={(val) => updateLibraryParams(
+          val.trim() ? { q: val, tab: 'all-books', genre: 'All' } : { q: val }
+        )}
         continueBook={featuredBook}
         continueProgress={
           progressMap[String(featuredBook.id)] ??
