@@ -182,12 +182,14 @@ export function AppShell({
     const indicator = indicatorRef.current;
     if (!nav || !indicator) return;
     const selected = target ?? nav.querySelector<HTMLElement>('[aria-current="page"]');
-    indicator.style.opacity = selected ? '1' : '0';
-    if (selected) {
-      const bounds = selected.getBoundingClientRect();
-      indicator.style.width = `${bounds.width}px`;
-      indicator.style.transform = `translateX(${bounds.left - nav.getBoundingClientRect().left}px)`;
+    if (!selected || !selected.offsetWidth) {
+      indicator.style.opacity = '0';
+      return;
     }
+    const x = selected.offsetLeft;
+    const width = selected.offsetWidth;
+    indicator.style.transform = `translateX(${x}px) scaleX(${width})`;
+    indicator.style.opacity = '1';
   };
 
   useEffect(() => {

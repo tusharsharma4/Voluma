@@ -28,6 +28,7 @@ html.dark {
   border: 1px solid var(--line);
   padding-block: clamp(25px, 4vw, 48px);
 }
+.voluma-detail-tilt { transform-style: preserve-3d; transition: transform 180ms var(--ease); }
 
 .voluma-book-copy { min-width: 0; }
 
@@ -117,6 +118,12 @@ html.dark {
 html.dark .voluma-edition-action.is-danger { color: #ff9f95; }
 
 .voluma-quick-reader .voluma-quick-prose { background: var(--surface); }
+.voluma-quick-reader { animation: voluma-quick-reader-enter 210ms var(--ease); }
+
+@keyframes voluma-quick-reader-enter {
+  from { opacity: .7; transform: translateX(1rem); }
+  to { opacity: 1; transform: translateX(0); }
+}
 .voluma-reader-text { font-family: var(--serif); font-size: 1.15rem; }
 .voluma-quick-prose article { border-color: var(--line); }
 .voluma-reader-opening { font-size: .875rem; }
@@ -137,4 +144,6 @@ html.dark .voluma-edition-action.is-danger { color: #ff9f95; }
 
 @media (prefers-reduced-motion: reduce) {
   .voluma-dialog *, .voluma-edition-action { transition-duration: .01ms !important; }
+  .voluma-quick-reader { animation: none; }
+  .voluma-detail-tilt { transform: none !important; }
 }

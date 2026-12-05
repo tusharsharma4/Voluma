@@ -607,14 +607,14 @@
   left: 0;
   bottom: 4px;
   height: 2px;
-  width: var(--iw,0);
-  border-radius: 2px;
+  width: 1px;
   background: var(--red);
-  opacity: var(--io,0);
-  transform: translateX(var(--ix,0));
-  transition: transform .5s var(--spring),width .5s var(--spring),opacity .3s;
+  opacity: 0;
+  transform-origin: left center;
+  transition: transform 240ms var(--ease), opacity 150ms ease-out;
   pointer-events: none;
 }
+.folio-ui .site-header nav:has(a:focus-visible) .nav-indicator { transition: none; }
 .folio-ui .saved-nav {
   position: relative;
 }

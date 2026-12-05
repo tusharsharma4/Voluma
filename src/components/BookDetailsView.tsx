@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -148,7 +148,10 @@ export function BookDetailsView({
   onBack,
 }: BookDetailsViewProps) {
   const [imgFailed, setImgFailed] = useState(false);
-  const [coverTilt, setCoverTilt] = useState({ rx: 0, ry: 0, active: false });
+  const coverRef = useRef<HTMLDivElement>(null);
+  const coverFrame = useRef(0);
+  const coverPointer = useRef({ x: 0, y: 0 });
+  useEffect(() => () => window.cancelAnimationFrame(coverFrame.current), []);
   const [prefetchedBook, setPrefetchedBook] = useState<LoadedBook | null>(
     () => getCachedBook(book.id) ?? null
   );
@@ -277,15 +280,28 @@ export function BookDetailsView({
     }
   };
 
-  const handleCoverMove = (event: MouseEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = (event.clientX - rect.left) / rect.width;
-    const y = (event.clientY - rect.top) / rect.height;
-    setCoverTilt({
-      rx: (0.5 - y) * 14,
-      ry: (x - 0.5) * 18,
-      active: true,
+  const handleCoverMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== 'mouse') return;
+    coverPointer.current.x = event.clientX;
+    coverPointer.current.y = event.clientY;
+    if (coverFrame.current) return;
+    const target = event.currentTarget;
+    coverFrame.current = window.requestAnimationFrame(() => {
+      coverFrame.current = 0;
+      const cover = coverRef.current;
+      if (!cover || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const rect = target.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const x = (coverPointer.current.x - rect.left) / rect.width;
+      const y = (coverPointer.current.y - rect.top) / rect.height;
+      cover.style.transform = `rotateX(${(0.5 - y) * 14}deg) rotateY(${(x - 0.5) * 18}deg) translateY(-6px)`;
     });
+  };
+
+  const resetCoverTilt = () => {
+    window.cancelAnimationFrame(coverFrame.current);
+    coverFrame.current = 0;
+    coverRef.current?.style.removeProperty('transform');
   };
 
   const lengthLabel = prefetchedBook
@@ -388,8 +404,8 @@ export function BookDetailsView({
 
             {/* Interactive 3D Tilting Hardcover Volume */}
             <div
-              onMouseMove={handleCoverMove}
-              onMouseLeave={() => setCoverTilt({ rx: 0, ry: 0, active: false })}
+              onPointerMove={handleCoverMove}
+              onPointerLeave={resetCoverTilt}
               onClick={() => onOpen3D(book, prefetchedBook)}
               role="button"
               tabIndex={0}
@@ -403,16 +419,11 @@ export function BookDetailsView({
               className="group relative my-2 w-full max-w-56 cursor-pointer focus:outline-none sm:max-w-64"
               style={{ perspective: '1000px' }}
             >
-              <div className="absolute -bottom-7 left-1/2 h-9 w-48 -translate-x-1/2 rounded-full bg-[#1c1c18]/25 blur-xl transition-all duration-300 group-hover:w-56 group-hover:bg-[#1c1c18]/35 dark:bg-black/60" />
+              <div className="absolute -bottom-7 left-1/2 h-9 w-48 -translate-x-1/2 rounded-full bg-[#1c1c18]/25 blur-xl dark:bg-black/60" />
 
               <div
-                className="relative flex aspect-[2/3] w-full overflow-hidden rounded-r-lg rounded-l-xs shadow-2xl transition-transform duration-300 ease-out"
-                style={{
-                  transform: coverTilt.active
-                    ? `rotateX(${coverTilt.rx.toFixed(2)}deg) rotateY(${coverTilt.ry.toFixed(2)}deg) translateY(-6px)`
-                    : 'rotateX(0deg) rotateY(0deg)',
-                  transformStyle: 'preserve-3d',
-                }}
+                ref={coverRef}
+                className="voluma-detail-tilt relative flex aspect-[2/3] w-full overflow-hidden rounded-r-lg rounded-l-xs shadow-2xl"
               >
                 <div className="z-20 h-full w-3.5 shrink-0 bg-gradient-to-r from-stone-950 via-stone-800/80 to-transparent opacity-80" />
                 <div className="relative -ml-3.5 h-full w-full overflow-hidden bg-stone-900">

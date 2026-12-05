@@ -6,3 +6,11 @@ dist
 *.local
 .DS_Store
 books/
+.agents/
+.claude/
+
+# Locally installed agent skills
+/skills/
+/.*/**/skills/
+/data/skills/
+/skills-lock.json

@@ -43,6 +43,7 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
     let velocity = 0;
     let last = 0;
     let animation = 0;
+    let dragFrame = 0;
     let visible = false;
     let radius = 0;
     const lighting = new WeakMap<HTMLDivElement, number>();
@@ -54,15 +55,22 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
         const item = items.current[index];
         if (!item) continue;
         const facing = Math.cos((index * step + angle) * Math.PI / 180);
-        const light = Math.round((facing + 1) * 50);
+        const light = Math.round((facing + 1) * 20);
         if (lighting.get(item) !== light) {
           lighting.set(item, light);
-          item.style.setProperty('--f', String(light / 100));
+          item.style.setProperty('--f', String(light / 40));
         }
         item.classList.toggle('is-front', facing > .93);
         const inert = facing < .15;
         if (item.inert !== inert) item.inert = inert;
       }
+    };
+
+    const flushDrag = () => {
+      if (!dragFrame) return;
+      window.cancelAnimationFrame(dragFrame);
+      dragFrame = 0;
+      draw();
     };
 
     const positionItems = (width: number) => {
@@ -127,6 +135,7 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
     };
     const resetDrag = () => {
       if (!drag) return;
+      flushDrag();
       drag = null;
       velocity = 0;
       syncAnimation();
@@ -156,11 +165,17 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
       angle += change;
       drag.time = now;
       drag.x = event.clientX;
-      draw();
+      if (!dragFrame) {
+        dragFrame = window.requestAnimationFrame(() => {
+          dragFrame = 0;
+          draw();
+        });
+      }
     };
     const up = (event: PointerEvent) => {
       if (!drag || drag.id !== event.pointerId) return;
       const gesture = drag;
+      flushDrag();
       drag = null;
       velocity = Math.max(-260, Math.min(260, velocity));
       syncAnimation();
@@ -213,6 +228,7 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
 
     return () => {
       window.cancelAnimationFrame(animation);
+      window.cancelAnimationFrame(dragFrame);
       resize.disconnect();
       intersection.disconnect();
       document.removeEventListener('visibilitychange', refreshVisibility);

@@ -3658,11 +3658,8 @@ export const Book3D = memo(function Book3D(props: Book3DProps) {
     };
   }, []);
 
-  const maxDpr =
-    typeof window !== 'undefined' ? Math.min(Math.max(window.devicePixelRatio || 2, 1), 2.5) : 2;
-
   const outerStageRef = useRef<HTMLDivElement | null>(null);
-  const [stageSizeCss, setStageSizeCss] = useState<{ w: number; h: number } | null>(null);
+  const [stageSizeCss, setStageSizeCss] = useState<{ w: number; h: number; maxDpr: number } | null>(null);
 
   useLayoutEffect(() => {
     const el = outerStageRef.current;
@@ -3675,7 +3672,13 @@ export const Book3D = memo(function Book3D(props: Book3DProps) {
         Math.max(120, (2 * Math.floor((cssPx * dpr) / 2)) / dpr);
       const w = snapEvenFloor(rect.width);
       const h = snapEvenFloor(rect.height);
-      setStageSizeCss((prev) => (prev && prev.w === w && prev.h === h ? prev : { w, h }));
+      // Limit fill and antialiasing cost without changing page-texture resolution.
+      const pixelBudgetDpr = Math.sqrt(3_600_000 / (w * h));
+      const densityLimit = window.matchMedia('(pointer: coarse)').matches ? 1.75 : 2.5;
+      const maxDpr = Math.max(1, Math.floor(Math.min(pixelBudgetDpr, densityLimit) * 4) / 4);
+      setStageSizeCss((prev) => (
+        prev && prev.w === w && prev.h === h && prev.maxDpr === maxDpr ? prev : { w, h, maxDpr }
+      ));
     };
     measure();
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
@@ -3710,7 +3713,7 @@ export const Book3D = memo(function Book3D(props: Book3DProps) {
       >
         <Canvas
           key={canvasRetryKey}
-          dpr={[1, maxDpr]}
+          dpr={[1, stageSizeCss?.maxDpr ?? 1.75]}
           camera={{
             fov: REST_FOV,
             near: 10,

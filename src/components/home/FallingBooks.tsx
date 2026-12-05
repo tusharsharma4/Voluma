@@ -11,6 +11,7 @@ type Body = {
     va: number;
     w: number;
     h: number;
+    radius: number;
     inv: number;
     invI: number;
     img: HTMLImageElement | null;
@@ -27,17 +28,25 @@ export default function FallingBooks({ books, paused, onOpen }: {
     const canvas = useRef<HTMLCanvasElement>(null);
     const [replay, setReplay] = useState(0);
     const [started, setStarted] = useState(false);
-    const [tip, setTip] = useState<{
-        x: number;
-        y: number;
-        title: string;
-    } | null>(null);
+    const tip = useRef<HTMLSpanElement>(null);
+    const syncFrames = useRef<() => void>(() => {});
     const active = useRef(true), visible = useRef(false), shake = useRef(0), open = useRef(onOpen);
     useEffect(() => { open.current = onOpen; }, [onOpen]);
-    useEffect(() => { active.current = !paused; }, [paused]);
-    useEffect(() => { const c = canvas.current; if (!c)
-        return; const io = new IntersectionObserver(([e]) => { visible.current = e.isIntersecting; if (e.isIntersecting)
-        setStarted(true); }, { threshold: .15 }); io.observe(c); return () => io.disconnect(); }, []);
+    useEffect(() => {
+        active.current = !paused;
+        syncFrames.current();
+    }, [paused]);
+    useEffect(() => {
+        const element = canvas.current;
+        if (!element) return;
+        const observer = new IntersectionObserver(([entry]) => {
+            visible.current = entry.isIntersecting;
+            if (entry.isIntersecting) setStarted(true);
+            syncFrames.current();
+        }, { threshold: .15 });
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, []);
     useEffect(() => {
         if (!started || books.length === 0)
             return;
@@ -46,7 +55,8 @@ export default function FallingBooks({ books, paused, onOpen }: {
         if (!c || !ctx)
             return;
         const context = ctx;
-        let raf = 0, alive = true, last = performance.now(), acc = 0, frame = 0, quiet = 0, bodies: Body[] = [], hover: Body | null = null;
+        let raf = 0, alive = true, last = 0, acc = 0, frame = 0, quiet = 0, bodies: Body[] = [], hover: Body | null = null;
+        let redraw = false;
         let drag: {
             b: Body;
             ox: number;
@@ -64,7 +74,8 @@ export default function FallingBooks({ books, paused, onOpen }: {
         let W = 0, H = 0, ready = false;
         let images: (HTMLImageElement | null)[] = [];
         const measure = () => {
-            const rect = c.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio, 2);
+            const rect = c.getBoundingClientRect();
+            const dpr = Math.min(window.devicePixelRatio || 1, rect.width < 600 ? 1.5 : 2);
             if (rect.width === W && rect.height === H && c.width === Math.round(W * dpr))
                 return false;
             W = rect.width;
@@ -74,17 +85,20 @@ export default function FallingBooks({ books, paused, onOpen }: {
             context.setTransform(dpr, 0, 0, dpr, 0, 0);
             return W > 0 && H > 0;
         };
-        const make = () => { const stationary = reduce || !active.current; const count = W < 600 ? 14 : W < 1000 ? 20 : 27; bodies = Array.from({ length: count }, (_, i) => { const w = (W < 600 ? 52 : 70) + (i % 4) * (W < 600 ? 7 : 10), h = w * 1.48, m = w * h / 9000; const bi = i % books.length; return { x: w / 2 + ((i * 137.5) % Math.max(1, W - w)), y: stationary ? H - h / 2 - Math.floor(i / Math.max(1, Math.floor(W / (w + 8)))) * h * .6 : -h - (i % 4) * 130 - Math.floor(i / 4) * 40, vx: Math.sin(i * 4) * 2.2, vy: 0, a: Math.sin(i * 11) * .7, va: Math.sin(i * 3) * .03, w, h, inv: 1 / m, invI: 12 / (m * (w * w + h * h)), img: images[bi] ?? null, book: books[bi], delay: stationary ? 0 : i * 4 }; }); frame = 0; quiet = 0; };
+        const make = () => { const stationary = reduce || !active.current; const count = W < 600 ? 14 : W < 1000 ? 20 : 27; bodies = Array.from({ length: count }, (_, i) => { const w = (W < 600 ? 52 : 70) + (i % 4) * (W < 600 ? 7 : 10), h = w * 1.48, m = w * h / 9000; const bi = i % books.length; return { x: w / 2 + ((i * 137.5) % Math.max(1, W - w)), y: stationary ? H - h / 2 - Math.floor(i / Math.max(1, Math.floor(W / (w + 8)))) * h * .6 : -h - (i % 4) * 130 - Math.floor(i / 4) * 40, vx: Math.sin(i * 4) * 2.2, vy: 0, a: Math.sin(i * 11) * .7, va: Math.sin(i * 3) * .03, w, h, radius: Math.hypot(w, h) / 2, inv: 1 / m, invI: 12 / (m * (w * w + h * h)), img: images[bi] ?? null, book: books[bi], delay: stationary ? 0 : i * 4 }; }); frame = 0; quiet = 0; };
         const corners = (b: Body) => { const cs = Math.cos(b.a), sn = Math.sin(b.a), hw = b.w / 2, hh = b.h / 2; return [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => ({ x: b.x + x * cs - y * sn, y: b.y + x * sn + y * cs })); };
         const extent = (b: Body) => ({ x: Math.abs(Math.cos(b.a)) * b.w / 2 + Math.abs(Math.sin(b.a)) * b.h / 2, y: Math.abs(Math.sin(b.a)) * b.w / 2 + Math.abs(Math.cos(b.a)) * b.h / 2 });
         const impulse = (b: Body, jx: number, jy: number, rx: number, ry: number) => { if (drag?.b === b)
             return; b.vx += jx * b.inv; b.vy += jy * b.inv; b.va += (rx * jy - ry * jx) * b.invI; };
         function collide(a: Body, b: Body) {
+            const dx = b.x - a.x, dy = b.y - a.y;
+            const reach = a.radius + b.radius;
+            if (dx * dx + dy * dy > reach * reach) return;
             const axes = [{ x: Math.cos(a.a), y: Math.sin(a.a) }, { x: -Math.sin(a.a), y: Math.cos(a.a) }, { x: Math.cos(b.a), y: Math.sin(b.a) }, { x: -Math.sin(b.a), y: Math.cos(b.a) }];
             let overlap = Infinity, n = axes[0];
             for (const ax of axes) {
                 const r = (q: Body) => Math.abs(ax.x * Math.cos(q.a) + ax.y * Math.sin(q.a)) * q.w / 2 + Math.abs(-ax.x * Math.sin(q.a) + ax.y * Math.cos(q.a)) * q.h / 2;
-                const d = (b.x - a.x) * ax.x + (b.y - a.y) * ax.y;
+                const d = dx * ax.x + dy * ax.y;
                 const o = r(a) + r(b) - Math.abs(d);
                 if (o <= 0)
                     return;
@@ -232,15 +246,24 @@ export default function FallingBooks({ books, paused, onOpen }: {
                 context.restore();
             }
         }
-        const tick = (t: number) => {
-            if (!alive)
-                return;
-            raf = requestAnimationFrame(tick);
-            if (!visible.current || !active.current || document.hidden) {
-                last = t;
+        const canRender = () => alive && ready && visible.current && active.current && !document.hidden;
+        const hasWork = () => redraw || quiet < 60 || Boolean(drag) || shake.current !== 0;
+        function scheduleFrame() {
+            if (!canRender() || !hasWork()) {
+                cancelAnimationFrame(raf);
+                raf = 0;
+                last = 0;
+            } else if (!raf) {
+                raf = requestAnimationFrame(tick);
+            }
+        }
+        function tick(t: number) {
+            raf = 0;
+            if (!canRender()) {
+                last = 0;
                 return;
             }
-            const dt = Math.min(.1, (t - last) / 1000);
+            const dt = last ? (t - last) / 1000 : 0;
             last = t;
             if (shake.current) {
                 shake.current = 0;
@@ -251,16 +274,25 @@ export default function FallingBooks({ books, paused, onOpen }: {
                     b.va += (Math.random() - .5) * .25;
                 }
             }
+            let steps = 0;
             if (quiet < 60 || drag) {
-                acc += dt;
-                let n = 0;
-                while (acc > 1 / 60 && n < 4) {
+                acc = Math.min(acc + dt, 4 / 60);
+                while (acc >= 1 / 60 && steps < 4) {
                     step();
                     acc -= 1 / 60;
-                    n++;
+                    steps++;
                 }
+            }
+            if (steps || redraw) {
+                redraw = false;
                 draw();
             }
+            scheduleFrame();
+        }
+        syncFrames.current = scheduleFrame;
+        document.addEventListener('visibilitychange', scheduleFrame);
+        const hideTip = () => {
+            if (tip.current) tip.current.hidden = true;
         };
         const point = (e: PointerEvent) => { const r = c.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
         const at = (p: {
@@ -293,7 +325,9 @@ export default function FallingBooks({ books, paused, onOpen }: {
             drag = { b, ox: p.x - b.x, oy: p.y - b.y, px: p.x, py: p.y, vx: 0, vy: 0, t: performance.now(), moved: 0, downAt: performance.now() };
             b.vx = b.vy = 0;
             quiet = 0;
-            setTip(null);
+            hideTip();
+            redraw = true;
+            scheduleFrame();
         };
         const move = (e: PointerEvent) => {
             if (!active.current)
@@ -319,15 +353,24 @@ export default function FallingBooks({ books, paused, onOpen }: {
                 drag.py = p.y;
                 drag.t = now;
                 quiet = 0;
+                redraw = true;
+                scheduleFrame();
                 return;
             }
             const b = at(p);
             if (b !== hover) {
                 hover = b;
                 c.style.cursor = b ? 'grab' : 'default';
-                quiet = Math.min(quiet, 40);
+                redraw = true;
             }
-            setTip(b ? { x: p.x, y: p.y, title: b.book.title } : null);
+            const tooltip = tip.current;
+            if (tooltip) {
+                tooltip.hidden = !b;
+                if (b) {
+                    if (tooltip.textContent !== b.book.title) tooltip.textContent = b.book.title;
+                    tooltip.style.translate = `${p.x}px ${p.y}px`;
+                }
+            }
             // A quick sweep flicks the books it passes over.
             const speed = Math.hypot(e.movementX, e.movementY);
             if (b && speed > 14) {
@@ -336,6 +379,7 @@ export default function FallingBooks({ books, paused, onOpen }: {
                 b.va += e.movementX * .002;
                 quiet = 0;
             }
+            scheduleFrame();
         };
         const up = () => {
             if (!drag)
@@ -353,8 +397,15 @@ export default function FallingBooks({ books, paused, onOpen }: {
                 b.vy = Math.max(-40, Math.min(40, vy));
             }
             quiet = 0;
+            redraw = true;
+            scheduleFrame();
         };
-        const leave = () => { hover = null; setTip(null); };
+        const leave = () => {
+            hover = null;
+            hideTip();
+            redraw = true;
+            scheduleFrame();
+        };
         c.addEventListener('pointerdown', down);
         c.addEventListener('pointermove', move);
         c.addEventListener('pointerup', up);
@@ -365,6 +416,7 @@ export default function FallingBooks({ books, paused, onOpen }: {
                 return;
             drag = null;
             hover = null;
+            hideTip();
             lastTap = { t: 0, b: null, x: 0, y: 0 };
             acc = 0;
             make();
@@ -373,6 +425,7 @@ export default function FallingBooks({ books, paused, onOpen }: {
                     step();
             }
             draw();
+            scheduleFrame();
         };
         const resize = new ResizeObserver(() => { if (measure() && ready)
             reset(); });
@@ -384,18 +437,28 @@ export default function FallingBooks({ books, paused, onOpen }: {
             ready = true;
             images = loaded;
             reset();
-            raf = requestAnimationFrame(t => { last = t; tick(t); });
         });
-        return () => { alive = false; resize.disconnect(); cancelAnimationFrame(raf); c.removeEventListener('pointerdown', down); c.removeEventListener('pointermove', move); c.removeEventListener('pointerup', up); c.removeEventListener('pointercancel', up); c.removeEventListener('pointerleave', leave); };
+        return () => {
+            alive = false;
+            syncFrames.current = () => {};
+            document.removeEventListener('visibilitychange', scheduleFrame);
+            resize.disconnect();
+            cancelAnimationFrame(raf);
+            c.removeEventListener('pointerdown', down);
+            c.removeEventListener('pointermove', move);
+            c.removeEventListener('pointerup', up);
+            c.removeEventListener('pointercancel', up);
+            c.removeEventListener('pointerleave', leave);
+        };
     }, [books, replay, started]);
     return <div className="falling-books">
-  <div className="pile-controls"><button type="button" disabled={paused} className="pill-button" onClick={() => setReplay(v => v + 1)}><RotateCcw size={14}/> Let them fall again</button><button type="button" disabled={paused} className="pill-button" onClick={() => { shake.current = 1; }}><Shuffle size={14}/> Shake the pile</button></div>
+  <div className="pile-controls"><button type="button" disabled={paused} className="pill-button" onClick={() => setReplay(v => v + 1)}><RotateCcw size={14}/> Let them fall again</button><button type="button" disabled={paused} className="pill-button" onClick={() => { shake.current = 1; syncFrames.current(); }}><Shuffle size={14}/> Shake the pile</button></div>
   <details className="pile-editions">
     <summary>Open a book from the pile</summary>
     <ul>{books.map(book => <li key={book.id}><button type="button" className="text-button" onClick={() => onOpen?.(book)}>{book.title}</button></li>)}</ul>
   </details>
   <span className="pile-hint">GRAB · THROW · FLICK · TAP TO BOUNCE · DOUBLE-CLICK TO OPEN</span>
   <canvas ref={canvas} aria-label="An interactive pile of book covers. Drag books to throw them; double-click a book to open it." role="img"/>
-  {tip && <span className="pile-tip" style={{ left: tip.x, top: tip.y }}>{tip.title}</span>}
+  <span ref={tip} className="pile-tip" aria-hidden="true" hidden />
  </div>;
 }

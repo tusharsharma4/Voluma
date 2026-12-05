@@ -230,6 +230,14 @@ html.dark {
 }
 .folio-ui .voluma-shelf-cell { display: flex; flex-direction: column; justify-content: end; min-width: 0; padding-top: 1.15rem; }
 .folio-ui .voluma-shelf-cell > .group { width: min(82%, 10.5rem); margin-inline: auto; margin-bottom: .7rem; }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .folio-ui .voluma-shelf-cover { transition: transform 190ms var(--ease); }
+  .folio-ui .group:hover .voluma-shelf-cover { transform: translateY(-5px); }
+}
+@media (hover: none), (pointer: coarse) {
+  .folio-ui .icon-button:hover { transform: none; }
+  .folio-ui .icon-button:active { transform: scale(.95); }
+}
 .folio-ui .voluma-shelf-ledge {
   min-height: .8rem;
   border-top: .2rem solid #f0e4d4;

@@ -1692,6 +1692,7 @@
 }
 .folio-ui .pile-tip {
   position: absolute;
+  inset: 0 auto auto 0;
   z-index: 3;
   transform: translate(-50%,calc(-100% - 20px));
   background: #f5f3ed;

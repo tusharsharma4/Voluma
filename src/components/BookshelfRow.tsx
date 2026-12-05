@@ -35,7 +35,7 @@ function ShelfBookItem({
         onClick={() => onSelectBook?.(book)}
         className="flex flex-col focus:outline-none"
       >
-      <div className="relative aspect-[1/1.5] w-full overflow-hidden rounded-xs bg-[#f1ede7] shadow-[0_8px_16px_rgba(28,25,23,0.18)] transition-all duration-300 ease-out group-hover:-translate-y-2 group-hover:shadow-[0_16px_28px_rgba(28,25,23,0.26)] dark:bg-[#221f1b] dark:shadow-[0_10px_20px_rgba(0,0,0,0.45)]">
+      <div className="voluma-shelf-cover relative aspect-[1/1.5] w-full overflow-hidden rounded-xs bg-[#f1ede7] shadow-[0_8px_16px_rgba(28,25,23,0.18)] dark:bg-[#221f1b] dark:shadow-[0_10px_20px_rgba(0,0,0,0.45)]">
         {showImage ? (
           <img
             src={book.coverUrl}
@@ -102,7 +102,7 @@ function ShelfBookItem({
           }}
           aria-label={`Remove ${book.title}`}
           title={`Remove ${book.title}`}
-          className="absolute top-2 left-2 z-20 rounded-full bg-white/90 p-1.5 text-[#4d4540] opacity-90 shadow-xs backdrop-blur-xs transition-all hover:bg-[#ba1a1a] hover:text-white sm:opacity-0 sm:group-hover:opacity-100 dark:bg-[#1c1a17]/90 dark:text-[#b5aba0]"
+          className="absolute top-2 left-2 z-20 rounded-full bg-white/90 p-1.5 text-[#4d4540] opacity-90 shadow-xs backdrop-blur-xs transition-[opacity,color,background-color] hover:bg-[#ba1a1a] hover:text-white focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 dark:bg-[#1c1a17]/90 dark:text-[#b5aba0]"
         >
           <Trash2 className="h-3.5 w-3.5" />
         </button>
@@ -213,7 +213,7 @@ export function BookshelfRow({
                     type="button"
                     aria-pressed={isActive}
                     onClick={() => onSelectChip(chip)}
-                    className={`rounded-full px-3 py-1 text-[11px] font-semibold transition-all ${isActive
+                    className={`rounded-full px-3 py-1 text-[11px] font-semibold transition-colors ${isActive
                       ? 'bg-white text-[#1c1c18] shadow-[0_1px_3px_rgba(28,25,23,0.06)] dark:bg-[#1c1a17] dark:text-[#f4efe6]'
                       : 'text-[#4d4540] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:text-[#f4efe6]'
                       }`}
