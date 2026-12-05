@@ -1809,6 +1809,19 @@
   .folio-ui .marquee i {
     animation: none;
   }
+  .folio-ui .marquee { width: 100%; }
+  .folio-ui .marquee > div[aria-hidden="true"] { display: none; }
+  .folio-ui .marquee > div {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: .4rem 1rem;
+    padding-inline: 1rem;
+  }
+  .folio-ui .marquee span {
+    gap: .5rem;
+    padding-right: 0;
+    white-space: normal;
+  }
   .folio-ui .shelf-slot,
   .folio-ui .landed .shelf-slot {
     opacity: 1;
@@ -1816,14 +1829,3 @@
   }
 }
 
-/* Dimensional rail treatment from the reference. */
-.folio-ui .voluma-book-rail .hero-rail{height:350px;position:relative;margin-top:24px;perspective:1400px;transform:translateX(var(--mx));transition:transform .7s ease-out}
-.folio-ui .voluma-book-rail .rail-track{position:absolute;left:0;display:flex;width:max-content;animation:rail-drift 65s linear infinite;will-change:transform}
-.folio-ui .voluma-book-rail .rail-group{display:flex;align-items:flex-start;gap:28px;padding-right:28px}
-.folio-ui .voluma-book-rail .hero-book-wrap{width:165px;height:265px;position:relative;transform:translateY(var(--y)) rotateZ(var(--r));margin-top:25px;perspective:800px;transition:transform .45s}
-.folio-ui .voluma-book-rail .hero-book-wrap:hover, .folio-ui .voluma-book-rail .hero-book-wrap:focus-within{transform:translateY(calc(var(--y) - 23px)) rotateZ(0deg);z-index:4}
-.folio-ui .voluma-book-rail .hero-book-wrap .book-object{width:165px;height:247px;transform:rotateY(var(--ry));box-shadow:8px 20px 25px #28271f30}
-.folio-ui .voluma-book-rail .hero-hover{position:absolute;white-space:nowrap;left:50%;transform:translateX(-50%);bottom:-17px;font-size:7px;font-weight:600;letter-spacing:1.3px;opacity:0;transition:opacity .2s}
-.folio-ui .voluma-book-rail .hero-book-wrap:hover .hero-hover{opacity:1}
-.folio-ui .voluma-book-rail .hero-rail:hover .rail-track, .folio-ui .voluma-book-rail .hero-rail:focus-within .rail-track{animation-play-state:paused}
-@keyframes rail-drift{from{transform:translateX(-50%)}to{transform:translateX(0)}}

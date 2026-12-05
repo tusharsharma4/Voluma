@@ -94,31 +94,6 @@ export function LibraryShowcase({ books, onOpen, onBrowse, paused }: LibraryShow
     </section>
   );
 }
-
-
-export function DimensionalRail({ books, onOpen, paused }: Pick<LibraryShowcaseProps, 'books' | 'onOpen' | 'paused'>) {
-  const titles = books.slice(0, 8);
-  if (titles.length === 0) return null;
-  return (
-    <section className={`voluma-book-rail ${paused ? 'is-paused' : ''}`} aria-label="Explore the dimensional book rail" data-viewport-motion>
-      <div className="hero-rail">
-        <div className="rail-track">
-          {[0, 1].map((copy) => (
-            <div key={copy} className="rail-group" inert={copy === 1} aria-hidden={copy === 1 || undefined}>
-              {titles.map((book) => (
-                <div key={book.id} className="hero-book-wrap">
-                  <BookArtwork book={book} className="hero-book" onOpen={onOpen} />
-                  <span className="hero-hover" aria-hidden="true">{book.title}</span>
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-}
-
 export function ReadingRoom({ book, onOpen, onRead, paused }: {
   book: BookEntry;
   onOpen: (book: BookEntry) => void;

@@ -21,7 +21,8 @@ import { FilterBar, type GenreFilter } from './components/FilterBar';
 import { HomeFaqSection } from './components/HomeFaqSection';
 import { DiscoverBooks } from './components/home/DiscoverBooks';
 import { HomeMotion } from './components/home/HomeMotion';
-import { DimensionalRail, LibraryShowcase, ReadingRoom } from './components/home/LibraryShowcase';
+import { HomeMarquee } from './components/home/HomeMarquee';
+import { LibraryShowcase, ReadingRoom } from './components/home/LibraryShowcase';
 import { SiteFooter } from './components/SiteFooter';
 import { useAuth } from './context/AuthContext';
 import { CUSTOM_BOOKS } from './data/customBooks';
@@ -1133,21 +1134,10 @@ export default function App() {
     return picked.length >= 6 ? picked : TOP_100_BOOKS.slice(0, 6);
   }, []);
 
-  const mysteryThrillsShelf = useMemo(() => {
-    return TOP_100_BOOKS.filter(
-      (b) => b.genre === 'Mystery' || b.genre === 'Horror'
-    ).slice(0, 6);
-  }, []);
-
   const nonfictionShelf = useMemo(() => {
     const genres = nonfictionFilter === 'All' ? NONFICTION_FILTERS : [nonfictionFilter];
     return TOP_100_BOOKS.filter((book) => genres.some((genre) => genre === book.genre)).slice(0, 6);
   }, [nonfictionFilter]);
-
-  const scienceFictionShelf = useMemo(
-    () => TOP_100_BOOKS.filter((book) => book.genre === 'Sci-Fi').slice(0, 6),
-    []
-  );
 
   const adventureFantasyShelf = useMemo(() => {
     return TOP_100_BOOKS.filter(
@@ -1270,32 +1260,12 @@ export default function App() {
             />
 
             <BookshelfRow
-              title="Mystery & Late-Night Thrills"
-              subtitle="Atmospheric tales, detective cases, and gothic suspense"
-              actionLabel="Explore Mystery"
-              onAction={() => updateLibraryParams({ tab: 'all-books', genre: 'Mystery' })}
-              books={mysteryThrillsShelf}
-              compact
-              onSelectBook={(book) => cacheArchiveBook(book)}
-            />
-
-            <BookshelfRow
               title="Nonfiction &amp; Big Ideas"
               subtitle="Personal development, philosophy, and history"
               filterChips={NONFICTION_FILTERS}
               activeChip={nonfictionFilter}
               onSelectChip={(chip) => setNonfictionFilter(chip as NonfictionFilter)}
               books={nonfictionShelf}
-              compact
-              onSelectBook={cacheArchiveBook}
-            />
-
-            <BookshelfRow
-              title="Science Fiction"
-              subtitle="Distant worlds and imagined futures"
-              actionLabel="Explore Science Fiction"
-              onAction={() => updateLibraryParams({ tab: 'all-books', genre: 'Sci-Fi' })}
-              books={scienceFictionShelf}
               compact
               onSelectBook={cacheArchiveBook}
             />
@@ -1318,14 +1288,20 @@ export default function App() {
             paused={motionPaused}
             onBrowse={(genre) => updateLibraryParams({ tab: 'all-books', genre: genre ?? 'All', subject: '', q: '' })}
           />
-          <DimensionalRail books={spotlightBooks} onOpen={openBookDetails} paused={motionPaused} />
+          <HomeMarquee lines={[
+            'Pick up where you left off.',
+            'Discover your next favorite classic.',
+            'Save the books you want to come back to.',
+            'Bring your own book to the library.',
+            'Turn the page in 3D.',
+          ]} />
           <ReadingRoom
             book={featuredBook}
             onOpen={openBookDetails}
             onRead={() => handleLaunch3D(featuredBook)}
             paused={motionPaused}
           />
-          <div className="section-pad"><HomeFaqSection /></div>
+          <div className="section-pad voluma-home-faq"><HomeFaqSection /></div>
         </HomeMotion>
       ) : (
         <>

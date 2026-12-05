@@ -42,7 +42,7 @@ export function HomeFaqSection() {
     <section
       id="faq"
       aria-labelledby="home-faq-heading"
-      className="mt-4 rounded-2xl border border-[#d0c4be]/45 bg-[#f5efe3] px-5 py-10 sm:px-8 sm:py-12 dark:border-[#322d27] dark:bg-[#1a1714]"
+      className="rounded-2xl border border-[#d0c4be]/45 bg-[#f5efe3] px-5 py-10 sm:px-8 sm:py-12 dark:border-[#322d27] dark:bg-[#1a1714]"
     >
       <div className="mx-auto max-w-3xl">
         <div className="mb-8 text-center">

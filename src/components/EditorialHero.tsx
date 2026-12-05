@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUpRight, BookOpen } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { BookEntry, LastReadProgress } from '../types/book';
 import { HeroRing } from './home/HeroRing';
+import { HomeMarquee } from './home/HomeMarquee';
 
 interface EditorialHeroProps {
   spotlightBooks: readonly BookEntry[];
@@ -59,13 +60,7 @@ export function EditorialHero({
           ) : <span>CURATED WITH CURIOSITY. READ WITH FEELING.</span>}
         </div>
       </section>
-      <div className="manifesto-bar" aria-label={marqueeLines[0]} data-viewport-motion>
-        <div className="marquee" aria-hidden="true">
-          {[0, 1].map((group) => (
-            <div key={group}>{marqueeLines.map((line) => <span key={line}><i>✳</i>{line}</span>)}</div>
-          ))}
-        </div>
-      </div>
+      <HomeMarquee lines={marqueeLines} />
     </>
   );
 }
