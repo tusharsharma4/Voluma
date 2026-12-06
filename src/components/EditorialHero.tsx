@@ -3,14 +3,16 @@ import { Link } from 'react-router-dom';
 import type { BookEntry, LastReadProgress } from '../types/book';
 import { HeroRing } from './home/HeroRing';
 import { HomeMarquee } from './home/HomeMarquee';
+import type { OpenBookPreview } from './bookPreviewSource';
 
 interface EditorialHeroProps {
   spotlightBooks: readonly BookEntry[];
   lastRead: LastReadProgress | null;
-  onOpenBook: (book: BookEntry) => void;
+  onOpenBook: OpenBookPreview;
   onOpenPdf: () => void;
   onBrowse: () => void;
   motionPaused: boolean;
+  previewOpen: boolean;
 }
 
 const marqueeLines = [
@@ -22,7 +24,7 @@ const marqueeLines = [
 
 export function EditorialHero({
   spotlightBooks, lastRead, onOpenBook, onOpenPdf, onBrowse,
-  motionPaused,
+  motionPaused, previewOpen,
 }: EditorialHeroProps) {
   const featured = spotlightBooks[0];
   const resume = featured && lastRead?.bookId === featured.id ? lastRead : null;
@@ -51,7 +53,7 @@ export function EditorialHero({
           <span>GOOD BOOKS.<br />UNEXPECTED PLACES.</span>
           <span>DRAG THE RING · EXPLORE THE LIBRARY <ArrowDown size={14} /></span>
         </div>
-        <HeroRing books={spotlightBooks} paused={motionPaused} onOpen={onOpenBook} />
+        <HeroRing books={spotlightBooks} paused={motionPaused || previewOpen} onOpen={onOpenBook} />
         <div className="hero-bottom">
           {resume && featured ? (
             <Link className="underlined" to={`/read/${featured.id}?page=${Math.max(1, resume.currentPage)}`}>

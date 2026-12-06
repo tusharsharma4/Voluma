@@ -1,11 +1,12 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
 import type { BookEntry } from '../../types/book';
 import { BookArtwork } from './BookArtwork';
+import { bookPreviewSource, type OpenBookPreview } from '../bookPreviewSource';
 
 interface HeroRingProps {
   books: readonly BookEntry[];
   paused: boolean;
-  onOpen: (book: BookEntry) => void;
+  onOpen: OpenBookPreview;
 }
 
 interface Drag {
@@ -190,9 +191,10 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
         performance.now() - gesture.time > 500) return;
       const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-ring-index]') : null;
       const book = target && !target.inert ? live.current.books[Number(target.dataset.ringIndex)] : undefined;
-      if (book) {
+      const button = target?.querySelector('button');
+      if (book && button) {
         suppressClick.current = true;
-        live.current.onOpen(book);
+        live.current.onOpen(book, bookPreviewSource(button));
       }
     };
     const wheel = (event: WheelEvent) => {

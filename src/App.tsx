@@ -1,5 +1,6 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  Link,
   Route,
   Routes,
   useLocation,
@@ -7,10 +8,14 @@ import {
   useNavigate,
   useParams,
   useSearchParams,
+  type Location,
 } from 'react-router-dom';
 import { AppShell, type ShellNavKey } from './components/AppShell';
 import { BackToTopButton } from './components/BackToTopButton';
-import { BookDetailsView } from './components/BookDetailsView';
+import { BookPreview } from './components/BookPreview';
+import QuickBookReader from './components/QuickBookReader';
+import { BookPreviewActiveContext, BookPreviewContext, type BookPreviewSource } from './components/bookPreviewSource';
+import './book-preview.css';
 import { BookshelfRow, CatalogShelves } from './components/BookshelfRow';
 import { CatalogGrid } from './components/CatalogGrid';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
@@ -188,12 +193,6 @@ interface BookRouteProps {
   lastRead: LastReadProgress | null;
   prefetchedRef: React.MutableRefObject<LoadedBook | null>;
   onToggleSave: (bookId: number) => void;
-  onDeleteLocal: (bookId: number) => void;
-  onOpen3D: (book: BookEntry, prefetched?: LoadedBook | null, pageOverride?: number) => void;
-  onQuickReadOpenChange: (open: boolean) => void;
-  onSelectBook: (book: BookEntry) => void;
-  onExploreGenre: (genre: BookEntry['genre']) => void;
-  onExploreSubject?: (subject: string) => void;
   onProgressChange: (progress: LastReadProgress) => void;
 }
 
@@ -286,24 +285,8 @@ function UnresolvedEdition({
   );
 }
 
-function BookDetailsRoute({
-  findBookById,
-  uploadedBooksReady,
-  savedSet,
-  progressMap,
-  lastRead,
-  onToggleSave,
-  onDeleteLocal,
-  onOpen3D,
-  onQuickReadOpenChange,
-  onSelectBook,
-  onExploreGenre,
-  onExploreSubject,
-}: Omit<BookRouteProps, 'prefetchedRef' | 'onProgressChange'>) {
-  const navigate = useNavigate();
-  const { bookId } = useParams<{ bookId: string }>();
-  const numericId = /^-?[1-9]\d*$/.test(bookId ?? '') ? Number(bookId) : NaN;
-  const { book, status, retry } = useResolvedBook(numericId, findBookById, uploadedBooksReady);
+function BookPreviewSEO({ book }: { book: BookEntry | null }) {
+  const numericId = book?.id;
   const siteBaseUrl = getSiteBaseUrl();
   const showcaseEdition = HARRY_POTTER_BOOKS.some((edition) => edition.id === numericId);
 
@@ -320,7 +303,7 @@ function BookDetailsRoute({
     description: book
       ? showcaseEdition ? book.summary : `Read ${book.title} (${yearLabel}) by ${book.author} free online in an interactive 3D hardcover reader. ${book.summary.slice(0, 120)}`
       : 'Read the top 100 best books of all time free online in a realistic 3D page-flipping reader.',
-    canonicalPath: book ? `/book/${book.id}` : '/',
+    canonicalPath: book && book.id > 0 ? `/book/${book.id}` : '/',
     ogType: book ? 'book' : 'website',
     ogImage: book?.coverUrl || undefined,
     noindex: !book || book.id < 0 || showcaseEdition,
@@ -345,31 +328,7 @@ function BookDetailsRoute({
         : null,
   });
 
-  if (!book) {
-    return <UnresolvedEdition status={status} retry={retry} local={numericId < 0} />;
-  }
-
-  return (
-    <BookDetailsView
-      key={book.id}
-      book={book}
-      isSaved={savedSet.has(book.id)}
-      savedProgress={
-        progressMap[String(book.id)] ?? (lastRead?.bookId === book.id ? lastRead : null)
-      }
-      onToggleSave={onToggleSave}
-      onDeleteLocal={onDeleteLocal}
-      onOpen3D={onOpen3D}
-      onQuickReadOpenChange={onQuickReadOpenChange}
-      onSelectBook={onSelectBook}
-      onExploreGenre={onExploreGenre}
-      onExploreSubject={onExploreSubject}
-      onBack={() => {
-        onQuickReadOpenChange(false);
-        navigate('/');
-      }}
-    />
-  );
+  return null;
 }
 
 function BookReaderRoute({
@@ -441,6 +400,18 @@ function BookReaderRoute({
     );
   }
 
+  const routeState = location.state as { fromUpload?: boolean; fromPreview?: boolean } | null;
+  const closeReader = () => {
+    prefetchedRef.current = null;
+    if (routeState?.fromPreview) navigate(-1);
+    else if (routeState?.fromUpload || book.id < 0) navigate('/');
+    else navigate(`/book/${book.id}`);
+  };
+
+  if (searchParams.get('mode') === '2d') {
+    return <QuickBookReader key={book.id} book={book} onClose={closeReader} />;
+  }
+
   const rawPage = searchParams.get('page');
   const parsedPage = rawPage !== null ? Number(rawPage) : NaN;
   const savedForBook =
@@ -455,8 +426,6 @@ function BookReaderRoute({
   const initialFullView = searchParams.get('full') === '1';
   const initialLoaded =
     prefetchedRef.current?.bookId === book.id ? prefetchedRef.current : null;
-
-  const routeState = location.state as { fromUpload?: boolean } | null;
 
   return (
     <Suspense
@@ -475,30 +444,66 @@ function BookReaderRoute({
         onToggleSave={onToggleSave}
         onProgressChange={onProgressChange}
         onUrlStateChange={handleUrlStateChange}
-        onClose={() => {
-          prefetchedRef.current = null;
-          if (routeState?.fromUpload || book.id < 0) {
-            navigate('/');
-          } else {
-            navigate(`/book/${book.id}`);
-          }
-        }}
+        onClose={closeReader}
       />
     </Suspense>
   );
 }
+
+interface PreviewSession {
+  book: BookEntry;
+  background: Location;
+  source?: BookPreviewSource;
+  focus: HTMLElement | null;
+  scrollRestoration: ScrollRestoration;
+  entryKey?: string;
+  arrived: boolean;
+}
+
+const browseLocation: Location = { pathname: '/', search: '?tab=all-books', hash: '', key: 'preview-browse', state: null };
 
 export default function App() {
   const motionPaused = useLibraryMotion();
   const { user, authNotice, clearAuthNotice } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [, setSearchParams] = useSearchParams();
   const isReadRoute = Boolean(useMatch('/read/:bookId'));
-  const isDetailsRoute = Boolean(useMatch('/book/:bookId'));
+  const isQuickReaderRoute = isReadRoute && new URLSearchParams(location.search).get('mode') === '2d';
+  const detailsMatch = useMatch('/book/:bookId');
+  const [preview, setPreview] = useState<PreviewSession | null>(null);
+  const [directClosing, setDirectClosing] = useState(false);
+  const closingKey = useRef<string | null>(null);
+  const localPreview = (location.state as { localPreview?: number } | null)?.localPreview;
+  const rawPreviewId = detailsMatch?.params.bookId ?? '';
+  const previewId = detailsMatch ? (/^-?[1-9]\d*$/.test(rawPreviewId) ? Number(rawPreviewId) : NaN) : localPreview;
+  const inPagePreview = Boolean(preview && (preview.entryKey
+    ? preview.entryKey === location.key
+    : previewId === preview.book.id && location.key !== preview.background.key));
+  const isReturning = Boolean(preview?.entryKey && !inPagePreview && location.key === preview.background.key);
+  const keepPreviewBackground = Boolean(preview && (inPagePreview || isReturning || isReadRoute));
+  const pageLocation = keepPreviewBackground ? preview!.background : detailsMatch || isQuickReaderRoute ? browseLocation : location;
+  const searchParams = useMemo(() => new URLSearchParams(pageLocation.search), [pageLocation.search]);
+
+  useLayoutEffect(() => {
+    if (inPagePreview && preview) preview.entryKey = location.key;
+  }, [inPagePreview, location.key, preview]);
+
+  useLayoutEffect(() => {
+    if (preview?.entryKey && !keepPreviewBackground) setPreview(null);
+    if (!isReturning && closingKey.current && closingKey.current !== location.key) {
+      closingKey.current = null;
+      setDirectClosing(false);
+    }
+  }, [isReturning, keepPreviewBackground, location.key, preview]);
+
+  useLayoutEffect(() => {
+    if (!preview) return;
+    history.scrollRestoration = 'manual';
+    return () => { history.scrollRestoration = preview.scrollRestoration; };
+  }, [preview?.scrollRestoration]);
 
   const [isUploadOpen, setIsUploadOpen] = useState(false);
-  const [isQuickReadOpen, setIsQuickReadOpen] = useState(false);
   const [consent, setConsent] = useState<CookieConsentPreferences | null>(() => readStoredConsent());
   const [isPrivacyModalOpen, setIsPrivacyModalOpen] = useState(false);
   const [isOffline, setIsOffline] = useState(
@@ -531,14 +536,14 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [consent?.analytics, location.pathname, location.search]);
 
-  const searchQuery = !isReadRoute && !isDetailsRoute ? searchParams.get('q') ?? '' : '';
-  const selectedSubject = !isReadRoute && !isDetailsRoute ? (searchParams.get('subject') ?? '').trim() : '';
+  const searchQuery = searchParams.get('q') ?? '';
+  const selectedSubject = (searchParams.get('subject') ?? '').trim();
   const selectedGenre: GenreFilter =
-    !isReadRoute && !isDetailsRoute ? parseGenreParam(searchParams.get('genre')) : 'All';
+    parseGenreParam(searchParams.get('genre'));
   const sortBy: SortOption =
-    !isReadRoute && !isDetailsRoute ? parseSortParam(searchParams.get('sort')) : 'popular';
+    parseSortParam(searchParams.get('sort'));
 
-  const rawTab = !isReadRoute && !isDetailsRoute ? searchParams.get('tab') : null;
+  const rawTab = searchParams.get('tab');
   const activeNav: ShellNavKey =
     rawTab === 'saved'
       ? 'saved'
@@ -557,11 +562,11 @@ export default function App() {
 
   const [nonfictionFilter, setNonfictionFilter] = useState<NonfictionFilter>('All');
 
-  const isScrollModalOpen = Boolean(isReadRoute || isUploadOpen || isQuickReadOpen || isPrivacyModalOpen);
-  const scrollViewKey = `${location.pathname}:${activeNav}`;
+  const isScrollModalOpen = Boolean(isReadRoute || detailsMatch || inPagePreview || isReturning || isUploadOpen || isPrivacyModalOpen);
+  const scrollViewKey = `${pageLocation.pathname}:${activeNav}`;
   const { scrollToTop } = useSmoothScroll({
     isModalOpen: isScrollModalOpen,
-    resetScrollKey: !isReadRoute
+    resetScrollKey: !isReadRoute || keepPreviewBackground
       ? activeNav === 'all-books' ? scrollViewKey : `${scrollViewKey}:${selectedGenre}:${selectedSubject}`
       : undefined,
   });
@@ -1106,6 +1111,11 @@ export default function App() {
 
     return list;
   }, [lastRead]);
+  const carouselOrder = useRef({ locationKey: pageLocation.key, books: spotlightBooks });
+  if (carouselOrder.current.locationKey !== pageLocation.key) {
+    carouselOrder.current = { locationKey: pageLocation.key, books: spotlightBooks };
+  }
+  const heroBooks = carouselOrder.current.books;
 
   const allCurrentlyReadingBooks = useMemo(() => {
     const entries = Object.values(progressMap)
@@ -1141,8 +1151,8 @@ export default function App() {
   }, []);
 
   const footerPileBooks = useMemo(
-    () => [...spotlightBooks, ...essentialClassicsShelf],
-    [spotlightBooks, essentialClassicsShelf]
+    () => [...heroBooks, ...essentialClassicsShelf],
+    [heroBooks, essentialClassicsShelf]
   );
 
   const nonfictionShelf = useMemo(() => {
@@ -1204,22 +1214,65 @@ export default function App() {
     selectedGenre === 'All' &&
     sortBy === 'popular';
 
-  const openBookDetails = useCallback((book: BookEntry) => {
+  const directEdition = useResolvedBook(keepPreviewBackground ? NaN : previewId ?? NaN, findBookById, uploadedBooksReady);
+  const openBookDetails = useCallback((book: BookEntry, source?: BookPreviewSource) => {
+    if (preview || detailsMatch || isReturning || directClosing) return;
     cacheArchiveBook(book);
-    navigate(`/book/${book.id}`);
-  }, [navigate]);
+    const focus = source?.trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    const scrollRestoration = history.scrollRestoration;
+    history.scrollRestoration = 'manual';
+    setPreview({ book, source, background: location, focus, scrollRestoration, arrived: false });
+    if (book.id > 0) navigate(`/book/${book.id}`);
+    else navigate(`${location.pathname}${location.search}${location.hash}`, { state: { localPreview: book.id } });
+  }, [detailsMatch, directClosing, isReturning, location, navigate, preview]);
+
+  const previewBook = keepPreviewBackground ? preview?.book : directEdition.book;
+
+  const closePreview = () => {
+    if (isReturning || directClosing || closingKey.current === location.key) return;
+    closingKey.current = location.key;
+    if (inPagePreview) navigate(-1);
+    else setDirectClosing(true);
+  };
+  const finishPreview = () => {
+    closingKey.current = null;
+    if (preview && isReturning) {
+      const focus = preview.focus;
+      setPreview(null);
+      requestAnimationFrame(() => {
+        if (focus?.isConnected && (!preview.source || preview.source.measure())) focus.focus({ preventScroll: true });
+        else {
+          document.getElementById('main-content')?.focus({ preventScroll: true });
+        }
+      });
+    } else if (directClosing) {
+      setDirectClosing(false);
+      navigate('/?tab=all-books', { replace: true });
+      requestAnimationFrame(() => document.getElementById('main-content')?.focus({ preventScroll: true }));
+    }
+  };
+  const readFromPreview = (book: BookEntry, mode: '3d' | '2d', loaded?: LoadedBook) => {
+    if (isReturning || directClosing || closingKey.current === location.key) return;
+    if (preview) preview.arrived = true;
+    prefetchedRef.current = loaded ?? null;
+    const savedPage = progressMap[String(book.id)]?.currentPage ??
+      (lastRead?.bookId === book.id ? lastRead.currentPage : 1);
+    const search = mode === '2d' ? 'mode=2d' : `page=${Math.max(1, savedPage)}`;
+    navigate(`/read/${book.id}?${search}`, { state: { fromPreview: true } });
+  };
 
   const libraryHomeElement = (
     <div className="w-full">
       {showShelvesHome ? (
-        <HomeMotion key={location.key} paused={motionPaused}>
+        <HomeMotion key={pageLocation.key} paused={motionPaused}>
           <EditorialHero
-            spotlightBooks={spotlightBooks}
+            spotlightBooks={heroBooks}
             onOpenPdf={() => setIsUploadOpen(true)}
             lastRead={lastRead}
             onOpenBook={openBookDetails}
             onBrowse={() => updateLibraryParams({ tab: 'all-books', genre: 'All', q: '', subject: '' })}
             motionPaused={motionPaused}
+            previewOpen={keepPreviewBackground}
           />
           <DiscoverBooks books={CUSTOM_BOOKS.slice(0, 8)} paused={motionPaused} onOpen={openBookDetails} />
 
@@ -1552,49 +1605,21 @@ export default function App() {
   const footerElement = (
     <SiteFooter
       onOpenPrivacySettings={() => setIsPrivacyModalOpen(true)}
-      beforeLinks={location.pathname === '/' && showShelvesHome && (
+      beforeLinks={pageLocation.pathname === '/' && showShelvesHome && (
         <Suspense fallback={<div className="falling-books-placeholder" aria-hidden="true" />}>
-          <FallingBooks books={footerPileBooks} onOpen={openBookDetails} paused={motionPaused} />
+          <FallingBooks books={footerPileBooks} onOpen={openBookDetails} paused={motionPaused} frozen={keepPreviewBackground} />
         </Suspense>
       )}
     />
   );
 
-  if (isReadRoute) {
-    return (
-      <ErrorBoundary>
-        <Routes>
-          <Route
-            path="/read/:bookId"
-            element={
-              <BookReaderRoute
-                findBookById={findBookById}
-                uploadedBooksReady={uploadedBooksReady}
-                savedSet={savedSet}
-                progressMap={progressMap}
-                lastRead={lastRead}
-                prefetchedRef={prefetchedRef}
-                onToggleSave={handleToggleSave}
-                onProgressChange={handleProgressChange}
-              />
-            }
-          />
-          <Route
-            path="*"
-            element={
-              <Suspense fallback={null}>
-                <NotFoundPage />
-              </Suspense>
-            }
-          />
-        </Routes>
-      </ErrorBoundary>
-    );
-  }
-
   return (
     <ErrorBoundary>
+      <BookPreviewContext.Provider value={openBookDetails}>
+      <BookPreviewActiveContext.Provider value={keepPreviewBackground}>
+      {(!isReadRoute || keepPreviewBackground || isQuickReaderRoute) && <div inert={isReadRoute} data-preview-reader-background={isReadRoute ? '' : undefined}>
       <AppShell
+        pagePath={pageLocation.pathname}
         activeNav={activeNav}
         onSelectNav={(nav) => {
           if (nav === 'home') {
@@ -1632,12 +1657,12 @@ export default function App() {
             </div>
           }
         >
-          <Routes>
+          <Routes location={pageLocation}>
             <Route
               path="/"
               element={
                 <>
-                  <RouteSEO {...homeSeoProps} />
+                  {!detailsMatch && !inPagePreview && !isReadRoute && <RouteSEO {...homeSeoProps} />}
                   {libraryHomeElement}
                   {!isScrollModalOpen && (activeNav === 'home' || activeNav === 'all-books') && (
                     <BackToTopButton
@@ -1646,27 +1671,6 @@ export default function App() {
                     />
                   )}
                 </>
-              }
-            />
-            <Route
-              path="/book/:bookId"
-              element={
-                <BookDetailsRoute
-                  findBookById={findBookById}
-                  uploadedBooksReady={uploadedBooksReady}
-                  savedSet={savedSet}
-                  progressMap={progressMap}
-                  lastRead={lastRead}
-                  onToggleSave={handleToggleSave}
-                  onDeleteLocal={handleDeleteUploadedBook}
-                  onOpen3D={handleLaunch3D}
-                  onQuickReadOpenChange={setIsQuickReadOpen}
-                  onSelectBook={(book) => cacheArchiveBook(book)}
-                  onExploreGenre={(genre) =>
-                    updateLibraryParams({ tab: 'all-books', genre, subject: '' })
-                  }
-                  onExploreSubject={(subject) => updateLibraryParams({ subject })}
-                />
               }
             />
             <Route path="/about" element={<AboutPage />} />
@@ -1705,15 +1709,59 @@ export default function App() {
           </Routes>
         </Suspense>
       </AppShell>
+      </div>}
+      {isReadRoute ? (
+        <Routes>
+          <Route path="/read/:bookId" element={
+            <BookReaderRoute
+              findBookById={findBookById}
+              uploadedBooksReady={uploadedBooksReady}
+              savedSet={savedSet}
+              progressMap={progressMap}
+              lastRead={lastRead}
+              prefetchedRef={prefetchedRef}
+              onToggleSave={handleToggleSave}
+              onProgressChange={handleProgressChange}
+            />
+          } />
+        </Routes>
+      ) : !isReturning && (detailsMatch || inPagePreview) && <BookPreviewSEO book={previewBook ?? null} />}
+      {previewBook && (!isReadRoute || keepPreviewBackground) && (
+        <BookPreview
+          key={previewBook.id}
+          book={previewBook}
+          source={keepPreviewBackground ? preview?.source : undefined}
+          arrived={Boolean(keepPreviewBackground && preview?.arrived)}
+          closing={isReturning || directClosing}
+          suspended={isReadRoute}
+          reducedMotion={motionPaused}
+          saved={savedSet.has(previewBook.id)}
+          knownPages={previewBook.contentType === 'txt' ? undefined : progressMap[String(previewBook.id)]?.totalPages}
+          onArrive={() => { if (preview) preview.arrived = true; }}
+          onClose={closePreview}
+          onExited={finishPreview}
+          onSave={() => handleToggleSave(previewBook.id)}
+          onRead={(mode, loaded) => readFromPreview(previewBook, mode, loaded)}
+        />
+      )}
+      {!isReadRoute && detailsMatch && !previewBook && (
+        <div className="voluma-preview-unresolved folio-ui">
+          <UnresolvedEdition status={directEdition.status} retry={directEdition.retry} local={Boolean(previewId && previewId < 0)} />
+          <Link to="/?tab=all-books" replace>Browse the shelves</Link>
+        </div>
+      )}
+      </BookPreviewActiveContext.Provider>
+      </BookPreviewContext.Provider>
+
 
       <CookieConsentBanner
-        visible={consent === null && !isPrivacyModalOpen}
+        visible={!isReadRoute && consent === null && !isPrivacyModalOpen}
         onAcceptAll={handleAcceptAllConsent}
         onRejectAll={handleRejectNonEssentialConsent}
         onOpenCustomise={() => setIsPrivacyModalOpen(true)}
       />
 
-      {isPrivacyModalOpen && (
+      {!isReadRoute && isPrivacyModalOpen && (
         <Suspense fallback={null}>
           <PrivacyPreferencesModal
             isOpen={isPrivacyModalOpen}
@@ -1727,7 +1775,7 @@ export default function App() {
         </Suspense>
       )}
 
-      {isUploadOpen && (
+      {!isReadRoute && isUploadOpen && (
         <Suspense fallback={null}>
           <UploadBookModal
             isOpen={isUploadOpen}

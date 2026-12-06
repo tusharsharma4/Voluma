@@ -4,6 +4,7 @@ import { Trash2 } from 'lucide-react';
 import type { BookEntry } from '../types/book';
 import { isDirectCorsCoverUrl } from '../three/coverImageCache';
 import { EditorialCover } from './EditorialCover';
+import { useBookPreviewLink } from './bookPreviewSource';
 
 interface BookCardProps {
   book: BookEntry;
@@ -16,6 +17,7 @@ interface BookCardProps {
 export function BookCard({ book, badge, progressLabel, onSelect, onRemove }: BookCardProps) {
   const [tilt, setTilt] = useState({ rotateX: 0, rotateY: 0, active: false });
   const [coverFailed, setCoverFailed] = useState(false);
+  const openPreview = useBookPreviewLink(book, onSelect);
 
   const handleMouseMove = (event: MouseEvent<HTMLAnchorElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -37,8 +39,8 @@ export function BookCard({ book, badge, progressLabel, onSelect, onRemove }: Boo
   return (
     <div className="group relative mx-auto flex w-full max-w-[144px] flex-col items-stretch">
       <Link
-        to={`/book/${book.id}`}
-        onClick={() => onSelect?.(book)}
+        to={book.id < 0 ? '#' : `/book/${book.id}`}
+        onClick={openPreview}
         onMouseMove={handleMouseMove}
         onMouseLeave={handleMouseLeave}
         data-book-id={book.id}
@@ -46,6 +48,7 @@ export function BookCard({ book, badge, progressLabel, onSelect, onRemove }: Boo
         style={{ perspective: '950px' }}
       >
         <div
+          data-preview-cover
           className="relative aspect-[1/1.5] w-full overflow-hidden rounded-r-[4px] rounded-l-[2px] bg-[#f1ede7] transition-all duration-300 ease-out group-hover:-translate-y-1.5 group-focus-visible:ring-2 group-focus-visible:ring-[#1c1c18] dark:bg-[#221f1b] dark:group-focus-visible:ring-[#f4efe6]"
           style={{
             transform: tilt.active

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { RotateCcw, Shuffle } from 'lucide-react';
 import type { BookEntry } from '../../types/book';
 import { preloadCoverImage } from '../../three/coverImageCache';
+import type { OpenBookPreview } from '../bookPreviewSource';
 type Body = {
     x: number;
     y: number;
@@ -20,10 +21,11 @@ type Body = {
 };
 // A pile of books with rigid-body physics: they fall when the footer comes into view, and can be
 // grabbed and thrown, flicked with a quick sweep, popped with a tap, or opened with a double-click.
-export default function FallingBooks({ books, paused, onOpen }: {
+export default function FallingBooks({ books, paused, frozen, onOpen }: {
     books: readonly BookEntry[];
     paused: boolean;
-    onOpen?: (b: BookEntry) => void;
+    frozen?: boolean;
+    onOpen?: OpenBookPreview;
 }) {
     const canvas = useRef<HTMLCanvasElement>(null);
     const [replay, setReplay] = useState(0);
@@ -33,9 +35,9 @@ export default function FallingBooks({ books, paused, onOpen }: {
     const active = useRef(true), visible = useRef(false), shake = useRef(0), open = useRef(onOpen);
     useEffect(() => { open.current = onOpen; }, [onOpen]);
     useEffect(() => {
-        active.current = !paused;
+        active.current = !paused && !frozen;
         syncFrames.current();
-    }, [paused]);
+    }, [paused, frozen]);
     useEffect(() => {
         const element = canvas.current;
         if (!element) return;
@@ -64,6 +66,7 @@ export default function FallingBooks({ books, paused, onOpen }: {
         const context = ctx;
         let raf = 0, alive = true, last = 0, acc = 0, frame = 0, quiet = 0, bodies: Body[] = [], hover: Body | null = null;
         let redraw = false;
+        let hiddenBody: Body | null = null;
         let drag: {
             b: Body;
             ox: number;
@@ -234,7 +237,7 @@ export default function FallingBooks({ books, paused, onOpen }: {
         function draw() {
             context.clearRect(0, 0, W, H);
             for (const b of bodies) {
-                if (frame < b.delay && !reduce)
+                if (b === hiddenBody || (frame < b.delay && !reduce))
                     continue;
                 const lift = b === hover || b === drag?.b;
                 context.save();
@@ -343,13 +346,36 @@ export default function FallingBooks({ books, paused, onOpen }: {
             if (Math.abs(lx) < b.w / 2 && Math.abs(ly) < b.h / 2)
                 return b;
         } return null; };
+        const openBody = (b: Body) => {
+            const scale = b === hover ? 1.05 : 1;
+            const measureBook = () => {
+                if (!c.isConnected || !bodies.includes(b)) return null;
+                const canvasRect = c.getBoundingClientRect();
+                const w = b.w * scale, h = b.h * scale;
+                const left = canvasRect.left + b.x - w / 2;
+                const top = canvasRect.top + b.y - h / 2;
+                if (left + w <= 0 || left >= innerWidth || top + h <= 0 || top >= innerHeight) return null;
+                return new DOMRect(left, top, w, h);
+            };
+            open.current?.(b.book, {
+                trigger: c,
+                bounds: measureBook(),
+                measure: measureBook,
+                angle: b.a,
+                image: b.img,
+                hide: (hidden) => {
+                    hiddenBody = hidden ? b : null;
+                    draw();
+                },
+            });
+        };
         const down = (e: PointerEvent) => {
             if (!active.current || e.button !== 0 || !e.isPrimary)
                 return;
             const p = point(e);
             // A second tap near the first opens that book, even though the first tap bounced it away.
             if (lastTap.b && performance.now() - lastTap.t < 400 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 36) {
-                open.current?.(lastTap.b.book);
+                openBody(lastTap.b);
                 lastTap = { t: 0, b: null, x: 0, y: 0 };
                 return;
             }
@@ -418,12 +444,16 @@ export default function FallingBooks({ books, paused, onOpen }: {
             }
             scheduleFrame();
         };
-        const up = () => {
+        const up = (event: PointerEvent) => {
             if (!drag)
                 return;
             const { b, vx, vy, moved, downAt } = drag;
             const drag0 = { x: drag.px, y: drag.py };
             drag = null;
+            if (event.type === 'pointerup' && event.pointerType === 'touch' && moved < 6 && performance.now() - downAt < 300) {
+                openBody(b);
+                return;
+            }
             if (moved < 6 && performance.now() - downAt < 300) {
                 b.vy = -11 - Math.random() * 4;
                 b.va = (Math.random() - .5) * .3;
@@ -491,7 +521,7 @@ export default function FallingBooks({ books, paused, onOpen }: {
     return <div className="falling-books">
   <div className="pile-controls"><button type="button" disabled={paused} className="pill-button" onClick={() => setReplay(v => v + 1)}><RotateCcw size={14}/> Let them fall again</button><button type="button" disabled={paused} className="pill-button" onClick={() => { shake.current = 1; syncFrames.current(); }}><Shuffle size={14}/> Shake the pile</button></div>
   <span className="pile-hint">GRAB · THROW · FLICK · TAP TO BOUNCE · DOUBLE-CLICK TO OPEN</span>
-  <canvas ref={canvas} aria-label="An interactive pile of book covers. Drag books to throw them; double-click a book to open it." role="img"/>
+  <canvas ref={canvas} tabIndex={-1} aria-label="An interactive pile of book covers. Drag books to throw them; double-click or touch a book to open it." role="img"/>
   <span ref={tip} className="pile-tip" aria-hidden="true" hidden />
  </div>;
 }

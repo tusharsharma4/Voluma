@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { PreviewBookLink } from '../components/PreviewBookLink';
 import { Mail, Send } from 'lucide-react';
 import { EditorialDocPage, type DocSection } from '../components/EditorialDocPage';
 import { TOP_100_BOOKS } from '../data/top100Books';
@@ -674,15 +675,15 @@ export function HtmlSitemapPage() {
             <ul className="mt-4 grid grid-cols-1 gap-x-6 gap-y-2 text-xs sm:grid-cols-2">
               {TOP_100_BOOKS.map((book) => (
                 <li key={book.id} className="truncate">
-                  <Link
-                    to={`/book/${book.id}`}
+                  <PreviewBookLink
+                    book={book}
                     className="text-[#4d4540] hover:text-[#7d562d] hover:underline dark:text-[#b5aba0] dark:hover:text-[#f0bd8b]"
                   >
                     <span className="font-medium text-[#1c1c18] dark:text-[#f4efe6]">
                       {book.title}
                     </span>{' '}
                     — {book.author}
-                  </Link>
+                  </PreviewBookLink>
                 </li>
               ))}
             </ul>

@@ -4,11 +4,12 @@ import { ArrowUpRight, BookOpen, MoveRight } from 'lucide-react';
 import type { BookEntry, BookGenre } from '../../types/book';
 import { BookArtwork, BookArtworkFaces } from './BookArtwork';
 import { resetTilt, tiltBook } from './DiscoverBooks';
+import { bookPreviewSource, type OpenBookPreview } from '../bookPreviewSource';
 
 interface LibraryShowcaseProps {
   books: readonly BookEntry[];
   shelfBooks: readonly BookEntry[];
-  onOpen: (book: BookEntry) => void;
+  onOpen: OpenBookPreview;
   onBrowse: (genre?: BookGenre) => void;
   paused: boolean;
 }
@@ -110,7 +111,7 @@ export function LibraryShowcase({ books, shelfBooks, onOpen, onBrowse, paused }:
                       type="button"
                       className="shelf-book-trigger"
                       aria-label={`Open ${book.title} by ${book.author}`}
-                      onClick={() => onOpen(book)}
+                      onClick={(event) => onOpen(book, bookPreviewSource(event.currentTarget))}
                     >
                       <span className="book-object" style={{ '--book-color': book.accentColor } as CSSProperties}>
                         <BookArtworkFaces book={book} />
@@ -155,7 +156,7 @@ export function LibraryShowcase({ books, shelfBooks, onOpen, onBrowse, paused }:
 }
 export function ReadingRoom({ book, onOpen, onRead, paused }: {
   book: BookEntry;
-  onOpen: (book: BookEntry) => void;
+  onOpen: OpenBookPreview;
   onRead: () => void;
   paused: boolean;
 }) {
@@ -176,7 +177,10 @@ export function ReadingRoom({ book, onOpen, onRead, paused }: {
         <p>{book.summary}</p>
         <div className="feature-actions">
           <button type="button" className="button ink-button magnetic" onClick={onRead}>Read in 3D <BookOpen size={17} /></button>
-          <button type="button" className="underlined" onClick={() => onOpen(book)}>Book details <ArrowUpRight size={16} /></button>
+          <button type="button" className="underlined" onClick={(event) => {
+            const artwork = event.currentTarget.closest('.featured')?.querySelector<HTMLElement>('.book-front');
+            onOpen(book, bookPreviewSource(event.currentTarget, artwork));
+          }}>Book details <ArrowUpRight size={16} /></button>
         </div>
         <div className="feature-foot"><Link to="/currently-reading" className="underlined">Currently reading <MoveRight size={16} /></Link></div>
       </div>

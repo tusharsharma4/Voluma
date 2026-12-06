@@ -11,7 +11,8 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import { useBookPreviewLink } from './bookPreviewSource';
 import { useAuth } from '../context/AuthContext';
 import type { BookEntry, LastReadProgress } from '../types/book';
 import { writeSiteTheme } from '../utils/readingStorage';
@@ -20,6 +21,7 @@ export type ShellNavKey = 'home' | 'my-library' | 'all-books' | 'saved';
 
 interface AppShellProps {
   activeNav: ShellNavKey;
+  pagePath: string;
   onSelectNav: (nav: ShellNavKey) => void;
   onOpenUpload: () => void;
   searchQuery: string;
@@ -61,6 +63,7 @@ function GoogleMark() {
 
 export function AppShell({
   activeNav,
+  pagePath,
   onSelectNav,
   onOpenUpload,
   searchQuery,
@@ -76,7 +79,6 @@ export function AppShell({
   footer,
   children,
 }: AppShellProps) {
-  const location = useLocation();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchToggleRef = useRef<HTMLButtonElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
@@ -200,7 +202,7 @@ export function AppShell({
     for (const link of nav.querySelectorAll('a')) resize.observe(link);
     moveIndicator();
     return () => resize.disconnect();
-  }, [activeNav, location.pathname, mobileNavOpen]);
+  }, [activeNav, pagePath, mobileNavOpen]);
 
   const navItems: ReadonlyArray<{ id: ShellNavKey; label: string; href: string }> = [
     { id: 'home', label: 'Home', href: '/' },
@@ -218,9 +220,10 @@ export function AppShell({
   const continueHref = continueProgress
     ? `/read/${continueBook.id}?page=${Math.max(1, continueProgress.currentPage)}`
     : `/book/${continueBook.id}`;
+  const openContinuePreview = useBookPreviewLink(continueBook);
   const safePhotoUrl = user?.photoURL && /^https:\/\//i.test(user.photoURL) ? user.photoURL : null;
   const userInitial = user?.displayName?.charAt(0).toUpperCase() || user?.email?.charAt(0).toUpperCase() || 'V';
-  const onHome = location.pathname === '/' && activeNav === 'home';
+  const onHome = pagePath === '/' && activeNav === 'home';
 
   return (
     <div className={`site folio-ui ${motionPaused ? 'motion-paused' : ''}`}>
@@ -235,7 +238,7 @@ export function AppShell({
             <Link
               key={id}
               to={href}
-              aria-current={location.pathname === '/' && activeNav === id ? 'page' : undefined}
+              aria-current={pagePath === '/' && activeNav === id ? 'page' : undefined}
               onPointerEnter={(event) => moveIndicator(event.currentTarget)}
               onFocus={(event) => moveIndicator(event.currentTarget)}
               onClick={(event) => selectNav(event, id)}
@@ -245,7 +248,7 @@ export function AppShell({
           ))}
           <Link
             to="/currently-reading"
-            aria-current={location.pathname === '/currently-reading' ? 'page' : undefined}
+            aria-current={pagePath === '/currently-reading' ? 'page' : undefined}
             onPointerEnter={(event) => moveIndicator(event.currentTarget)}
             onFocus={(event) => moveIndicator(event.currentTarget)}
             onClick={() => setMobileNavOpen(false)}
@@ -255,7 +258,7 @@ export function AppShell({
           <Link
             to="/?tab=saved"
             className="voluma-mobile-nav-link"
-            aria-current={location.pathname === '/' && activeNav === 'saved' ? 'page' : undefined}
+            aria-current={pagePath === '/' && activeNav === 'saved' ? 'page' : undefined}
             onClick={(event) => selectNav(event, 'saved')}
           >
             Saved books
@@ -391,7 +394,7 @@ export function AppShell({
         {children}
       </main>
       {continueProgress && !onHome && (
-        <Link className="voluma-continue text-button" to={continueHref}>
+        <Link className="voluma-continue text-button" to={continueHref} onClick={continueProgress ? undefined : openContinuePreview}>
           Continue reading <span>{continueBook.title}</span>
         </Link>
       )}

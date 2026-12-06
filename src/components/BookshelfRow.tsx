@@ -5,6 +5,7 @@ import type { BookEntry, LastReadProgress } from '../types/book';
 import { isDirectCorsCoverUrl } from '../three/coverImageCache';
 import { EditorialCover } from './EditorialCover';
 import { BookArtworkFaces } from './home/BookArtwork';
+import { useBookPreviewLink } from './bookPreviewSource';
 
 interface ShelfBookCardProps {
   book: BookEntry;
@@ -29,12 +30,13 @@ function ShelfBookItem({
 }: ShelfBookCardProps & { compact?: boolean; dimensional?: boolean }) {
   const [coverFailed, setCoverFailed] = useState(false);
   const showImage = Boolean(book.coverUrl) && !coverFailed;
+  const openPreview = useBookPreviewLink(book, onSelectBook);
 
   return (
     <div className={`group relative flex flex-col ${compact ? 'mx-auto w-full max-w-[144px]' : ''}`}>
       <Link
-        to={`/book/${book.id}`}
-        onClick={() => onSelectBook?.(book)}
+        to={book.id < 0 ? '#' : `/book/${book.id}`}
+        onClick={openPreview}
         aria-label={dimensional ? `${book.title} by ${book.author}${progressLabel ? `, ${progressLabel}` : ''}` : undefined}
         className="flex flex-col focus:outline-none"
       >
@@ -46,7 +48,7 @@ function ShelfBookItem({
             {badge && <span className="voluma-shelf-format">{badge}</span>}
           </div>
         ) : (
-          <div className="voluma-shelf-cover relative aspect-[1/1.5] w-full overflow-hidden rounded-xs bg-[#f1ede7] shadow-[0_8px_16px_rgba(28,25,23,0.18)] dark:bg-[#221f1b] dark:shadow-[0_10px_20px_rgba(0,0,0,0.45)]">
+          <div data-preview-cover className="voluma-shelf-cover relative aspect-[1/1.5] w-full overflow-hidden rounded-xs bg-[#f1ede7] shadow-[0_8px_16px_rgba(28,25,23,0.18)] dark:bg-[#221f1b] dark:shadow-[0_10px_20px_rgba(0,0,0,0.45)]">
             {showImage ? (
               <img
                 src={book.coverUrl}

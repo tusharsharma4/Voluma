@@ -2,6 +2,7 @@ import { useState, type CSSProperties } from 'react';
 import type { BookEntry } from '../../types/book';
 import { isDirectCorsCoverUrl } from '../../three/coverImageCache';
 import { EditorialCover } from '../EditorialCover';
+import { bookPreviewSource, type OpenBookPreview } from '../bookPreviewSource';
 
 export function CoverArtwork({ book, eager = false }: { book: BookEntry; eager?: boolean }) {
   const [status, setStatus] = useState<'pending' | 'ready' | 'failed'>('pending');
@@ -30,7 +31,7 @@ interface BookArtworkProps {
   book: BookEntry;
   className?: string;
   eager?: boolean;
-  onOpen: (book: BookEntry) => void;
+  onOpen: OpenBookPreview;
 }
 
 export function BookArtworkFaces({ book, eager }: { book: BookEntry; eager?: boolean }) {
@@ -54,7 +55,7 @@ export function BookArtwork({ book, eager, className = '', onOpen }: BookArtwork
       type="button"
       className={`book-object ${className}`}
       style={{ '--book-color': book.accentColor } as CSSProperties}
-      onClick={() => onOpen(book)}
+      onClick={(event) => onOpen(book, bookPreviewSource(event.currentTarget))}
       aria-label={`Open ${book.title} by ${book.author}`}
     >
       <BookArtworkFaces book={book} eager={eager} />

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } fr
 import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Eye, Feather, Globe, Lightbulb, Sparkles } from 'lucide-react';
 import type { BookEntry } from '../../types/book';
 import { CoverArtwork } from './BookArtwork';
+import { bookPreviewSource, type OpenBookPreview } from '../bookPreviewSource';
 
 const tints = ['#dfe8f1', '#ebe3d6', '#e5e3f0', '#f1e0e4', '#e0ebdf', '#f3ead1', '#e3edee', '#efe2d6'];
 const icons = [Eye, BookOpen, Feather, Globe, Lightbulb, Sparkles];
@@ -9,7 +10,7 @@ const icons = [Eye, BookOpen, Feather, Globe, Lightbulb, Sparkles];
 interface DiscoverBooksProps {
   books: readonly BookEntry[];
   paused: boolean;
-  onOpen: (book: BookEntry) => void;
+  onOpen: OpenBookPreview;
 }
 
 function stride(track: HTMLElement) {
@@ -121,7 +122,7 @@ export function DiscoverBooks({ books, paused, onOpen }: DiscoverBooksProps) {
               style={{ '--tint': tints[index % tints.length], '--accent': '#e2483d' } as CSSProperties}
               onPointerMove={(event) => tiltBook(event, paused || Boolean(drag.current?.moved))}
               onPointerLeave={resetTilt}
-              onClick={() => onOpen(book)}
+              onClick={(event) => onOpen(book, bookPreviewSource(event.currentTarget))}
               aria-label={`Open ${book.title} by ${book.author}`}
             >
               <span className="idea-glare" aria-hidden="true" />

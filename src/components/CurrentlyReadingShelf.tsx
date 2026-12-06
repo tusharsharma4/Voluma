@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { isDirectCorsCoverUrl } from '../three/coverImageCache';
 import { EditorialCover } from './EditorialCover';
 import type { BookEntry, LastReadProgress } from '../types/book';
+import { BookPreviewActiveContext, BookPreviewContext, bookPreviewSource, type BookPreviewSource } from './bookPreviewSource';
 
 interface CurrentlyReadingShelfProps {
   books: readonly BookEntry[];
@@ -183,7 +184,7 @@ function SpineShelfBookCard({
   expandedWidth: number;
   isExpanded: boolean;
   onActivate: () => void;
-  onOpenBook: () => void;
+  onOpenBook: (source: BookPreviewSource) => void;
 }) {
   const [coverFailed, setCoverFailed] = useState(false);
   const [sampledPalette, setSampledPalette] = useState<SpinePalette | null>(() =>
@@ -224,23 +225,19 @@ function SpineShelfBookCard({
   const yearLabel = book.year < 0 ? `${Math.abs(book.year)} BCE` : String(book.year);
   const showImage = Boolean(book.coverUrl) && !coverFailed;
 
-  const handleClick = () => {
-    if (
-      typeof window !== 'undefined' &&
-      window.matchMedia('(hover: none)').matches &&
-      !isExpanded
-    ) {
-      onActivate();
-      return;
-    }
-    onOpenBook();
+  const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
+    const cover = event.currentTarget.querySelector<HTMLElement>('[data-current-cover]');
+    const spine = event.currentTarget.querySelector<HTMLElement>('[data-current-spine]');
+    onOpenBook(bookPreviewSource(event.currentTarget, isExpanded ? cover : spine));
   };
 
   return (
     <div
-      onMouseEnter={onActivate}
-      onFocus={onActivate}
-      className="group relative flex shrink-0 items-end transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+      onPointerEnter={(event) => {
+        if (event.pointerType === 'mouse' && matchMedia('(any-hover: hover) and (any-pointer: fine)').matches) onActivate();
+      }}
+      onFocus={(event) => { if (event.target.matches(':focus-visible')) onActivate(); }}
+      className="group relative flex shrink-0 items-end transition-[width] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
       style={{
         width: isExpanded ? expandedWidth : spineWidthPx,
         height: 234,
@@ -251,11 +248,12 @@ function SpineShelfBookCard({
         onClick={handleClick}
         aria-expanded={isExpanded}
         aria-label={`${book.title} by ${book.author}${progress ? `, ${pct}% read` : ''}`}
-        className="relative flex h-full w-full cursor-pointer items-end text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#7d562d]"
+        className="relative flex h-full w-full cursor-pointer touch-manipulation items-end text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#7d562d]"
         style={{ perspective: '1200px' }}
       >
         {/* Standing Book Spine */}
         <div
+          data-current-spine
           aria-hidden={isExpanded}
           className={`relative flex shrink-0 flex-col items-center justify-between overflow-hidden rounded-t-[3px] border border-black/15 px-1 py-2.5 shadow-[inset_-4px_0_8px_rgba(0,0,0,0.18),2px_0_8px_rgba(28,25,23,0.16)] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${isExpanded
             ? 'pointer-events-none w-0 -translate-x-2 opacity-0 [transform:rotateY(-85deg)]'
@@ -309,7 +307,7 @@ function SpineShelfBookCard({
             : 'pointer-events-none opacity-0 [transform:rotateY(72deg)]'
             }`}
         >
-          <div className="voluma-current-cover relative aspect-[1/1.5] w-[144px] shrink-0 overflow-hidden rounded-r-[4px] rounded-l-[2px] bg-[#f1ede7] shadow-[0_18px_36px_-10px_rgba(28,25,23,0.38)] dark:bg-[#221f1b] dark:shadow-[0_18px_36px_-10px_rgba(0,0,0,0.65)]">
+          <div data-current-cover className="voluma-current-cover relative aspect-[1/1.5] w-[144px] shrink-0 overflow-hidden rounded-r-[4px] rounded-l-[2px] bg-[#f1ede7] shadow-[0_18px_36px_-10px_rgba(28,25,23,0.38)] dark:bg-[#221f1b] dark:shadow-[0_18px_36px_-10px_rgba(0,0,0,0.65)]">
             {showImage ? (
               <img
                 src={book.coverUrl}
@@ -406,6 +404,8 @@ export function CurrentlyReadingShelf({
   onAction,
 }: CurrentlyReadingShelfProps) {
   const navigate = useNavigate();
+  const openPreview = useContext(BookPreviewContext);
+  const previewActive = useContext(BookPreviewActiveContext);
   // By default NO book starts flipped open; books stand cleanly side-by-side until hovered
   const [hoveredBookId, setHoveredBookId] = useState<number | null>(null);
   const sectionRef = useRef<HTMLElement>(null);
@@ -528,7 +528,7 @@ export function CurrentlyReadingShelf({
             <div
               key={rowIdx}
               className="relative"
-              onMouseLeave={() => setHoveredBookId(null)}
+              onMouseLeave={() => { if (!previewActive) setHoveredBookId(null); }}
             >
               <div className="overflow-x-clip px-3 pb-0 sm:px-6 lg:px-8">
                 <div
@@ -544,9 +544,10 @@ export function CurrentlyReadingShelf({
                       expandedWidth={row.expandedCardWidth}
                       isExpanded={hoveredBookId === book.id}
                       onActivate={() => setHoveredBookId(book.id)}
-                      onOpenBook={() => {
+                      onOpenBook={(source) => {
                         onSelectBook?.(book);
-                        navigate(`/book/${book.id}`);
+                        if (openPreview) openPreview(book, source);
+                        else navigate(`/book/${book.id}`);
                       }}
                     />
                   ))}
