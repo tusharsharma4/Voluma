@@ -1117,76 +1117,152 @@ function paintSpineTexture(
   ctx.restore();
 }
 
+export interface PageBlockEdgeMaps {
+  map: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+}
+
+export function createPageBlockEdgeMaps(
+  theme: ReadingTheme,
+  anisotropy = 8,
+  deskFlat = false
+): PageBlockEdgeMaps {
+  const width = 512;
+  const height = 1024;
+  const [colorCanvas, colorCtx] = createCanvas(width, height);
+  const [bumpCanvas, bumpCtx] = createCanvas(width, height);
+
+  const colorImg = colorCtx.createImageData(width, height);
+  const bumpImg = bumpCtx.createImageData(width, height);
+  const cData = colorImg.data;
+  const bData = bumpImg.data;
+
+  // Warm cream paper-edge palette matching the reference book blocks
+  const [baseR, baseG, baseB] =
+    theme === 'night'
+      ? [50, 46, 41]
+      : theme === 'sepia'
+        ? [224, 203, 168]
+        : [238, 232, 217];
+
+  const seamDepth = theme === 'night' ? 0.16 : theme === 'sepia' ? 0.085 : 0.072;
+
+  // ~38 organic paper-layer striations across height so individual layers stay crisp and visible
+  // at closed-book screen sizes without mipmapping into flat gray
+  const leafShade = new Float32Array(height);
+  const leafGroove = new Float32Array(height);
+  const leafPhase = new Float32Array(height);
+
+  let seed = 4242;
+  const nextRand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return (seed & 0xffff) / 0xffff;
+  };
+
+  let curY = 0;
+  while (curY < height) {
+    const thickness = 22 + Math.floor(nextRand() * 11); // ~22..32px -> ~38 visible layers in 1024px
+    const shade = (nextRand() - 0.5) * 0.045;
+    const grooveStrength = 0.55 + nextRand() * 0.45;
+    const phase = nextRand() * Math.PI * 2;
+    for (let dy = 0; dy < thickness && curY + dy < height; dy++) {
+      const y = curY + dy;
+      const t = dy / thickness;
+      // Soft anti-aliased groove at leaf boundary + subtle secondary sub-leaf line
+      const primarySeam = Math.exp(-Math.pow(Math.min(t, 1 - t) * 7.5, 2));
+      const subSeam = Math.exp(-Math.pow((t - 0.5) * 9.0, 2)) * 0.35;
+      leafShade[y] = shade;
+      leafGroove[y] = (primarySeam + subSeam) * grooveStrength;
+      leafPhase[y] = phase;
+    }
+    curY += thickness;
+  }
+
+  for (let y = 0; y < height; y++) {
+    const vNorm = y / (height - 1);
+    // Gentle pillowed curvature shading: warmer/slightly darker near the cover boards, luminous cream in middle
+    const pillow = 0.91 + 0.09 * Math.sin(vNorm * Math.PI);
+    const boardContact =
+      1 -
+      (Math.exp(-vNorm * 34) + Math.exp(-(1 - vNorm) * 34)) *
+        (theme === 'night' ? 0.25 : 0.12);
+
+    const lShade = leafShade[y]!;
+    const lGroove = leafGroove[y]!;
+    const phase = leafPhase[y]!;
+
+    for (let x = 0; x < width; x++) {
+      const uNorm = x / (width - 1);
+      const idx = (y * width + x) * 4;
+
+      // Subtle organic variation along the page length
+      const wave =
+        Math.sin(x * 0.016 + phase) * 0.18 +
+        Math.sin(x * 0.045 + phase * 1.7) * 0.1;
+
+      const grain = (nextRand() - 0.5) * 0.01;
+
+      // Very soft darkening at the top/bottom corners where pages meet the board edges
+      const endAo =
+        1 -
+        (Math.exp(-uNorm * 20) + Math.exp(-(1 - uNorm) * 20)) *
+          (theme === 'night' ? 0.16 : 0.06);
+
+      const delta = lShade - lGroove * seamDepth * (0.85 + 0.15 * wave) + grain;
+      const lumScale = Math.max(0.45, Math.min(1.05, pillow * boardContact * endAo * (1 + delta)));
+
+      cData[idx] = Math.max(0, Math.min(255, Math.round(baseR * lumScale)));
+      cData[idx + 1] = Math.max(0, Math.min(255, Math.round(baseG * lumScale)));
+      cData[idx + 2] = Math.max(0, Math.min(255, Math.round(baseB * lumScale)));
+      cData[idx + 3] = 255;
+
+      const bumpFloat = 132 + lShade * 120 - lGroove * 28 + grain * 80;
+      const bumpVal = Math.max(0, Math.min(255, Math.round(bumpFloat)));
+      bData[idx] = bumpVal;
+      bData[idx + 1] = bumpVal;
+      bData[idx + 2] = bumpVal;
+      bData[idx + 3] = 255;
+    }
+  }
+
+  colorCtx.putImageData(colorImg, 0, 0);
+  bumpCtx.putImageData(bumpImg, 0, 0);
+
+  const repeatY = deskFlat ? 1 : 2.0;
+
+  const map = new THREE.CanvasTexture(colorCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(1, repeatY);
+  map.anisotropy = Math.max(1, anisotropy);
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
+  map.generateMipmaps = true;
+  map.needsUpdate = true;
+
+  const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+  bumpMap.colorSpace = THREE.NoColorSpace;
+  bumpMap.wrapS = THREE.RepeatWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.repeat.set(1, repeatY);
+  bumpMap.anisotropy = Math.max(1, anisotropy);
+  bumpMap.minFilter = THREE.LinearMipmapLinearFilter;
+  bumpMap.magFilter = THREE.LinearFilter;
+  bumpMap.generateMipmaps = true;
+  bumpMap.needsUpdate = true;
+
+  return { map, bumpMap };
+}
+
 export function createPageBlockEdgeTexture(
   theme: ReadingTheme,
   anisotropy = 8,
   deskFlat = false
 ): THREE.CanvasTexture {
-  const size = 512;
-  const [canvas, ctx] = createCanvas(size, size);
-  const baseColor =
-    theme === 'night' ? '#24211E' : theme === 'sepia' ? '#DAC198' : '#ECE8DF';
-
-  ctx.fillStyle = baseColor;
-  ctx.fillRect(0, 0, size, size);
-
-  const darkAlphaBase = theme === 'night' ? 0.48 : theme === 'sepia' ? 0.22 : 0.2;
-  const lightAlphaBase = theme === 'night' ? 0.08 : theme === 'sepia' ? 0.36 : 0.72;
-
-  // Individual micro-sheet lines + clustered signature folds with subtle organic horizontal fiber variation
-  let seed = 4242;
-  for (let y = 0; y < size; y += 2) {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    const shade = (seed % 100) / 100;
-    const isSignatureSeam = y % 28 === 0;
-    const lineAlpha = isSignatureSeam ? darkAlphaBase + 0.16 : darkAlphaBase + shade * 0.12;
-    ctx.fillStyle = `rgba(28,22,16,${lineAlpha.toFixed(3)})`;
-    ctx.fillRect(0, y, size, 1);
-
-    ctx.fillStyle = `rgba(255,253,247,${(lightAlphaBase + shade * 0.16).toFixed(3)})`;
-    ctx.fillRect(0, y + 1, size, 1);
-
-    // Subtle organic fiber breaks along sheet edges so layers feel cut from real paper
-    for (let k = 0; k < 6; k++) {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      const fx = seed % size;
-      const fw = 12 + (seed % 48);
-      ctx.fillStyle = `rgba(40,32,22,${(0.05 + (seed % 10) * 0.008).toFixed(3)})`;
-      ctx.fillRect(fx, y, fw, 1);
-    }
-  }
-
-  if (deskFlat) {
-    // Broader groups of leaves stay visible when the edge is only a few pixels wide.
-    const layers = ctx.createLinearGradient(0, 0, 0, size);
-    const seam = theme === 'night' ? 'rgba(0,0,0,0.38)' : 'rgba(57,45,34,0.28)';
-    for (const y of [0.14, 0.36, 0.63, 0.82]) {
-      layers.addColorStop(y - 0.044, 'rgba(0,0,0,0)');
-      layers.addColorStop(y, seam);
-      layers.addColorStop(y + 0.034, 'rgba(0,0,0,0)');
-    }
-    ctx.fillStyle = layers;
-    ctx.fillRect(0, 0, size, size);
-  }
-
-  // Subtle ambient occlusion near the bottom board edge (v = 0 side)
-  const bottomShade = ctx.createLinearGradient(0, size * 0.78, 0, size);
-  bottomShade.addColorStop(0, 'rgba(0,0,0,0)');
-  bottomShade.addColorStop(1, theme === 'night' ? 'rgba(0,0,0,0.4)' : 'rgba(30,24,18,0.16)');
-  ctx.fillStyle = bottomShade;
-  ctx.fillRect(0, size * 0.78, size, size * 0.22);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, deskFlat ? 1 : 2.5);
-  tex.anisotropy = Math.max(1, anisotropy);
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.generateMipmaps = true;
-  tex.needsUpdate = true;
-  return tex;
+  const { map, bumpMap } = createPageBlockEdgeMaps(theme, anisotropy, deskFlat);
+  bumpMap.dispose();
+  return map;
 }
 
 export function createPaperSurfaceMaps(anisotropy = 8): {

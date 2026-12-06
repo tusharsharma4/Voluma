@@ -16,7 +16,7 @@ import type {
 import {
   createHeadbandTexture,
   createLinenBumpMap,
-  createPageBlockEdgeTexture,
+  createPageBlockEdgeMaps,
   createPaperSurfaceMaps,
   PageTexturePool,
   quantizeZoomScale,
@@ -1221,9 +1221,9 @@ function BookScene({
   }, [texturePool]);
 
   const coverBaseColor = texturePool.getCoverColor();
-  const edgeTexture = useMemo(
-    () => createPageBlockEdgeTexture(theme, maxAnisotropy, isOpenDesk),
-    [theme, maxAnisotropy, isOpenDesk]
+  const edgeMaps = useMemo(
+    () => createPageBlockEdgeMaps(theme, maxAnisotropy, isOpenDesk || isClosedCover),
+    [theme, maxAnisotropy, isOpenDesk, isClosedCover]
   );
   const deskShadowTex = useMemo(() => createSoftDeskShadowTexture(isOpenDesk), [isOpenDesk]);
   const paperMaps = useMemo(() => createPaperSurfaceMaps(maxAnisotropy), [maxAnisotropy]);
@@ -1233,7 +1233,10 @@ function BookScene({
     [coverBaseColor, maxAnisotropy]
   );
 
-  useEffect(() => () => edgeTexture.dispose(), [edgeTexture]);
+  useEffect(() => () => {
+    edgeMaps.map.dispose();
+    edgeMaps.bumpMap.dispose();
+  }, [edgeMaps]);
   useEffect(() => () => deskShadowTex.dispose(), [deskShadowTex]);
 
   useEffect(() => {
@@ -2308,7 +2311,7 @@ function BookScene({
     }
     if (frontBoardGroupRef.current) {
       frontBoardGroupRef.current.rotation.z = -coverAngleRef.current;
-      const liftY = (coverAngleRef.current / Math.PI) * (rightStackH + 0.012);
+      const liftY = (coverAngleRef.current / Math.PI) * Math.max(0, rightStackH - 0.0005);
       frontBoardGroupRef.current.position.y = liftY;
     }
 
@@ -3178,18 +3181,18 @@ function BookScene({
 
   const stackBlockMaterials = useMemo(() => {
     const sideMat = new THREE.MeshStandardMaterial({
-      map: edgeTexture,
-      bumpMap: paperMaps.bumpMap,
-      bumpScale: 0.0024,
+      map: edgeMaps.map,
+      bumpMap: edgeMaps.bumpMap,
+      bumpScale: 0.0012,
       roughnessMap: paperMaps.roughnessMap,
-      roughness: 0.94,
+      roughness: 0.92,
       metalness: 0.0,
       envMapIntensity: 0.14,
       toneMapped: false,
     });
     const hiddenTopMat = new THREE.MeshBasicMaterial({ visible: false });
     return [sideMat, sideMat, hiddenTopMat, sideMat, sideMat, sideMat];
-  }, [edgeTexture, paperMaps.bumpMap, paperMaps.roughnessMap]);
+  }, [edgeMaps, paperMaps.roughnessMap]);
 
   useEffect(() => {
     return () => boardMaterials.forEach((m) => m.dispose());
@@ -3261,7 +3264,7 @@ function BookScene({
       activeSpineY,
       leftStackH,
       leftSplayW,
-      isOpenDesk
+      isOpenDesk || isClosedCover
     );
     updateSculptedPageBlockGeometry(
       rightBlockGeo,
@@ -3269,7 +3272,7 @@ function BookScene({
       activeSpineY,
       rightStackH,
       rightSplayW,
-      isOpenDesk
+      isOpenDesk || isClosedCover
     );
   }, [
     leftRestingPair,
@@ -3282,6 +3285,7 @@ function BookScene({
     leftSplayW,
     rightSplayW,
     isOpenDesk,
+    isClosedCover,
   ]);
 
   const boardCount = isOnePageWide ? 1 : 2;
@@ -3436,7 +3440,7 @@ function BookScene({
             castShadow
             receiveShadow
           >
-            <boxGeometry args={[rightStackH + activeBoardT * 2 + 0.02, activeBoardT * 1.15, activeCoverH]} />
+            <boxGeometry args={[rightStackH + activeBoardT * 2 + 0.004, activeBoardT * 1.15, activeCoverH]} />
             <meshBasicMaterial
               map={spineTex}
               toneMapped={false}
