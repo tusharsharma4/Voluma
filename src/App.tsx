@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Link,
   Route,
@@ -561,6 +561,7 @@ export default function App() {
   const remoteQuery = activeNav === 'all-books' && trimmedQuery.length >= 2 ? trimmedQuery : '';
 
   const [nonfictionFilter, setNonfictionFilter] = useState<NonfictionFilter>('All');
+  const [catalogSearchRequest, setCatalogSearchRequest] = useState(0);
 
   const isScrollModalOpen = Boolean(isReadRoute || detailsMatch || inPagePreview || isReturning || isUploadOpen || isPrivacyModalOpen);
   const scrollViewKey = `${pageLocation.pathname}:${activeNav}`;
@@ -640,6 +641,17 @@ export default function App() {
     },
     [location.pathname, navigate, searchParams, setSearchParams]
   );
+
+  const handleOpenCatalogSearch = useCallback(() => {
+    setCatalogSearchRequest((count) => count + 1);
+    if (location.pathname !== '/' || activeNav !== 'all-books') {
+      startTransition(() => {
+        updateLibraryParams({ tab: 'all-books' });
+      });
+    } else if (window.scrollY > 0) {
+      scrollToTop();
+    }
+  }, [activeNav, location.pathname, scrollToTop, updateLibraryParams]);
 
   // Restore locally uploaded PDF/TXT editions from IndexedDB on mount
   useEffect(() => {
@@ -1369,7 +1381,7 @@ export default function App() {
           <div className="section-pad voluma-home-faq"><HomeFaqSection /></div>
         </HomeMotion>
       ) : (
-        <>
+        <div key={activeNav} className="voluma-catalog-view">
           <header className="section-title voluma-catalog-heading">
             <div>
               <span className="eyebrow">The library</span>
@@ -1431,6 +1443,7 @@ export default function App() {
                   searchQuery={searchQuery}
                   onSearchChange={(q) => updateLibraryParams({ q })}
                   count={activeSection === 'saved' ? savedSet.size : catalogBooks.length}
+                  searchOpenRequest={catalogSearchRequest}
                 />
 
                 {selectedSubject.length >= 2 && activeSection === 'library' && searchQuery.trim() === '' && (
@@ -1575,7 +1588,7 @@ export default function App() {
                 )}
               </>
             )}
-        </>
+        </div>
       )}
     </div>
   );
@@ -1622,23 +1635,23 @@ export default function App() {
         pagePath={pageLocation.pathname}
         activeNav={activeNav}
         onSelectNav={(nav) => {
-          if (nav === 'home') {
-            updateLibraryParams({ tab: 'home', genre: 'All', sort: 'popular', q: '' });
-          } else if (nav === 'all-books') {
-            updateLibraryParams({ tab: 'all-books' });
-          } else if (nav === 'my-library') {
-            updateLibraryParams({ tab: 'my-library', genre: 'All' });
-          } else if (nav === 'saved') {
-            updateLibraryParams({ tab: 'saved' });
-          }
+          setCatalogSearchRequest(0);
+          startTransition(() => {
+            if (nav === 'home') {
+              updateLibraryParams({ tab: 'home', genre: 'All', sort: 'popular', q: '' });
+            } else if (nav === 'all-books') {
+              updateLibraryParams({ tab: 'all-books' });
+            } else if (nav === 'my-library') {
+              updateLibraryParams({ tab: 'my-library', genre: 'All' });
+            } else if (nav === 'saved') {
+              updateLibraryParams({ tab: 'saved' });
+            }
+          });
         }}
+        onOpenSearch={handleOpenCatalogSearch}
         onOpenUpload={() => setIsUploadOpen(true)}
         savedCount={savedSet.size}
         motionPaused={motionPaused}
-        searchQuery={searchQuery}
-        onSearchChange={(val) => updateLibraryParams(
-          val.trim() ? { q: val, tab: 'all-books', genre: 'All' } : { q: val }
-        )}
         continueBook={featuredBook}
         continueProgress={
           progressMap[String(featuredBook.id)] ??

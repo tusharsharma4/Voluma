@@ -23,9 +23,8 @@ interface AppShellProps {
   activeNav: ShellNavKey;
   pagePath: string;
   onSelectNav: (nav: ShellNavKey) => void;
+  onOpenSearch: () => void;
   onOpenUpload: () => void;
-  searchQuery: string;
-  onSearchChange: (value: string) => void;
   continueBook: BookEntry;
   continueProgress: LastReadProgress | null;
   authNotice: string | null;
@@ -65,9 +64,8 @@ export function AppShell({
   activeNav,
   pagePath,
   onSelectNav,
+  onOpenSearch,
   onOpenUpload,
-  searchQuery,
-  onSearchChange,
   continueBook,
   continueProgress,
   authNotice,
@@ -79,8 +77,6 @@ export function AppShell({
   footer,
   children,
 }: AppShellProps) {
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const searchToggleRef = useRef<HTMLButtonElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const indicatorRef = useRef<HTMLSpanElement>(null);
@@ -89,7 +85,6 @@ export function AppShell({
   const themeChanged = useRef(false);
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const [showSearch, setShowSearch] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const { user, loading: authLoading, signInWithGoogle, signOutUser } = useAuth();
 
@@ -112,10 +107,6 @@ export function AppShell({
   };
 
   useEffect(() => {
-    if (showSearch) searchInputRef.current?.focus();
-  }, [showSearch]);
-
-  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target;
       const isInput = target instanceof HTMLElement &&
@@ -124,20 +115,15 @@ export function AppShell({
         (event.key === '/' && !isInput)) {
         event.preventDefault();
         setMobileNavOpen(false);
-        setShowSearch(true);
-        searchInputRef.current?.focus();
+        onOpenSearch();
       } else if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('[role="dialog"],dialog[open]')) {
         setAccountMenuOpen(false);
         setMobileNavOpen(false);
-        if (showSearch) {
-          setShowSearch(false);
-          if (document.activeElement === searchInputRef.current) searchToggleRef.current?.focus();
-        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showSearch]);
+  }, [onOpenSearch]);
 
   useEffect(() => {
     if (!accountMenuOpen) return;
@@ -214,7 +200,6 @@ export function AppShell({
       event.shiftKey || event.altKey) return;
     event.preventDefault();
     setMobileNavOpen(false);
-    setShowSearch(false);
     onSelectNav(id);
   };
   const continueHref = continueProgress
@@ -266,13 +251,21 @@ export function AppShell({
           <span className="nav-indicator" ref={indicatorRef} aria-hidden="true" />
         </nav>
         <div className="header-actions">
-          <button ref={searchToggleRef} type="button" className="icon-button" aria-label="Search books" aria-expanded={showSearch} aria-controls="voluma-search" onClick={() => { setMobileNavOpen(false); setShowSearch((value) => !value); }}>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Search books"
+            onClick={() => {
+              setMobileNavOpen(false);
+              onOpenSearch();
+            }}
+          >
             <Search size={19} />
           </button>
           <Link to="/?tab=saved" className="icon-button saved-nav" aria-label={`Saved books, ${savedCount}`} onClick={(event) => selectNav(event, 'saved')}>
             <Bookmark size={18} />{savedCount > 0 && <i className="dot-count">{savedCount}</i>}
           </Link>
-          <button type="button" className="icon-button" aria-label="Upload PDF or TXT" title="Upload PDF or TXT" onClick={() => { setShowSearch(false); setMobileNavOpen(false); onOpenUpload(); }}>
+          <button type="button" className="icon-button" aria-label="Upload PDF or TXT" title="Upload PDF or TXT" onClick={() => { setMobileNavOpen(false); onOpenUpload(); }}>
             <FileUp size={18} />
           </button>
           <button type="button" className="icon-button" aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme}>
@@ -363,17 +356,9 @@ export function AppShell({
                   </button>
                 ))}
             </div>
-          <button type="button" className="icon-button menu-button" aria-label="Toggle navigation" aria-expanded={mobileNavOpen} aria-controls="voluma-navigation" onClick={() => { setShowSearch(false); setAccountMenuOpen(false); setMobileNavOpen((value) => !value); }}>
+          <button type="button" className="icon-button menu-button" aria-label="Toggle navigation" aria-expanded={mobileNavOpen} aria-controls="voluma-navigation" onClick={() => { setAccountMenuOpen(false); setMobileNavOpen((value) => !value); }}>
             {mobileNavOpen ? <X size={19} /> : <Menu size={19} />}
           </button>
-        </div>
-        <div id="voluma-search" className={`search-row voluma-search ${showSearch ? 'visible' : ''}`}>
-          <label className="search-field">
-            <Search size={17} aria-hidden="true" />
-            <input ref={searchInputRef} type="search" value={searchQuery} onChange={(event) => onSearchChange(event.target.value)} placeholder="Search the shelves" aria-label="Search books by title, author, or genre" />
-          </label>
-          {searchQuery && <button type="button" className="text-button" onClick={() => { onSearchChange(''); searchInputRef.current?.focus(); }}>Clear</button>}
-          <button type="button" className="icon-button" aria-label="Close search" onClick={() => { setShowSearch(false); searchToggleRef.current?.focus(); }}><X size={18} /></button>
         </div>
       </header>
 
