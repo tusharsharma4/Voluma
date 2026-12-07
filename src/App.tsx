@@ -564,6 +564,10 @@ export default function App() {
 
   const [nonfictionFilter, setNonfictionFilter] = useState<NonfictionFilter>('All');
   const [catalogSearchRequest, setCatalogSearchRequest] = useState(0);
+  const hasMountedRef = useRef(false);
+  useEffect(() => {
+    hasMountedRef.current = true;
+  }, []);
 
   const isScrollModalOpen = Boolean(isReadRoute || detailsMatch || inPagePreview || isReturning || isUploadOpen || isPrivacyModalOpen);
   const scrollViewKey = `${pageLocation.pathname}:${activeNav}`;
@@ -1421,7 +1425,7 @@ export default function App() {
           <div className="section-pad voluma-home-faq"><HomeFaqSection /></div>
         </HomeMotion>
       ) : (
-        <div key={activeNav} className="voluma-catalog-view">
+        <div key={activeNav} className="voluma-catalog-view" data-enter={hasMountedRef.current ? '' : undefined}>
           <header className="section-title voluma-catalog-heading">
             <div>
               <span className="eyebrow">The library</span>
@@ -1444,6 +1448,7 @@ export default function App() {
                     onRemoveBook={(id) => void handleDeleteUploadedBook(id)}
                   />
                 ) : activeNav === 'my-library' ? (
+                  uploadedBooksReady ? (
                   <div className="flex flex-col items-center rounded-2xl border border-dashed border-[#d0c4be] bg-white px-6 py-12 text-center dark:border-[#322d27] dark:bg-[#1c1a17]">
                     <h3 className="font-editorial text-2xl font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
                       No local PDF or TXT editions yet
@@ -1460,6 +1465,9 @@ export default function App() {
                       Upload PDF / TXT
                     </button>
                   </div>
+                  ) : (
+                    <div className="min-h-[260px]" aria-hidden="true" />
+                  )
                 ) : null}
               </section>
             )}
@@ -1753,6 +1761,7 @@ export default function App() {
                   books={allCurrentlyReadingBooks}
                   progressMap={progressMap}
                   badgeByBookId={uploadedBadges}
+                  isLoading={!uploadedBooksReady}
                   onSelectBook={(book) => cacheArchiveBook(book)}
                   onRemoveBook={(bookId) => void handleRemoveFromCurrentlyReading(bookId)}
                 />

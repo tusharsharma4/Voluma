@@ -45,7 +45,7 @@ export default function FallingBooks({ books, paused, frozen, onOpen }: {
             visible.current = entry.isIntersecting;
             if (entry.isIntersecting) setStarted(true);
             syncFrames.current();
-        }, { threshold: .15 });
+        }, { rootMargin: '260px 0px', threshold: 0.01 });
         observer.observe(element);
         return () => observer.disconnect();
     }, []);
@@ -98,7 +98,7 @@ export default function FallingBooks({ books, paused, frozen, onOpen }: {
         const make = () => {
             const stationary = reduce || !active.current;
             const compact = W < 600;
-            const limit = compact ? 19 : 24;
+            const limit = compact ? 10 : 24;
             bodies = pileBooks.slice(0, limit).map((book, i) => {
                 const w = (compact ? 52 : 70) + (i % 4) * (compact ? 7 : 10);
                 const h = w * 1.48;
@@ -120,7 +120,7 @@ export default function FallingBooks({ books, paused, frozen, onOpen }: {
                     invI: 12 / (mass * (w * w + h * h)),
                     img: images[i] ?? null,
                     book,
-                    delay: stationary ? 0 : i * 4,
+                    delay: stationary ? 0 : i * 2,
                 };
             });
             frame = 0;

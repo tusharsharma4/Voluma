@@ -115,7 +115,7 @@ html.dark {
   transform: scale(0.94);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .folio-ui .voluma-catalog-view {
+  .folio-ui .voluma-catalog-view[data-enter] {
     animation: voluma-catalog-in 240ms var(--ease) both;
   }
   .folio-ui .voluma-collection-filters .search-row.visible[data-animate] {
@@ -756,8 +756,6 @@ html.dark {
   .folio-ui .voluma-shelf-bookmark { width: 2.25rem; height: 2.25rem; }
   .folio-ui .voluma-current-cover { width: min(144px, 42%); }
   .folio-ui .voluma-current-copy { min-width: 0; }
-  .folio-ui .site-footer .footer-top { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
-  .folio-ui .site-footer .footer-top > p { max-width: none; }
 }
 
 @media (max-width: 350px) {

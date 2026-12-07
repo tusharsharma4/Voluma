@@ -9,6 +9,7 @@ interface CurrentlyReadingPageProps {
   books: readonly BookEntry[];
   progressMap: Readonly<Record<string, LastReadProgress>>;
   badgeByBookId?: Readonly<Record<number, string>>;
+  isLoading?: boolean;
   onSelectBook?: (book: BookEntry) => void;
   onRemoveBook?: (bookId: number) => void;
 }
@@ -20,6 +21,7 @@ export function CurrentlyReadingPage({
   books,
   progressMap,
   badgeByBookId,
+  isLoading = false,
   onSelectBook,
   onRemoveBook,
 }: CurrentlyReadingPageProps) {
@@ -229,6 +231,9 @@ export function CurrentlyReadingPage({
       </div>
 
       {sortedBooks.length === 0 ? (
+        isLoading ? (
+          <div className="my-12 min-h-[260px]" aria-hidden="true" />
+        ) : (
         <div className="my-12 flex flex-col items-center rounded-2xl border border-dashed border-[#d0c4be] bg-white px-6 py-16 text-center dark:border-[#322d27] dark:bg-[#1c1a17]">
           <BookOpen className="h-9 w-9 text-[#7d562d] dark:text-[#f0bd8b]" />
           <h2 className="font-editorial mt-4 text-2xl font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
@@ -244,6 +249,7 @@ export function CurrentlyReadingPage({
             Browse Books
           </Link>
         </div>
+        )
       ) : (
         <div className="flex flex-col gap-12 py-9">
           {visibleShelves.flatMap(({ genre, books: genreBooks }) =>
