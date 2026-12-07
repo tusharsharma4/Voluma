@@ -21,11 +21,13 @@ export const OL_BOOK_ID_OFFSET = 1_000_000_000;
 export type FlipbookCoverStyle = 'hardcover' | 'softcover';
 export type FlipbookDisplayMode = 'auto' | 'double' | 'single';
 export type FlipbookDirection = 'ltr' | 'rtl';
+export type FlipbookCoverTheme = 'first-page' | 'cloth';
 
 export interface FlipbookConfig {
   coverStyle?: FlipbookCoverStyle;
   displayMode?: FlipbookDisplayMode;
   direction?: FlipbookDirection;
+  coverTheme?: FlipbookCoverTheme;
   defaultTheme?: ReadingTheme;
   enableSound?: boolean;
 }

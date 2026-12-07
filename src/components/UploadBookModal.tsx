@@ -7,7 +7,7 @@ import {
   type DragEvent,
   type FormEvent,
 } from 'react';
-import { Check, Copy, FileText, Globe, Sparkles, Upload, X } from 'lucide-react';
+import { Check, FileText, Globe, Sparkles, Upload, X } from 'lucide-react';
 import { parseLocalTxtFile, setCachedBook } from '../services/bookLoader';
 import { loadPdfFromUrl } from '../services/pdfLoader';
 import {
@@ -16,10 +16,10 @@ import {
   type BookGenre,
   type FlipbookConfig,
   type FlipbookCoverStyle,
+  type FlipbookCoverTheme,
   type FlipbookDirection,
   type FlipbookDisplayMode,
   type LoadedBook,
-  type ReadingTheme,
 } from '../types/book';
 import { validateUploadedBookFile, type VerifiedBookFileKind } from '../utils/fileValidation';
 import { saveUploadedBook, type UploadedBookSummary } from '../utils/uploadedBooksStorage';
@@ -32,10 +32,17 @@ interface UploadBookModalProps {
 
 const ACCENT_PRESETS = [
   { label: 'Terracotta', value: '#C85A32' },
-  { label: 'Charcoal', value: '#27272A' },
+  { label: 'Charcoal', value: '#232622' },
   { label: 'Forest', value: '#1F4E3D' },
   { label: 'Burgundy', value: '#6E222A' },
   { label: 'Navy', value: '#1E3250' },
+  { label: 'Ochre', value: '#B87D2B' },
+  { label: 'Sage Olive', value: '#4E5D42' },
+  { label: 'Slate Teal', value: '#27545E' },
+  { label: 'Plum', value: '#572B47' },
+  { label: 'Espresso', value: '#4A3124' },
+  { label: 'Cobalt', value: '#264B8A' },
+  { label: 'Dusty Rose', value: '#9E4F55' },
 ];
 
 export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalProps) {
@@ -52,14 +59,13 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
   const [coverStyle, setCoverStyle] = useState<FlipbookCoverStyle>('hardcover');
   const [displayMode, setDisplayMode] = useState<FlipbookDisplayMode>('auto');
   const [direction, setDirection] = useState<FlipbookDirection>('ltr');
-  const [defaultTheme, setDefaultTheme] = useState<ReadingTheme>('paper');
+  const [coverTheme, setCoverTheme] = useState<FlipbookCoverTheme>('first-page');
   const [enableSound, setEnableSound] = useState(true);
   const [inspectedStats, setInspectedStats] = useState<{
     pageCount: number;
     outlineCount: number;
     aspectRatio?: number;
   } | null>(null);
-  const [copiedJson, setCopiedJson] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [isParsing, setIsParsing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,32 +75,12 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
       coverStyle,
       displayMode,
       direction,
-      defaultTheme,
+      coverTheme,
+      defaultTheme: 'paper',
       enableSound,
     }),
-    [coverStyle, displayMode, direction, defaultTheme, enableSound]
+    [coverStyle, displayMode, direction, coverTheme, enableSound]
   );
-
-  const generatedCatalogSnippet = useMemo(() => {
-    const cleanTitle = title.trim() || 'Untitled Flipbook';
-    const cleanAuthor = author.trim() || 'Unknown Author';
-    const cleanUrl = pdfUrl.trim() || 'https://your-cdn.com/books/sample.pdf';
-    const entryObj: BookEntry = {
-      id: 9000 + (Math.abs(cleanTitle.length * 131 + cleanAuthor.length * 17) % 90000),
-      title: cleanTitle,
-      author: cleanAuthor,
-      year: new Date().getFullYear(),
-      genre,
-      accentColor,
-      summary: `${cleanTitle} rendered in Voluma interactive WebGL 3D Flipbook.`,
-      coverUrl: coverUrl.trim(),
-      contentUrl: cleanUrl,
-      contentType: 'pdf',
-      archiveSource: 'cloudinary',
-      flipbookConfig,
-    };
-    return JSON.stringify(entryObj, null, 2);
-  }, [title, author, genre, coverUrl, pdfUrl, accentColor, flipbookConfig]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -147,16 +133,6 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
     e.preventDefault();
     setIsDragging(false);
     void acceptFile(e.dataTransfer.files?.[0]);
-  };
-
-  const handleCopyCatalogJson = async () => {
-    try {
-      await navigator.clipboard.writeText(generatedCatalogSnippet);
-      setCopiedJson(true);
-      window.setTimeout(() => setCopiedJson(false), 2000);
-    } catch {
-      setError('Clipboard permission unavailable in this browser context.');
-    }
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -311,19 +287,16 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
     >
       <div
         data-lenis-prevent
-        className="voluma-dialog voluma-upload max-h-[90dvh] w-full max-w-xl overflow-y-auto border p-5 shadow-2xl sm:p-7"
+        className="voluma-dialog voluma-upload my-auto max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-2xl border p-5 shadow-2xl sm:p-7"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="voluma-dialog-heading flex items-start justify-between gap-4 border-b pb-4">
           <div>
-            <p className="flex items-center gap-1.5 text-[10px] font-medium tracking-[0.18em] uppercase text-[#C85A32] dark:text-[#D9774A]">
+            <p className="flex items-center gap-1.5 text-[10px] font-medium tracking-[0.18em] uppercase text-[var(--accent-ink)]">
               <Sparkles className="h-3 w-3" />
-              Voluma / Your library
+              Voluma · Your library
             </p>
-            <h2
-              id="upload-modal-title"
-              className="mt-1"
-            >
+            <h2 id="upload-modal-title" className="mt-1">
               Open a PDF or TXT
             </h2>
           </div>
@@ -331,14 +304,14 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
             type="button"
             onClick={onClose}
             aria-label="Close upload modal"
-            className="rounded-full p-1.5 text-[#73716C] transition-colors hover:bg-[#F3F1EC] hover:text-[#141414] dark:text-[#9A958C] dark:hover:bg-[#2A2825] dark:hover:text-[#F3F0EA]"
+            className="rounded-full p-2 text-[var(--muted)] transition-colors transition-transform duration-150 hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] active:scale-95"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Source Mode Switcher */}
-        <div className="voluma-source-modes mt-4 grid grid-cols-2 gap-1.5 border p-1">
+        <div className="voluma-source-modes mt-4 grid grid-cols-2 gap-1.5 rounded-full border p-1">
           <button
             type="button"
             aria-pressed={sourceMode === 'file'}
@@ -346,10 +319,10 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
               setSourceMode('file');
               setError(null);
             }}
-            className={`flex items-center justify-center gap-1.5 py-2 text-xs font-medium transition-colors ${
+            className={`flex items-center justify-center gap-1.5 rounded-full py-2 text-xs font-medium transition-colors transition-transform duration-150 active:scale-[0.98] ${
               sourceMode === 'file'
-                ? 'bg-[#141414] text-white dark:bg-[#F3F0EA] dark:text-[#121110]'
-                : 'text-[#73716C] hover:text-[#141414] dark:text-[#9A958C] dark:hover:text-[#F3F0EA]'
+                ? 'shadow-xs'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
             <Upload className="h-3.5 w-3.5" />
@@ -362,10 +335,10 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
               setSourceMode('url');
               setError(null);
             }}
-            className={`flex items-center justify-center gap-1.5 py-2 text-xs font-medium transition-colors ${
+            className={`flex items-center justify-center gap-1.5 rounded-full py-2 text-xs font-medium transition-colors transition-transform duration-150 active:scale-[0.98] ${
               sourceMode === 'url'
-                ? 'bg-[#141414] text-white dark:bg-[#F3F0EA] dark:text-[#121110]'
-                : 'text-[#73716C] hover:text-[#141414] dark:text-[#9A958C] dark:hover:text-[#F3F0EA]'
+                ? 'shadow-xs'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
             <Globe className="h-3.5 w-3.5" />
@@ -392,10 +365,10 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
                   fileInputRef.current?.click();
                 }
               }}
-              className={`flex cursor-pointer flex-col items-center justify-center border border-dashed px-4 py-6 text-center transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7d562d] ${
+              className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-4 py-6 text-center transition-colors ${
                 isDragging
-                  ? 'border-[#C85A32] bg-[#FAF9F6] dark:border-[#D9774A] dark:bg-[#121110]'
-                  : 'border-[#D8D3C9] bg-[#FAF9F6] hover:border-[#141414] dark:border-[#2A2825] dark:bg-[#121110] dark:hover:border-[#9A958C]'
+                  ? 'border-[var(--accent-ink)] bg-[var(--surface-muted)]'
+                  : 'border-[var(--line)] bg-[var(--surface)] hover:border-[var(--muted)]'
               }`}
             >
               <input
@@ -407,11 +380,11 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
               />
               {selectedFile ? (
                 <>
-                  <FileText className="h-7 w-7 text-[#C85A32] dark:text-[#D9774A]" />
-                  <p className="mt-2 text-sm font-medium text-[#141414] dark:text-[#F3F0EA]">
+                  <FileText className="h-7 w-7 text-[var(--accent-ink)]" />
+                  <p className="mt-2 text-sm font-medium text-[var(--ink)]">
                     {selectedFile.name}
                   </p>
-                  <p className="mt-0.5 text-xs text-[#73716C] dark:text-[#9A958C]">
+                  <p className="mt-0.5 text-xs text-[var(--muted)]">
                     {(selectedFile.size / 1024).toFixed(1)} KB
                     {inspectedStats
                       ? ` · ${inspectedStats.pageCount} pages · ${inspectedStats.outlineCount} TOC chapters`
@@ -420,22 +393,22 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
                 </>
               ) : (
                 <>
-                  <Upload className="h-7 w-7 text-[#73716C] dark:text-[#9A958C]" />
-                  <p className="mt-2 text-sm font-medium text-[#141414] dark:text-[#F3F0EA]">
+                  <Upload className="h-7 w-7 text-[var(--muted)]" />
+                  <p className="mt-2 text-sm font-medium text-[var(--ink)]">
                     Drop a .pdf or .txt file here, or browse
                   </p>
-                  <p className="mt-0.5 text-xs text-[#73716C] dark:text-[#9A958C]">
+                  <p className="mt-0.5 text-xs text-[var(--muted)]">
                     Instant WebGL 3D flipbook conversion with TOC, search, links &amp; thumbnails
                   </p>
                 </>
               )}
             </div>
           ) : (
-            <div className="space-y-3 rounded-lg border border-[#EAE7E1] bg-[#FAF9F6] p-3.5 dark:border-[#2A2825] dark:bg-[#121110]">
+            <div className="space-y-3 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4">
               <div>
                 <label
                   htmlFor="remote-pdf-url"
-                  className="block text-xs font-medium text-[#141414] dark:text-[#F3F0EA]"
+                  className="block text-xs font-medium text-[var(--ink)]"
                 >
                   Hosted PDF URL (Cloudinary / S3 / CDN / Archive)
                 </label>
@@ -445,14 +418,14 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
                   value={pdfUrl}
                   onChange={(e) => setPdfUrl(e.target.value)}
                   placeholder="https://res.cloudinary.com/.../book.pdf"
-                  className="mt-1.5 w-full border border-[#EAE7E1] bg-white px-3 py-2 text-xs text-[#141414] placeholder-[#73716C] focus:border-[#141414] focus:outline-none dark:border-[#2A2825] dark:bg-[#1C1B19] dark:text-[#F3F0EA] dark:placeholder-[#9A958C]"
+                  className="mt-1.5 w-full rounded-lg border border-[var(--line)] bg-[var(--paper)] px-3 py-2 text-xs text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent-ink)] focus:outline-none"
                 />
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label
                     htmlFor="remote-pdf-genre"
-                    className="block text-xs font-medium text-[#141414] dark:text-[#F3F0EA]"
+                    className="block text-xs font-medium text-[var(--ink)]"
                   >
                     Genre / Shelf
                   </label>
@@ -460,7 +433,7 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
                     id="remote-pdf-genre"
                     value={genre}
                     onChange={(e) => setGenre(e.target.value as BookGenre)}
-                    className="mt-1 w-full border border-[#EAE7E1] bg-white px-3 py-1.5 text-xs text-[#141414] focus:border-[#141414] focus:outline-none dark:border-[#2A2825] dark:bg-[#1C1B19] dark:text-[#F3F0EA]"
+                    className="mt-1 w-full rounded-lg border border-[var(--line)] bg-[var(--paper)] px-3 py-1.5 text-xs text-[var(--ink)] focus:border-[var(--accent-ink)] focus:outline-none"
                   >
                     {BOOK_GENRES.map((g) => (
                       <option key={g} value={g}>
@@ -472,7 +445,7 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
                 <div>
                   <label
                     htmlFor="remote-pdf-cover"
-                    className="block text-xs font-medium text-[#141414] dark:text-[#F3F0EA]"
+                    className="block text-xs font-medium text-[var(--ink)]"
                   >
                     Optional Cover Image URL
                   </label>
@@ -482,7 +455,7 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
                     value={coverUrl}
                     onChange={(e) => setCoverUrl(e.target.value)}
                     placeholder="Auto-rendered from Page 1 if blank"
-                    className="mt-1 w-full border border-[#EAE7E1] bg-white px-3 py-1.5 text-xs text-[#141414] placeholder-[#73716C] focus:border-[#141414] focus:outline-none dark:border-[#2A2825] dark:bg-[#1C1B19] dark:text-[#F3F0EA]"
+                    className="mt-1 w-full rounded-lg border border-[var(--line)] bg-[var(--paper)] px-3 py-1.5 text-xs text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent-ink)] focus:outline-none"
                   />
                 </div>
               </div>
@@ -493,7 +466,7 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
             <div>
               <label
                 htmlFor="local-book-title"
-                className="block text-xs font-medium text-[#141414] dark:text-[#F3F0EA]"
+                className="block text-xs font-medium text-[var(--ink)]"
               >
                 Title
               </label>
@@ -503,14 +476,14 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g. Custom Anthology"
-                className="mt-1.5 w-full border border-[#EAE7E1] bg-[#FAF9F6] px-3 py-2 text-sm text-[#141414] placeholder-[#73716C] focus:border-[#141414] focus:outline-none dark:border-[#2A2825] dark:bg-[#121110] dark:text-[#F3F0EA] dark:placeholder-[#9A958C] dark:focus:border-[#9A958C]"
+                className="mt-1.5 w-full rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent-ink)] focus:outline-none"
               />
             </div>
 
             <div>
               <label
                 htmlFor="local-book-author"
-                className="block text-xs font-medium text-[#141414] dark:text-[#F3F0EA]"
+                className="block text-xs font-medium text-[var(--ink)]"
               >
                 Author
               </label>
@@ -520,62 +493,75 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
                 value={author}
                 onChange={(e) => setAuthor(e.target.value)}
                 placeholder="e.g. Jane Doe"
-                className="mt-1.5 w-full border border-[#EAE7E1] bg-[#FAF9F6] px-3 py-2 text-sm text-[#141414] placeholder-[#73716C] focus:border-[#141414] focus:outline-none dark:border-[#2A2825] dark:bg-[#121110] dark:text-[#F3F0EA] dark:placeholder-[#9A958C] dark:focus:border-[#9A958C]"
+                className="mt-1.5 w-full rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent-ink)] focus:outline-none"
               />
             </div>
           </div>
 
           <div>
-            <span className="block text-xs font-medium text-[#141414] dark:text-[#F3F0EA]">
+            <span className="block text-xs font-medium text-[var(--ink)]">
               Cloth Binding Color
             </span>
-            <div className="mt-2 flex items-center gap-2.5">
-              {ACCENT_PRESETS.map((preset) => (
-                <button
-                  key={preset.value}
-                  type="button"
-                  onClick={() => setAccentColor(preset.value)}
-                  title={preset.label}
-                  aria-label={`Select ${preset.label} cover binding`}
-                  aria-pressed={accentColor === preset.value}
-                  className={`h-6 w-6 rounded-full border transition ${
-                    accentColor === preset.value
-                      ? 'scale-110 border-[#141414] ring-2 ring-[#141414]/20 dark:border-[#F3F0EA] dark:ring-[#F3F0EA]/25'
-                      : 'border-transparent hover:scale-105'
-                  }`}
-                  style={{ backgroundColor: preset.value }}
-                />
-              ))}
+            <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+              {ACCENT_PRESETS.map((preset) => {
+                const selected = accentColor === preset.value;
+                return (
+                  <button
+                    key={preset.value}
+                    type="button"
+                    onClick={() => setAccentColor(preset.value)}
+                    title={preset.label}
+                    aria-label={`Select ${preset.label} cover binding`}
+                    aria-pressed={selected}
+                    className={`flex h-7 w-7 items-center justify-center rounded-full border transition-transform duration-150 active:scale-95 ${
+                      selected
+                        ? 'scale-110 border-[var(--ink)] ring-2 ring-[var(--ink)]/20'
+                        : 'border-black/10 hover:scale-105 dark:border-white/15'
+                    }`}
+                    style={{ backgroundColor: preset.value }}
+                  >
+                    {selected && <Check className="h-3.5 w-3.5 text-white drop-shadow-xs" aria-hidden="true" />}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Flipbook Customization Studio */}
-          <div className="space-y-3 rounded-lg border border-[#EAE7E1] bg-[#FAF9F6] p-3.5 dark:border-[#2A2825] dark:bg-[#121110]">
-            <p className="text-[11px] font-semibold tracking-wider uppercase text-[#73716C] dark:text-[#9A958C]">
+          {/* 3D Flipbook Preset */}
+          <div className="space-y-3 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4">
+            <p className="text-[11px] font-semibold tracking-wider uppercase text-[var(--muted)]">
               3D Flipbook Preset
             </p>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="block text-[11px] font-medium text-[#141414] dark:text-[#F3F0EA]">
+                <label
+                  htmlFor="upload-binding-select"
+                  className="block text-[11px] font-medium text-[var(--ink)]"
+                >
                   Binding
                 </label>
                 <select
+                  id="upload-binding-select"
                   value={coverStyle}
                   onChange={(e) => setCoverStyle(e.target.value as FlipbookCoverStyle)}
-                  className="mt-1 w-full border border-[#EAE7E1] bg-white px-2 py-1.5 text-xs text-[#141414] dark:border-[#2A2825] dark:bg-[#1C1B19] dark:text-[#F3F0EA]"
+                  className="mt-1 w-full rounded-lg border border-[var(--line)] bg-[var(--paper)] px-2.5 py-1.5 text-xs text-[var(--ink)] focus:border-[var(--accent-ink)] focus:outline-none"
                 >
                   <option value="hardcover">Hardcover</option>
                   <option value="softcover">Paperback</option>
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-[#141414] dark:text-[#F3F0EA]">
+                <label
+                  htmlFor="upload-layout-select"
+                  className="block text-[11px] font-medium text-[var(--ink)]"
+                >
                   Page Layout
                 </label>
                 <select
+                  id="upload-layout-select"
                   value={displayMode}
                   onChange={(e) => setDisplayMode(e.target.value as FlipbookDisplayMode)}
-                  className="mt-1 w-full border border-[#EAE7E1] bg-white px-2 py-1.5 text-xs text-[#141414] dark:border-[#2A2825] dark:bg-[#1C1B19] dark:text-[#F3F0EA]"
+                  className="mt-1 w-full rounded-lg border border-[var(--line)] bg-[var(--paper)] px-2.5 py-1.5 text-xs text-[var(--ink)] focus:border-[var(--accent-ink)] focus:outline-none"
                 >
                   <option value="auto">Auto (Responsive)</option>
                   <option value="double">Double Spread</option>
@@ -583,88 +569,72 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-[#141414] dark:text-[#F3F0EA]">
+                <label
+                  htmlFor="upload-direction-select"
+                  className="block text-[11px] font-medium text-[var(--ink)]"
+                >
                   Direction
                 </label>
                 <select
+                  id="upload-direction-select"
                   value={direction}
                   onChange={(e) => setDirection(e.target.value as FlipbookDirection)}
-                  className="mt-1 w-full border border-[#EAE7E1] bg-white px-2 py-1.5 text-xs text-[#141414] dark:border-[#2A2825] dark:bg-[#1C1B19] dark:text-[#F3F0EA]"
+                  className="mt-1 w-full rounded-lg border border-[var(--line)] bg-[var(--paper)] px-2.5 py-1.5 text-xs text-[var(--ink)] focus:border-[var(--accent-ink)] focus:outline-none"
                 >
                   <option value="ltr">LTR (Standard)</option>
                   <option value="rtl">RTL (Manga/Arabic)</option>
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-[#141414] dark:text-[#F3F0EA]">
-                  Theme
+                <label
+                  htmlFor="upload-cover-theme-select"
+                  className="block text-[11px] font-medium text-[var(--ink)]"
+                >
+                  Cover Style
                 </label>
                 <select
-                  value={defaultTheme}
-                  onChange={(e) => setDefaultTheme(e.target.value as ReadingTheme)}
-                  className="mt-1 w-full border border-[#EAE7E1] bg-white px-2 py-1.5 text-xs text-[#141414] dark:border-[#2A2825] dark:bg-[#1C1B19] dark:text-[#F3F0EA]"
+                  id="upload-cover-theme-select"
+                  value={coverTheme}
+                  onChange={(e) => setCoverTheme(e.target.value as FlipbookCoverTheme)}
+                  className="mt-1 w-full rounded-lg border border-[var(--line)] bg-[var(--paper)] px-2.5 py-1.5 text-xs text-[var(--ink)] focus:border-[var(--accent-ink)] focus:outline-none"
                 >
-                  <option value="paper">Paper Light</option>
-                  <option value="sepia">Warm Sepia</option>
-                  <option value="night">Night Mode</option>
+                  <option value="first-page">PDF First Page</option>
+                  <option value="cloth">Cloth Binding (Title &amp; Author)</option>
                 </select>
               </div>
             </div>
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-[#141414] dark:text-[#F3F0EA]">
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-[var(--ink)]">
               <input
                 type="checkbox"
                 checked={enableSound}
                 onChange={(e) => setEnableSound(e.target.checked)}
-                className="accent-[#C85A32]"
+                className="accent-[var(--accent-ink)]"
               />
               <span>Enable realistic page-flip rustle sound</span>
             </label>
           </div>
 
           {error && (
-            <p className="border border-[#C85A32]/40 bg-[#C85A32]/10 px-3 py-2 text-xs text-[#9C3E1D] dark:border-[#D9774A]/40 dark:text-[#F2A683]">
+            <p className="rounded-lg border border-[var(--accent-ink)]/35 bg-[var(--accent-ink)]/10 px-3 py-2 text-xs text-[var(--accent-ink)]">
               {error}
             </p>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EAE7E1] pt-4 dark:border-[#2A2825]">
+          <div className="flex items-center justify-end gap-2.5 border-t border-[var(--line)] pt-4">
             <button
               type="button"
-              onClick={() => {
-                void handleCopyCatalogJson();
-              }}
-              className="voluma-edition-action inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium"
-              title="Copy JSON entry ready for src/data/customBooks.ts"
+              onClick={onClose}
+              className="rounded-full px-4 py-2 text-xs font-medium text-[var(--muted)] transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] active:scale-[0.97]"
             >
-              {copiedJson ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-emerald-600" />
-                  <span>Catalog JSON Copied</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" />
-                  <span>Copy Catalog JSON</span>
-                </>
-              )}
+              Cancel
             </button>
-
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-full px-4 py-2 text-xs font-medium text-[#73716C] transition-colors hover:text-[#141414] dark:text-[#9A958C] dark:hover:text-[#F3F0EA]"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={(sourceMode === 'file' ? !selectedFile : !pdfUrl.trim()) || isParsing}
-                className="voluma-edition-action is-primary px-5 py-2 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                {isParsing ? 'Converting to 3D…' : 'Open in 3D Flipbook'}
-              </button>
-            </div>
+            <button
+              type="submit"
+              disabled={(sourceMode === 'file' ? !selectedFile : !pdfUrl.trim()) || isParsing}
+              className="voluma-edition-action is-primary px-5 py-2 text-xs font-medium transition-transform active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {isParsing ? 'Converting to 3D…' : 'Open in 3D Flipbook'}
+            </button>
           </div>
         </form>
       </div>

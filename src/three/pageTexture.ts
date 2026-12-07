@@ -1645,11 +1645,12 @@ export class PageTexturePool {
 
     const [cw, ch] = this.fitTextureSize(PAGE_TEX_WIDTH, PAGE_TEX_HEIGHT);
     const [canvas, ctx] = createCanvas(cw, ch);
+    const useClothOnly = this.book.flipbookConfig?.coverTheme === 'cloth';
     paintHardcoverOuter(
       ctx,
       this.book,
       variant,
-      this.coverImage ?? this.pdfCoverCanvas,
+      useClothOnly ? null : (this.coverImage ?? this.pdfCoverCanvas),
       this.coverColorHex
     );
     const texture = configureTexture(canvas, this.maxAnisotropy, true);

@@ -206,6 +206,7 @@ html.dark {
 .folio-ui.motion-paused .hero-ring-track { will-change: auto; }
 .folio-ui.motion-paused .showcase .shelf-slot { animation: none; opacity: 1; transform: none; }
 .dark .folio-ui .manifesto-bar { background: #2c3027; color: var(--ink); }
+.dark .folio-ui .marquee span { color: var(--ink); }
 .dark .folio-ui .idea-card { background: color-mix(in srgb, var(--tint) 22%, var(--surface)); color: var(--ink); }
 .dark .folio-ui .idea-card :is(.idea-quote, .idea-foot b, .idea-foot small) { color: var(--ink); }
 .dark .folio-ui .showcase-stage {
