@@ -81,7 +81,9 @@ import {
 } from './utils/consent';
 import {
   deleteUploadedBook,
+  getUploadedBookData,
   listUploadedBooks,
+  saveUploadedBook,
   type UploadedBookSummary,
 } from './utils/uploadedBooksStorage';
 
@@ -656,10 +658,48 @@ export default function App() {
   // Restore locally uploaded PDF/TXT editions from IndexedDB on mount
   useEffect(() => {
     let cancelled = false;
-    listUploadedBooks().then((items) => {
-      if (!cancelled) {
-        setUploadedBooks(items);
-        setUploadedBooksReady(true);
+    listUploadedBooks().then(async (items) => {
+      if (cancelled) return;
+      setUploadedBooks(items);
+      setUploadedBooksReady(true);
+
+      const missingCovers = items.filter(
+        (item) =>
+          item.kind === 'pdf' &&
+          !item.book.coverUrl &&
+          item.book.flipbookConfig?.coverTheme !== 'cloth'
+      );
+      if (missingCovers.length === 0) return;
+
+      try {
+        const { loadPdfFromBuffer, loadPdfFromUrl, renderPdfCoverDataUrl } = await import('./services/pdfLoader');
+        for (const summary of missingCovers) {
+          if (cancelled) return;
+          const record = await getUploadedBookData(summary.id);
+          if (!record || cancelled) continue;
+
+          const loaded = record.pdfData
+            ? await loadPdfFromBuffer(record.pdfData, record.book).catch(() => null)
+            : record.book.contentUrl
+              ? await loadPdfFromUrl(record.book.contentUrl, record.book).catch(() => null)
+              : null;
+          if (!loaded?.pdfDocument || cancelled) continue;
+
+          const coverUrl = await renderPdfCoverDataUrl(loaded.pdfDocument).catch(() => '');
+          if (!coverUrl || cancelled) continue;
+
+          const updatedBook = { ...record.book, coverUrl };
+          await saveUploadedBook({ ...record, book: updatedBook });
+          if (!cancelled) {
+            setUploadedBooks((prev) =>
+              prev.map((entry) =>
+                entry.id === summary.id ? { ...entry, book: updatedBook } : entry
+              )
+            );
+          }
+        }
+      } catch {
+        // Non-fatal: fallback editorial cover remains visible if PDF cover hydration fails
       }
     });
     return () => {

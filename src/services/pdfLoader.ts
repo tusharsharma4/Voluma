@@ -268,6 +268,21 @@ export async function renderPdfCoverToCanvas(
   renderCanvas.height = 0;
 }
 
+export async function renderPdfCoverDataUrl(
+  pdfDocument: PDFDocumentProxy,
+  width = 360,
+  height = 540
+): Promise<string> {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  await renderPdfCoverToCanvas(pdfDocument, canvas);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+  canvas.width = 0;
+  canvas.height = 0;
+  return dataUrl;
+}
+
 function hasVisiblePdfContent(sourceCanvas: HTMLCanvasElement): boolean {
   const probe = document.createElement('canvas');
   probe.width = 64;

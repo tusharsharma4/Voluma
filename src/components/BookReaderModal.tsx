@@ -1039,7 +1039,7 @@ export function BookReaderModal({
   return (
     <div
       data-lenis-prevent
-      className={`fixed inset-0 z-40 flex h-[100dvh] w-screen flex-col overflow-hidden select-none transition-colors duration-500 ${chamberBg}`}
+      className={`fixed inset-0 z-[1100] flex h-[100dvh] w-screen flex-col overflow-hidden select-none transition-colors duration-500 ${chamberBg}`}
       style={{ background: modalBackdrop }}
       role="dialog"
       aria-modal="true"

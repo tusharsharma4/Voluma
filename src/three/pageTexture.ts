@@ -1410,7 +1410,7 @@ export class PageTexturePool {
     this.maxAnisotropy = options?.maxAnisotropy ?? 8;
     this.maxTextureSize = options?.maxTextureSize ?? 4096;
     this.onTextureUpdated = options?.onTextureUpdated;
-    this.coverImage = getCachedCoverImage(book);
+    this.coverImage = book.flipbookConfig?.coverTheme === 'cloth' ? null : getCachedCoverImage(book);
     if (this.coverImage) {
       this.coverColorHex = sampleDominantCoverHex(this.coverImage, book.accentColor, COVER_ASPECT);
     } else {
@@ -1551,7 +1551,8 @@ export class PageTexturePool {
         ctrl.abort();
       }
       this.pendingControllers.clear();
-      if (pdfDocument && !this.coverImage && !this.book.coverUrl) {
+      const useClothOnly = this.book.flipbookConfig?.coverTheme === 'cloth';
+      if (pdfDocument && !this.coverImage && !this.book.coverUrl && !useClothOnly) {
         this.loadPdfCoverAsync(pdfDocument);
       }
     }
@@ -1572,6 +1573,9 @@ export class PageTexturePool {
   }
 
   private loadCoverImageAsync(book: BookEntry): void {
+    if (book.flipbookConfig?.coverTheme === 'cloth') {
+      return;
+    }
     if (!book.coverUrl || book.id <= 0) {
       if (this.pdfDocument && !this.pdfCoverCanvas) {
         this.loadPdfCoverAsync(this.pdfDocument);
@@ -1592,8 +1596,11 @@ export class PageTexturePool {
   }
 
   private repaintCoverAwareTextures(): void {
-    const art = this.coverImage ?? this.pdfCoverCanvas;
-    this.coverColorHex = sampleDominantCoverHex(art, this.book.accentColor, COVER_ASPECT);
+    const useClothOnly = this.book.flipbookConfig?.coverTheme === 'cloth';
+    const art = useClothOnly ? null : (this.coverImage ?? this.pdfCoverCanvas);
+    this.coverColorHex = useClothOnly
+      ? this.book.accentColor
+      : sampleDominantCoverHex(art, this.book.accentColor, COVER_ASPECT);
 
     const frontCoverTex = this.staticTextures.get('outer:front');
     if (frontCoverTex) {

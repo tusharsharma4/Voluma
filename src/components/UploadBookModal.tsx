@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { Check, FileText, Globe, Sparkles, Upload, X } from 'lucide-react';
 import { parseLocalTxtFile, setCachedBook } from '../services/bookLoader';
-import { loadPdfFromUrl } from '../services/pdfLoader';
+import { loadPdfFromUrl, renderPdfCoverDataUrl } from '../services/pdfLoader';
 import {
   BOOK_GENRES,
   type BookEntry,
@@ -178,6 +178,11 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
         };
 
         const loaded = await loadPdfFromUrl(trimmedUrl, remoteBook);
+        if (coverTheme === 'first-page' && !remoteBook.coverUrl && loaded.pdfDocument) {
+          remoteBook.coverUrl = await renderPdfCoverDataUrl(loaded.pdfDocument).catch(() => '');
+        } else if (coverTheme === 'cloth') {
+          remoteBook.coverUrl = '';
+        }
         setInspectedStats({
           pageCount: loaded.pages.length,
           outlineCount: loaded.outline?.length ?? 0,
@@ -223,6 +228,11 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
           accentColor,
         });
         result.book.flipbookConfig = flipbookConfig;
+        if (coverTheme === 'first-page' && result.loaded.pdfDocument) {
+          result.book.coverUrl = await renderPdfCoverDataUrl(result.loaded.pdfDocument).catch(() => '');
+        } else if (coverTheme === 'cloth') {
+          result.book.coverUrl = '';
+        }
         setCachedBook(result.book.id, result.loaded);
         await saveUploadedBook({
           id: result.book.id,
@@ -244,6 +254,11 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
       } else {
         const result = await parseLocalTxtFile(selectedFile, { title, author, accentColor });
         result.book.flipbookConfig = flipbookConfig;
+        if (coverTheme === 'first-page' && result.loaded.pdfDocument) {
+          result.book.coverUrl = await renderPdfCoverDataUrl(result.loaded.pdfDocument).catch(() => '');
+        } else if (coverTheme === 'cloth') {
+          result.book.coverUrl = '';
+        }
         setCachedBook(result.book.id, result.loaded);
         await saveUploadedBook({
           id: result.book.id,

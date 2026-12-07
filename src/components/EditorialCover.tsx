@@ -7,6 +7,67 @@ interface EditorialCoverProps {
 
 export function EditorialCover({ book, compact = false }: EditorialCoverProps) {
   const yearLabel = book.year < 0 ? `${Math.abs(book.year)} BCE` : String(book.year);
+  const isCloth = book.flipbookConfig?.coverTheme === 'cloth';
+
+  if (isCloth) {
+    return (
+      <div
+        className="relative flex h-full w-full flex-col justify-between overflow-hidden text-[#fef3c7] select-none"
+        style={{
+          backgroundColor: book.accentColor,
+          backgroundImage:
+            'linear-gradient(135deg, rgba(255,255,255,0.08) 0%, rgba(0,0,0,0.16) 100%), repeating-linear-gradient(0deg, rgba(0,0,0,0.04) 0 1px, transparent 1px 4px), repeating-linear-gradient(90deg, rgba(0,0,0,0.04) 0 1px, transparent 1px 4px)',
+        }}
+      >
+        {/* Left physical spine crease */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 left-0 z-10 w-3.5 bg-gradient-to-r from-black/40 via-black/15 to-transparent"
+        />
+        {/* Gold double-frame inset */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-2 z-10 border border-[#e7c873]/70"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-3 z-10 border border-[#e7c873]/35"
+        />
+
+        <div
+          className={`relative z-20 flex flex-1 flex-col justify-between text-center ${
+            compact ? 'p-4 pl-5' : 'p-5 pl-6 sm:p-6'
+          }`}
+        >
+          <p className="truncate text-[8px] font-semibold tracking-[0.2em] uppercase text-[#e7c873]">
+            {book.genre} · {yearLabel}
+          </p>
+
+          <div className="my-auto py-2">
+            <h3
+              className={`font-display leading-[1.08] font-normal tracking-tight text-[#fef3c7] line-clamp-4 ${
+                compact ? 'text-lg' : 'text-[21px] sm:text-2xl'
+              }`}
+            >
+              {book.title}
+            </h3>
+            <div className="mx-auto mt-2.5 h-px w-8 bg-[#e7c873]/75" />
+            <p
+              className={`mt-2 font-editorial italic text-[#e7c873] line-clamp-2 ${
+                compact ? 'text-[11px]' : 'text-[13px]'
+              }`}
+            >
+              {book.author}
+            </p>
+          </div>
+
+          <p className="text-[8px] font-medium tracking-[0.2em] uppercase text-[#e7c873]/85">
+            Voluma Editions
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
