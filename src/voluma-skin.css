@@ -667,8 +667,8 @@ html.dark {
   .folio-ui .hero-ctas { flex-wrap: wrap; gap: .45rem .85rem; }
   .folio-ui .hero-ctas :is(.button, .underlined) { min-height: 44px; font-size: .75rem; gap: .45rem; }
   .folio-ui .hero-ring {
-    --ring-book-width: clamp(2.6rem, 15.5vw, 6rem);
-    height: clamp(9.5rem, 42vw, 16.5rem);
+    --ring-book-width: clamp(2.4rem, 11vw, 4.75rem);
+    height: clamp(8.75rem, 36vw, 15rem);
     margin-top: .75rem;
   }
   .folio-ui .hero-ring .ring-item,

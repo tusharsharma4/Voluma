@@ -14,6 +14,7 @@ export function EditorialCover({ book, compact = false }: EditorialCoverProps) {
       <div
         className="relative flex h-full w-full flex-col justify-between overflow-hidden text-[#fef3c7] select-none"
         style={{
+          containerType: 'inline-size',
           backgroundColor: book.accentColor,
           backgroundImage:
             'linear-gradient(135deg, rgba(255,255,255,0.08) 0%, rgba(0,0,0,0.16) 100%), repeating-linear-gradient(0deg, rgba(0,0,0,0.04) 0 1px, transparent 1px 4px), repeating-linear-gradient(90deg, rgba(0,0,0,0.04) 0 1px, transparent 1px 4px)',
@@ -22,46 +23,53 @@ export function EditorialCover({ book, compact = false }: EditorialCoverProps) {
         {/* Left physical spine crease */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 left-0 z-10 w-3.5 bg-gradient-to-r from-black/40 via-black/15 to-transparent"
+          className="pointer-events-none absolute inset-y-0 left-0 z-10 w-3 bg-gradient-to-r from-black/40 via-black/15 to-transparent"
         />
         {/* Gold double-frame inset */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-2 z-10 border border-[#e7c873]/70"
+          className="pointer-events-none absolute inset-[6%] z-10 border border-[#e7c873]/70"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-3 z-10 border border-[#e7c873]/35"
+          className="pointer-events-none absolute inset-[9.5%] z-10 border border-[#e7c873]/35"
         />
 
         <div
-          className={`relative z-20 flex flex-1 flex-col justify-between text-center ${
-            compact ? 'p-4 pl-5' : 'p-5 pl-6 sm:p-6'
-          }`}
+          className="relative z-20 flex flex-1 flex-col justify-between text-center"
+          style={{ padding: compact ? '14% 12% 14% 15%' : '14% 14% 14% 16%' }}
         >
-          <p className="truncate text-[8px] font-semibold tracking-[0.2em] uppercase text-[#e7c873]">
+          <p
+            className="truncate font-semibold tracking-[0.16em] uppercase text-[#e7c873]"
+            style={{ fontSize: compact ? 'clamp(6px, 5.5cqw, 8px)' : '8px' }}
+          >
             {book.genre} · {yearLabel}
           </p>
 
-          <div className="my-auto py-2">
+          <div className="my-auto py-1">
             <h3
-              className={`font-display leading-[1.08] font-normal tracking-tight text-[#fef3c7] line-clamp-4 ${
-                compact ? 'text-lg' : 'text-[21px] sm:text-2xl'
-              }`}
+              className="font-display leading-[1.1] font-normal tracking-tight text-[#fef3c7] line-clamp-4"
+              style={{
+                fontSize: compact ? 'clamp(11px, 13cqw, 18px)' : 'clamp(16px, 13cqw, 24px)',
+              }}
             >
               {book.title}
             </h3>
-            <div className="mx-auto mt-2.5 h-px w-8 bg-[#e7c873]/75" />
+            <div className="mx-auto my-[8%] h-px w-[28%] bg-[#e7c873]/75" />
             <p
-              className={`mt-2 font-editorial italic text-[#e7c873] line-clamp-2 ${
-                compact ? 'text-[11px]' : 'text-[13px]'
-              }`}
+              className="font-editorial italic text-[#e7c873] line-clamp-2"
+              style={{
+                fontSize: compact ? 'clamp(8px, 8cqw, 12px)' : 'clamp(11px, 8cqw, 13px)',
+              }}
             >
               {book.author}
             </p>
           </div>
 
-          <p className="text-[8px] font-medium tracking-[0.2em] uppercase text-[#e7c873]/85">
+          <p
+            className="font-medium tracking-[0.16em] uppercase text-[#e7c873]/85"
+            style={{ fontSize: compact ? 'clamp(6px, 5.5cqw, 8px)' : '8px' }}
+          >
             Voluma Editions
           </p>
         </div>

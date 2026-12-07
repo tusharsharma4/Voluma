@@ -38,6 +38,10 @@ export function buildCoverCandidateUrls(
 ): Array<{ src: string; crossOrigin: 'anonymous' | null }> {
   if (!book.coverUrl) return [];
 
+  if (book.coverUrl.startsWith('data:') || book.coverUrl.startsWith('blob:')) {
+    return [{ src: book.coverUrl, crossOrigin: null }];
+  }
+
   if (isDirectCorsCoverUrl(book.coverUrl)) {
     return [{ src: book.coverUrl, crossOrigin: 'anonymous' }];
   }

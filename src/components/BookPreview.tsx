@@ -293,6 +293,7 @@ export function BookPreview({
       ref={dialog}
       className="voluma-preview-dialog folio-ui"
       aria-labelledby={`voluma-preview-title-${book.id}`}
+      data-rested={ready && !closing ? '' : undefined}
       data-lenis-prevent
       onKeyDown={containPreviewFocus}
       onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
