@@ -302,7 +302,7 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
     >
       <div
         data-lenis-prevent
-        className="voluma-dialog voluma-upload my-auto max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-2xl border p-5 shadow-2xl sm:p-7"
+        className="voluma-dialog voluma-upload my-auto max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-2xl border p-5 shadow-2xl sm:p-6"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="voluma-dialog-heading flex items-start justify-between gap-4 border-b pb-4">
@@ -361,7 +361,7 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+        <form onSubmit={handleSubmit} className="mt-3.5 space-y-3.5">
           {sourceMode === 'file' ? (
             <div
               role="button"
@@ -380,7 +380,7 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
                   fileInputRef.current?.click();
                 }
               }}
-              className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-4 py-6 text-center transition-colors ${
+              className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-4 py-4.5 text-center transition-colors ${
                 isDragging
                   ? 'border-[var(--accent-ink)] bg-[var(--surface-muted)]'
                   : 'border-[var(--line)] bg-[var(--surface)] hover:border-[var(--muted)]'

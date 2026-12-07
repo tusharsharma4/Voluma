@@ -1438,7 +1438,7 @@ export default function App() {
             )}
           </header>
 
-          {(activeNav === 'my-library' || filteredUploadedBooks.length > 0) && (
+          {(activeNav === 'my-library' || (activeNav !== 'all-books' && filteredUploadedBooks.length > 0)) && (
               <section aria-label="Your uploaded editions" className="mb-8">
                 {filteredUploadedBooks.length > 0 ? (
                   <CatalogShelves

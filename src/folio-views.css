@@ -82,6 +82,8 @@ html.dark {
 }
 
 .voluma-dialog { box-shadow: 0 30px 100px #0005; }
+.voluma-upload { scrollbar-width: none; -ms-overflow-style: none; }
+.voluma-upload::-webkit-scrollbar { display: none; }
 .voluma-dialog-heading { border-color: var(--line); }
 .voluma-dialog-heading :is(h2, h3) {
   font: 400 clamp(1.6rem, 4vw, 2.1rem)/1.13 var(--serif);

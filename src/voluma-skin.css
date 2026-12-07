@@ -221,7 +221,7 @@ html.dark {
 }
 .folio-ui .showcase-stage .shelf-tag small { color: var(--muted); }
 .dark .folio-ui .featured-art { background: #303829; }
-.dark .folio-ui .featured-copy { background: var(--surface); }
+.dark .folio-ui .featured-copy { background: transparent; }
 .dark .folio-ui .hero-ring-floor { background: radial-gradient(ellipse at center, #000a, #0004 48%, transparent 72%); }
 
 @media (max-width: 760px) {
