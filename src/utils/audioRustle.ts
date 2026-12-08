@@ -7,13 +7,7 @@ class PageRustleSynthesizer {
   private muted: boolean;
 
   constructor() {
-    let savedMuted = false;
-    try {
-      savedMuted = window.localStorage.getItem(STORAGE_KEY) === 'true';
-    } catch {
-      savedMuted = false;
-    }
-    this.muted = savedMuted;
+    this.muted = false;
   }
 
   isMuted(): boolean {
@@ -74,7 +68,7 @@ class PageRustleSynthesizer {
         Math.sin(Math.min(1, t * 4.5) * Math.PI * 0.5) *
         Math.pow(1 - t, 1.35) *
         (0.75 + 0.35 * Math.sin(t * Math.PI * 2.2));
-      channel[i] = (b0 + b1 + b2 + white * 0.16) * 0.52 * envelope;
+      channel[i] = (b0 + b1 + b2 + white * 0.16) * 0.78 * envelope;
     }
 
     const source = ctx.createBufferSource();
@@ -91,7 +85,7 @@ class PageRustleSynthesizer {
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.24, now + 0.03);
+    gain.gain.linearRampToValueAtTime(0.55, now + 0.03);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
     source.connect(filter);

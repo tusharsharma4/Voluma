@@ -15,14 +15,9 @@ import {
   Moon,
   RotateCcw,
   ScrollText,
-  Search,
   Share2,
   Sun,
   Unlock,
-  Volume2,
-  VolumeX,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import { getCachedBook, loadBookPages } from '../services/bookLoader';
 import {
@@ -249,7 +244,6 @@ export function BookReaderModal({
   const [isFullView, setIsFullView] = useState(initialFullView);
   const [isViewLocked, setIsViewLocked] = useState(false);
   const [cameraView, setCameraView] = useState<'desk' | 'angled'>('desk');
-  const [isMuted, setIsMuted] = useState(() => pageRustleAudio.isMuted());
   const [resetCameraNonce, setResetCameraNonce] = useState(0);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<FlipbookDrawerTab>('contents');
@@ -764,12 +758,6 @@ export function BookReaderModal({
     handleResetZoom,
   ]);
 
-  const handleToggleMute = () => {
-    const nextMuted = pageRustleAudio.toggleMute();
-    setIsMuted(nextMuted);
-    showToast(nextMuted ? 'Page rustle audio muted' : 'Page rustle audio enabled');
-  };
-
   const handleAdjustFontScale = (delta: number) => {
     setFontScale((prev) => {
       const next = Number(
@@ -1261,7 +1249,7 @@ export function BookReaderModal({
           className="group pointer-events-none fixed inset-x-0 bottom-3 z-30 flex justify-center px-3 sm:bottom-4 sm:px-5"
         >
           <div
-            className={`pointer-events-auto flex w-fit max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-2xl border px-3 py-2 shadow-[0_24px_60px_rgba(0,0,0,0.48)] backdrop-blur-xl transition-colors duration-300 group-data-[full-view=true]:rounded-full xl:rounded-full ${hudSurface}`}
+            className={`pointer-events-auto flex w-fit max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1.5 rounded-2xl border px-2.5 py-1.5 shadow-[0_24px_60px_rgba(0,0,0,0.48)] backdrop-blur-xl transition-colors duration-300 group-data-[full-view=true]:rounded-full xl:rounded-full ${hudSurface}`}
           >
             {/* Page progress */}
             <div className="shrink-0 group-data-[full-view=true]:hidden">
@@ -1512,45 +1500,6 @@ export function BookReaderModal({
                 </div>
               )}
 
-              {/* Zoom Controls */}
-              <div
-                className={`hidden items-center rounded-full border p-0.5 group-data-[full-view=true]:hidden sm:flex ${isNight
-                  ? 'border-white/12 bg-white/6'
-                  : 'border-[#1D1C16]/10 bg-white/75'
-                  }`}
-                title={`Zoom (${Math.round(liveZoom * 100)}%)`}
-              >
-                <button
-                  type="button"
-                  onClick={() => handleAdjustZoom(-ZOOM_STEP)}
-                  disabled={liveZoom <= MIN_ZOOM + 0.005}
-                  className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
-                    }`}
-                  aria-label="Zoom out (-)"
-                >
-                  <ZoomOut className="h-3 w-3" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResetZoom}
-                  className={`cursor-pointer rounded-full px-1 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
-                    }`}
-                  title="Fit to screen (Press 0)"
-                >
-                  {Math.round(liveZoom * 100)}%
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleAdjustZoom(ZOOM_STEP)}
-                  disabled={liveZoom >= MAX_ZOOM - 0.005}
-                  className={`inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full transition-opacity disabled:cursor-not-allowed disabled:opacity-35 ${isNight ? 'hover:bg-white/10' : 'hover:bg-black/5'
-                    }`}
-                  aria-label="Zoom in (+)"
-                >
-                  <ZoomIn className="h-3 w-3" />
-                </button>
-              </div>
-
               {/* Upward Studio Camera & Layout Popover */}
               <div ref={studioMenuRef} className="sm:relative">
                 <button
@@ -1721,23 +1670,7 @@ export function BookReaderModal({
                 )}
               </div>
 
-              {/* Search & Contents (TOC + Thumbnails inside drawer) */}
-              <button
-                type="button"
-                onClick={() => {
-                  setDrawerTab('search');
-                  setIsDrawerOpen(true);
-                }}
-                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all group-data-[full-view=true]:hidden ${searchQuery.trim().length >= 2
-                  ? 'border-[#AA361E] bg-[#AA361E]/15 text-[#AA361E]'
-                  : pillControlSurface
-                  }`}
-                aria-label="Search inside book (Ctrl+F)"
-                title="Search text (Ctrl+F)"
-              >
-                <Search className="h-3.5 w-3.5" />
-              </button>
-
+              {/* Contents (TOC, Thumbnails & Search inside drawer) */}
               <button
                 type="button"
                 onClick={() => {
@@ -1746,7 +1679,7 @@ export function BookReaderModal({
                 }}
                 className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all ${pillControlSurface}`}
                 aria-label="Open Contents, Thumbnails & Search"
-                title="Contents & Thumbnails"
+                title="Contents, Thumbnails & Search"
               >
                 <List className="h-3.5 w-3.5" />
               </button>
@@ -1763,21 +1696,6 @@ export function BookReaderModal({
                   }`}
                 />
               </div>
-
-              {/* Sound Mute Toggle */}
-              <button
-                type="button"
-                onClick={handleToggleMute}
-                className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all group-data-[full-view=true]:hidden ${pillControlSurface}`}
-                aria-label={isMuted ? 'Unmute page rustle audio' : 'Mute page rustle audio'}
-                title={isMuted ? 'Sound muted' : 'Sound enabled'}
-              >
-                {isMuted ? (
-                  <VolumeX className="h-3.5 w-3.5" />
-                ) : (
-                  <Volume2 className="h-3.5 w-3.5" />
-                )}
-              </button>
 
               {/* Close / Open Cover Toggle */}
               <button

@@ -17,12 +17,11 @@ interface FilterBarProps {
   onSortChange: (sort: SortOption) => void;
   searchQuery: string;
   onSearchChange: (query: string) => void;
-  count: number;
   searchOpenRequest?: number;
 }
 
 export function FilterBar({
-  selectedGenre, onSelectGenre, sortBy, onSortChange, searchQuery, onSearchChange, count, searchOpenRequest = 0,
+  selectedGenre, onSelectGenre, sortBy, onSortChange, searchQuery, onSearchChange, searchOpenRequest = 0,
 }: FilterBarProps) {
   const genres: readonly GenreFilter[] = ['All', ...BOOK_GENRES];
   const [searchOpen, setSearchOpen] = useState(() => searchOpenRequest > 0);
@@ -76,7 +75,7 @@ export function FilterBar({
               aria-pressed={selectedGenre === genre}
               onClick={() => onSelectGenre(genre)}
             >
-              {genre === 'All' ? <>All books<sup>{count}</sup></> : genre}
+              {genre === 'All' ? 'All books' : genre}
             </button>
           ))}
         </nav>
@@ -84,7 +83,7 @@ export function FilterBar({
           <span className="sr-only">Filter by genre</span>
           <select value={selectedGenre} onChange={(event) => onSelectGenre(genres.find((genre) => genre === event.target.value) ?? 'All')}>
             {genres.map((genre) => (
-              <option key={genre} value={genre}>{genre === 'All' ? `All books (${count})` : genre}</option>
+              <option key={genre} value={genre}>{genre === 'All' ? 'All books' : genre}</option>
             ))}
           </select>
         </label>

@@ -1344,7 +1344,7 @@ export default function App() {
             <div className="collection-tools">
               <div className="genre-tabs" role="group" aria-label="Browse by genre">
                 <button type="button" className="active" onClick={() => updateLibraryParams({ tab: 'all-books', genre: 'All', subject: '', q: '' })}>
-                  All books<sup>{catalogBooks.length}</sup>
+                  All books
                 </button>
                 {BOOK_GENRES.map((genre) => (
                   <button key={genre} type="button" onClick={() => updateLibraryParams({ tab: 'all-books', genre, subject: '', q: '' })}>
@@ -1362,7 +1362,7 @@ export default function App() {
                   }}
                 >
                   <option value="" disabled>Browse by genre</option>
-                  <option value="All">All books ({catalogBooks.length})</option>
+                  <option value="All">All books</option>
                   {BOOK_GENRES.map((genre) => <option key={genre} value={genre}>{genre}</option>)}
                 </select>
               </label>
@@ -1501,7 +1501,6 @@ export default function App() {
                   onSortChange={(sort) => updateLibraryParams({ sort })}
                   searchQuery={searchQuery}
                   onSearchChange={(q) => updateLibraryParams({ q })}
-                  count={activeSection === 'saved' ? savedSet.size : catalogBooks.length}
                   searchOpenRequest={catalogSearchRequest}
                 />
 
