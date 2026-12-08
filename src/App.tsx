@@ -564,6 +564,7 @@ export default function App() {
 
   const [nonfictionFilter, setNonfictionFilter] = useState<NonfictionFilter>('All');
   const [catalogSearchRequest, setCatalogSearchRequest] = useState(0);
+  const [pendingDeleteBook, setPendingDeleteBook] = useState<BookEntry | null>(null);
   const hasMountedRef = useRef(false);
   useEffect(() => {
     hasMountedRef.current = true;
@@ -1445,7 +1446,10 @@ export default function App() {
                     books={filteredUploadedBooks.map((item) => item.book)}
                     badgeByBookId={uploadedBadges}
                     progressMap={progressMap}
-                    onRemoveBook={(id) => void handleDeleteUploadedBook(id)}
+                    onRemoveBook={(id) => {
+                      const target = uploadedBooks.find((item) => item.id === id)?.book;
+                      if (target) setPendingDeleteBook(target);
+                    }}
                   />
                 ) : activeNav === 'my-library' ? (
                   uploadedBooksReady ? (
@@ -1845,6 +1849,52 @@ export default function App() {
             onLoaded={handleOpenUploadedBook}
           />
         </Suspense>
+      )}
+
+      {pendingDeleteBook && (
+        <div
+          className="voluma-overlay fixed inset-0 flex items-center justify-center p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-book-title"
+          onClick={() => setPendingDeleteBook(null)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setPendingDeleteBook(null);
+          }}
+        >
+          <div
+            className="voluma-dialog w-full max-w-sm rounded-2xl border p-5 shadow-2xl sm:p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="delete-book-title" className="font-editorial text-xl font-semibold text-[var(--ink)]">
+              Delete &ldquo;{pendingDeleteBook.title}&rdquo;?
+            </h2>
+            <p className="mt-2 text-xs leading-relaxed text-[var(--muted)]">
+              This will permanently remove the uploaded book and its local reading progress from your browser.
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setPendingDeleteBook(null)}
+                className="rounded-full px-4 py-2 text-xs font-medium text-[var(--muted)] transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] active:scale-[0.97]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = pendingDeleteBook.id;
+                  setPendingDeleteBook(null);
+                  void handleDeleteUploadedBook(id);
+                }}
+                className="rounded-full bg-[#a9301e] px-4 py-2 text-xs font-medium text-white transition-transform hover:bg-[#8e2617] active:scale-[0.97]"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </ErrorBoundary>
   );

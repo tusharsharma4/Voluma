@@ -758,6 +758,24 @@ html.dark {
   .folio-ui .voluma-current-copy { min-width: 0; }
 }
 
+@media (760px < width <= 1220px) {
+  .folio-ui .hero-ring {
+    --ring-book-width: clamp(5.25rem, 10vw, 8.25rem);
+    height: clamp(19rem, 30vw, 25rem);
+  }
+  .folio-ui .hero-ring .ring-item,
+  .folio-ui .hero-ring .ring-item .book-object {
+    width: var(--ring-book-width);
+    height: calc(var(--ring-book-width) * 1.5);
+  }
+  .folio-ui .hero-ring .ring-item { left: calc(var(--ring-book-width) * -.5); }
+  .folio-ui .hero-ring-floor { top: 60%; height: 34%; }
+}
+
+@media (min-width: 761px) {
+  .folio-ui .hero { min-height: min(860px, 88dvh); }
+}
+
 @media (max-width: 350px) {
   .folio-ui .voluma-collection-filters { grid-template-columns: minmax(0, 1fr) 2.75rem; }
   .folio-ui .voluma-collection-filters .catalog-meta { grid-area: 2 / 1 / auto / -1; justify-content: start; }

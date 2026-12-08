@@ -135,7 +135,10 @@ html.dark .voluma-edition-action.is-danger { color: #ff9f95; }
 }
 
 @media (max-width: 380px) {
-  .voluma-source-modes { grid-template-columns: minmax(0, 1fr); }
+  .voluma-source-modes {
+    grid-template-columns: minmax(0, 1fr);
+    border-radius: 1rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
