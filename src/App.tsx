@@ -1,4 +1,5 @@
 import { Suspense, lazy, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { stopAmbience } from './services/ambienceAudio';
 import {
   Link,
   Route,
@@ -471,6 +472,12 @@ export default function App() {
   const location = useLocation();
   const [, setSearchParams] = useSearchParams();
   const isReadRoute = Boolean(useMatch('/read/:bookId'));
+  useEffect(() => {
+    if (!isReadRoute) {
+      stopAmbience(true);
+    }
+  }, [isReadRoute]);
+  useEffect(() => () => stopAmbience(true), []);
   const isQuickReaderRoute = isReadRoute && new URLSearchParams(location.search).get('mode') === '2d';
   const detailsMatch = useMatch('/book/:bookId');
   const [preview, setPreview] = useState<PreviewSession | null>(null);

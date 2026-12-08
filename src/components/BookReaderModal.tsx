@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -31,6 +31,8 @@ import {
 } from '../services/pdfLoader';
 import { Book3D, DEFAULT_ZOOM, MAX_ZOOM, MIN_ZOOM } from '../three/Book3D';
 import { preloadCoverImage } from '../three/coverImageCache';
+import { AmbienceControl } from './AmbienceControl';
+import { getAmbienceState, subscribeAmbience } from '../services/ambienceAudio';
 import { ErrorBoundary } from './ErrorBoundary';
 import {
   FlipbookDrawer,
@@ -206,6 +208,7 @@ export function BookReaderModal({
   onClose,
 }: BookReaderModalProps) {
   const storedPrefs = useMemo(() => readFlipbookPrefs(), []);
+  const ambience = useSyncExternalStore(subscribeAmbience, getAmbienceState, getAmbienceState);
   const [loadedBook, setLoadedBook] = useState<LoadedBook | null>(
     () => initialLoadedBook ?? getCachedBook(book.id) ?? null
   );
@@ -1747,6 +1750,19 @@ export function BookReaderModal({
               >
                 <List className="h-3.5 w-3.5" />
               </button>
+
+              {/* Background Ambience */}
+              <div className="group-data-[full-view=true]:hidden">
+                <AmbienceControl
+                  placement="up"
+                  variant={theme}
+                  triggerClassName={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border transition-all active:scale-[0.97] ${
+                    ambience.enabled
+                      ? 'border-[#AA361E]/40 bg-[#AA361E]/15 text-[#AA361E]'
+                      : pillControlSurface
+                  }`}
+                />
+              </div>
 
               {/* Sound Mute Toggle */}
               <button

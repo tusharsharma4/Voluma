@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { ChevronDown, ChevronUp, Search, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { AmbienceControl } from './AmbienceControl';
 import { Pdf2DScrollViewer } from './Pdf2DReader';
 import { useBookContent } from './BookPreview';
 import type { BookEntry, PageHighlightBox } from '../types/book';
@@ -348,6 +349,7 @@ export default function QuickBookReader({ book, onClose }: { book: BookEntry; on
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
+              <AmbienceControl placement="down" variant="site" showLabel />
               <button
                 type="button"
                 onClick={() => {

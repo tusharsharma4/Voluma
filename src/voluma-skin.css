@@ -758,10 +758,13 @@ html.dark {
   .folio-ui .voluma-current-copy { min-width: 0; }
 }
 
-@media (760px < width <= 1220px) {
+.folio-ui .book-spine { overflow: hidden; }
+.folio-ui .hero-ring .book-spine > span,
+.folio-ui .hero-ring .book-spine > b { display: none; }
+@media (760px < width <= 1420px) {
   .folio-ui .hero-ring {
-    --ring-book-width: clamp(5.25rem, 10vw, 8.25rem);
-    height: clamp(19rem, 30vw, 25rem);
+    --ring-book-width: clamp(5.25rem, 9.2vw, 9.2rem);
+    height: clamp(19rem, 28vw, 25.5rem);
   }
   .folio-ui .hero-ring .ring-item,
   .folio-ui .hero-ring .ring-item .book-object {
