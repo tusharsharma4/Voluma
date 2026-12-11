@@ -41,11 +41,23 @@ export default function FallingBooks({ books, paused, frozen, onOpen }: {
     useEffect(() => {
         const element = canvas.current;
         if (!element) return;
+        let hasStarted = false;
+        let wasOut = false;
         const observer = new IntersectionObserver(([entry]) => {
             visible.current = entry.isIntersecting;
-            if (entry.isIntersecting) setStarted(true);
+            if (entry.isIntersecting) {
+                if (!hasStarted) {
+                    hasStarted = true;
+                    setStarted(true);
+                } else if (wasOut) {
+                    wasOut = false;
+                    setReplay((n) => n + 1);
+                }
+            } else if (hasStarted) {
+                wasOut = true;
+            }
             syncFrames.current();
-        }, { rootMargin: '260px 0px', threshold: 0.01 });
+        }, { rootMargin: '60px 0px', threshold: 0.01 });
         observer.observe(element);
         return () => observer.disconnect();
     }, []);
