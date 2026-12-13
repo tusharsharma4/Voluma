@@ -1,7 +1,9 @@
 [data-preview-source-hidden] { opacity: 0 !important; }
 
-html { scrollbar-gutter: stable; }
-html:has(.voluma-preview-dialog[open], .voluma-quick-dialog[open], [data-preview-reader-background]) { overflow: hidden; }
+html:has(.voluma-preview-dialog[open], .voluma-quick-dialog[open], [data-preview-reader-background]) {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
 
 .voluma-preview-dialog,
 .voluma-quick-dialog {
@@ -39,8 +41,10 @@ html:has(.voluma-preview-dialog[open], .voluma-quick-dialog[open], [data-preview
   overflow-x: hidden;
   overflow-y: auto;
   overflow-anchor: none;
-  scrollbar-gutter: stable;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
+.voluma-preview-dialog::-webkit-scrollbar { display: none; }
 
 .voluma-preview-dialog::backdrop { background: transparent; }
 .voluma-preview-backdrop { position: fixed; inset: 0; }

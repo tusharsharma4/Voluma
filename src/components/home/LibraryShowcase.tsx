@@ -36,7 +36,9 @@ export function LibraryShowcase({ books, shelfBooks, onOpen, onBrowse, paused }:
   const scene = useRef<HTMLDivElement>(null);
   const watermark = useRef<HTMLDivElement>(null);
   const tiltFrame = useRef<number | null>(null);
-  const pointer = useRef({ x: 0, y: 0 });
+  const boundsRef = useRef<DOMRect | null>(null);
+  const targetTilt = useRef({ x: 0, y: 0 });
+  const currentTilt = useRef({ x: 0, y: 0 });
   const [landed, setLanded] = useState(false);
   const shelfRows = [shelfBooks.slice(0, 4), shelfBooks.slice(4, 8)];
   useEffect(() => {
@@ -52,21 +54,44 @@ export function LibraryShowcase({ books, shelfBooks, onOpen, onBrowse, paused }:
     return () => observer.disconnect();
   }, [paused]);
 
+  function startShelfTracking(event: PointerEvent<HTMLDivElement>) {
+    if (paused || event.pointerType !== 'mouse' || !stage.current) return;
+    boundsRef.current = stage.current.getBoundingClientRect();
+    if (scene.current) scene.current.style.transition = 'none';
+    if (watermark.current) watermark.current.style.transition = 'none';
+  }
+
   function moveShelf(event: PointerEvent<HTMLDivElement>) {
-    if (paused || event.pointerType !== 'mouse') return;
-    pointer.current.x = event.clientX;
-    pointer.current.y = event.clientY;
+    if (paused || event.pointerType !== 'mouse' || !stage.current) return;
+    const bounds = boundsRef.current ?? (boundsRef.current = stage.current.getBoundingClientRect());
+    if (!bounds.width || !bounds.height) return;
+    targetTilt.current.x = Math.max(-0.5, Math.min(0.5, (event.clientX - bounds.left) / bounds.width - .5));
+    targetTilt.current.y = Math.max(-0.5, Math.min(0.5, (event.clientY - bounds.top) / bounds.height - .5));
     if (tiltFrame.current !== null) return;
 
-    tiltFrame.current = requestAnimationFrame(() => {
+    const step = () => {
       tiltFrame.current = null;
-      if (!stage.current || !scene.current || !watermark.current) return;
-      const bounds = stage.current.getBoundingClientRect();
-      const x = (pointer.current.x - bounds.left) / bounds.width - .5;
-      const y = (pointer.current.y - bounds.top) / bounds.height - .5;
-      scene.current.style.transform = `rotateX(${y * -5}deg) rotateY(${x * 7}deg)`;
-      watermark.current.style.transform = `translate(${x * -36}px, ${y * -22}px)`;
-    });
+      const shelf = scene.current;
+      const backdrop = watermark.current;
+      if (!shelf || !backdrop) return;
+      const dx = targetTilt.current.x - currentTilt.current.x;
+      const dy = targetTilt.current.y - currentTilt.current.y;
+      const settled = Math.abs(dx) < 0.0008 && Math.abs(dy) < 0.0008;
+      if (settled) {
+        currentTilt.current.x = targetTilt.current.x;
+        currentTilt.current.y = targetTilt.current.y;
+      } else {
+        currentTilt.current.x += dx * 0.18;
+        currentTilt.current.y += dy * 0.18;
+      }
+      const { x, y } = currentTilt.current;
+      shelf.style.transform = `translateZ(64px) scale(0.962) rotateX(${(y * -5).toFixed(3)}deg) rotateY(${(x * 7).toFixed(3)}deg)`;
+      backdrop.style.transform = `translate3d(${(x * -36).toFixed(2)}px, ${(y * -22).toFixed(2)}px, 0)`;
+      if (!settled) {
+        tiltFrame.current = requestAnimationFrame(step);
+      }
+    };
+    tiltFrame.current = requestAnimationFrame(step);
   }
 
   useEffect(() => {
@@ -75,13 +100,23 @@ export function LibraryShowcase({ books, shelfBooks, onOpen, onBrowse, paused }:
     const resetShelfTilt = () => {
       if (tiltFrame.current !== null) cancelAnimationFrame(tiltFrame.current);
       tiltFrame.current = null;
+      boundsRef.current = null;
+      targetTilt.current.x = 0;
+      targetTilt.current.y = 0;
+      currentTilt.current.x = 0;
+      currentTilt.current.y = 0;
+      shelf?.style.removeProperty('transition');
+      backdrop?.style.removeProperty('transition');
       shelf?.style.removeProperty('transform');
       backdrop?.style.removeProperty('transform');
     };
+    const clearBounds = () => { boundsRef.current = null; };
     const target = stage.current;
     target?.addEventListener('pointerleave', resetShelfTilt);
+    window.addEventListener('resize', clearBounds, { passive: true });
     return () => {
       target?.removeEventListener('pointerleave', resetShelfTilt);
+      window.removeEventListener('resize', clearBounds);
       resetShelfTilt();
     };
   }, [paused]);
@@ -91,6 +126,7 @@ export function LibraryShowcase({ books, shelfBooks, onOpen, onBrowse, paused }:
       <div
         className={`showcase-stage ${landed || paused ? 'landed' : ''}`}
         ref={stage}
+        onPointerEnter={startShelfTracking}
         onPointerMove={moveShelf}
       >
         <div ref={watermark} className="showcase-watermark" aria-hidden="true">

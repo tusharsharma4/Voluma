@@ -1369,19 +1369,22 @@
   text-align: center;
   pointer-events: none;
   user-select: none;
-  transform: translate(0, 0);
-  transition: transform .7s var(--ease);
+  transform: translate3d(0, 0, 0);
+  transition: transform 420ms var(--ease);
+  will-change: transform;
 }
 .folio-ui .showcase-watermark span:nth-child(even) {
   transform: translateX(-12%);
 }
 .folio-ui .shelf-scene {
   position: relative;
+  z-index: 2;
   width: min(1080px, 100%);
   height: 340px;
   transform-style: preserve-3d;
-  transform: rotateX(0deg) rotateY(0deg);
-  transition: transform .7s var(--ease);
+  transform: translateZ(64px) scale(0.962) rotateX(0deg) rotateY(0deg);
+  transition: transform 420ms var(--ease);
+  will-change: transform;
 }
 .folio-ui .shelf-books {
   position: absolute;
@@ -1424,15 +1427,11 @@
   transform: rotateY(0deg);
   box-shadow: 0 16px 20px -13px #291b1390;
   transition: transform 240ms var(--ease);
+  will-change: transform;
 }
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .folio-ui:not(.motion-paused) .shelf-book-trigger:hover .book-object {
     transform: translateY(-24px) translateZ(52px) rotateY(-16deg) rotateX(5deg);
-  }
-  .folio-ui:not(.motion-paused) .shelf-book-trigger:hover::before {
-    content: '';
-    position: absolute;
-    inset: -24px 0 0;
   }
   .folio-ui:not(.motion-paused) .shelf-books:has(.shelf-book-trigger:hover) .shelf-book-trigger:not(:hover) .book-object {
     transform: translateZ(-8px) rotateY(7deg);

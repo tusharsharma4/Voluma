@@ -573,15 +573,16 @@
   transform: none;
 }
 .folio-ui .scroll-progress {
-  position: absolute;
+  position: fixed;
+  top: 0;
   left: 0;
-  bottom: -1px;
   width: 100%;
-  height: 2px;
+  height: 2.5px;
   background: var(--red);
   transform-origin: left;
   transform: scaleX(0);
   pointer-events: none;
+  z-index: 9999;
 }
 .folio-ui .site-header nav {
   position: relative;
