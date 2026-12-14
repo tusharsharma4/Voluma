@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Search, X } from 'lucide-react';
 import { BOOK_GENRES, type BookGenre, type SortOption } from '../types/book';
+import { MobileGenrePicker } from './MobileGenrePicker';
 
 const SORT_OPTIONS: ReadonlyArray<{ value: SortOption; label: string }> = [
   { value: 'popular', label: 'Most Popular' },
@@ -79,14 +80,7 @@ export function FilterBar({
             </button>
           ))}
         </nav>
-        <label className="voluma-mobile-genres">
-          <span className="sr-only">Filter by genre</span>
-          <select value={selectedGenre} onChange={(event) => onSelectGenre(genres.find((genre) => genre === event.target.value) ?? 'All')}>
-            {genres.map((genre) => (
-              <option key={genre} value={genre}>{genre === 'All' ? 'All books' : genre}</option>
-            ))}
-          </select>
-        </label>
+        <MobileGenrePicker selectedGenre={selectedGenre} onSelectGenre={onSelectGenre} />
         <div className="voluma-inline-search">
           <div id="catalog-search" className={`voluma-inline-search-box ${showSearch ? 'open' : ''}`} aria-hidden={!showSearch}>
             <div className="voluma-inline-search-inner">

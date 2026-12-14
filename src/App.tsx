@@ -29,6 +29,7 @@ import { DiscoverBooks } from './components/home/DiscoverBooks';
 import { HomeMotion } from './components/home/HomeMotion';
 import { HomeMarquee } from './components/home/HomeMarquee';
 import { LibraryShowcase, ReadingRoom } from './components/home/LibraryShowcase';
+import { MobileGenrePicker } from './components/MobileGenrePicker';
 import { SiteFooter } from './components/SiteFooter';
 import { useAuth } from './context/AuthContext';
 import { CUSTOM_BOOKS } from './data/customBooks';
@@ -1352,20 +1353,9 @@ export default function App() {
                   </button>
                 ))}
               </div>
-              <label className="voluma-mobile-genres">
-                <span className="sr-only">Browse by genre</span>
-                <select
-                  value=""
-                  onChange={(event) => {
-                    const genre = BOOK_GENRES.find((entry) => entry === event.target.value) ?? 'All';
-                    updateLibraryParams({ tab: 'all-books', genre, subject: '', q: '' });
-                  }}
-                >
-                  <option value="" disabled>Browse by genre</option>
-                  <option value="All">All books</option>
-                  {BOOK_GENRES.map((genre) => <option key={genre} value={genre}>{genre}</option>)}
-                </select>
-              </label>
+              <MobileGenrePicker
+                onSelectGenre={(genre) => updateLibraryParams({ tab: 'all-books', genre, subject: '', q: '' })}
+              />
             </div>
             <div className="flex flex-col gap-10 pb-6">
             {allCurrentlyReadingBooks.length > 0 && (

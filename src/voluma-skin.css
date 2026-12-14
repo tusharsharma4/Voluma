@@ -201,25 +201,22 @@ html.dark {
 .folio-ui .voluma-home .discover { padding-bottom: clamp(1.5rem, 3vw, 2.5rem); }
 .folio-ui .voluma-home-shelves { padding-top: 0; }
 
-.folio-ui .voluma-wall-shelf-scroll {
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-}
-
 .folio-ui .voluma-wall-shelf {
   --shelf-caption: 3.65rem;
+  --shelf-gutter: clamp(2.5rem, 4vw, 4rem);
   --wood-top: #bf9363;
   --wood-edge: #8a6040;
   --wood-shadow: #3d281e63;
   --chain-metal: #665749;
   --chain-highlight: #bcaa91;
+  --chain-lean: 11deg;
+  --chain-scale: 1;
   position: relative;
   isolation: isolate;
   display: grid;
   grid-template-columns: repeat(var(--wall-shelf-columns), minmax(0, 1fr));
   gap: clamp(.65rem, 2.4vw, 2.5rem);
-  min-width: calc(var(--wall-shelf-columns) * 7.4rem + 5rem);
-  padding: clamp(1.7rem, 4vw, 3.4rem) clamp(2.5rem, 4vw, 4rem) .6rem;
+  padding: clamp(1.7rem, 4vw, 3.4rem) var(--shelf-gutter) .6rem;
 }
 
 .dark .folio-ui .voluma-wall-shelf {
@@ -230,8 +227,19 @@ html.dark {
   --chain-highlight: #e0c9a9;
 }
 
-.folio-ui .voluma-wall-shelf::before,
-.folio-ui .voluma-wall-shelf::after {
+.folio-ui .voluma-wall-shelf-board {
+  position: absolute;
+  grid-column: 1 / -1;
+  inset: 0 calc(-1 * var(--shelf-gutter)) -.6rem;
+  pointer-events: none;
+}
+
+.folio-ui .voluma-wall-shelf-board ~ .voluma-wall-shelf-board {
+  display: none;
+}
+
+.folio-ui .voluma-wall-shelf-board::before,
+.folio-ui .voluma-wall-shelf-board::after {
   position: absolute;
   inset-inline: .55rem;
   z-index: -1;
@@ -239,7 +247,7 @@ html.dark {
   content: '';
 }
 
-.folio-ui .voluma-wall-shelf::before {
+.folio-ui .voluma-wall-shelf-board::before {
   bottom: calc(var(--shelf-caption) + .15rem);
   height: .85rem;
   clip-path: polygon(.65rem 0, calc(100% - .65rem) 0, 100% 100%, 0 100%);
@@ -249,7 +257,7 @@ html.dark {
     var(--wood-top);
 }
 
-.folio-ui .voluma-wall-shelf::after {
+.folio-ui .voluma-wall-shelf-board::after {
   bottom: calc(var(--shelf-caption) - .35rem);
   height: .5rem;
   border-top: 1px solid #ffefb86b;
@@ -285,7 +293,7 @@ html.dark {
   display: grid;
   justify-items: center;
   width: 8px;
-  transform: rotate(20deg);
+  transform: rotate(var(--chain-lean)) scale(var(--chain-scale));
   transform-origin: center bottom;
   filter: drop-shadow(1px 2px 1px var(--wood-shadow));
 }
@@ -310,7 +318,7 @@ html.dark {
   height: 17px;
   border: 1px solid var(--chain-metal);
   border-radius: 4px 4px 3px 3px;
-  transform: rotate(-20deg);
+  transform: rotate(calc(-1 * var(--chain-lean)));
   background:
     radial-gradient(circle at 50% 25%, var(--chain-metal) 1px, var(--chain-highlight) 1.5px, transparent 2px),
     radial-gradient(circle at 50% 74%, var(--paper) 1.5px, var(--chain-metal) 2px, transparent 3px),
@@ -337,6 +345,28 @@ html.dark {
 .folio-ui .voluma-wall-shelf a:focus-visible .book-object {
   outline: 2px solid var(--accent-ink);
   outline-offset: 4px;
+}
+@media (max-width: 56rem) {
+  .folio-ui .voluma-wall-shelf {
+    --shelf-caption: 4.5rem;
+    --shelf-gutter: clamp(2.1rem, 6vw, 2.5rem);
+    --chain-lean: 8deg;
+    --chain-scale: .6;
+    grid-template-columns: repeat(var(--wall-shelf-compact-columns), minmax(0, 144px));
+    justify-content: center;
+    gap: 1rem clamp(.5rem, 4vw, 2rem);
+    padding-top: .5rem;
+  }
+  .folio-ui .voluma-wall-shelf-board ~ .voluma-wall-shelf-board { display: block; }
+  .folio-ui .voluma-wall-shelf a > div:last-child { padding-top: 1rem; }
+  .folio-ui .voluma-wall-shelf a > div:last-child p:first-child {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.2;
+  }
 }
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .folio-ui .voluma-wall-shelf a:hover .book-object {
@@ -804,24 +834,49 @@ html.dark {
   .folio-ui .voluma-home .hero { min-height: 0; padding-bottom: 1.25rem; }
   .folio-ui .hero-copy { padding: clamp(1.5rem, 6vw, 3rem) 1rem 0; }
   .folio-ui .hero .eyebrow { font-size: .625rem; }
-  .folio-ui .hero-script { margin: 1rem 0 .05rem; font-size: clamp(1.9rem, 7.5vw, 3rem); }
-  .folio-ui .hero h1 { font-size: clamp(2.6rem, 11vw, 5rem); line-height: .98; text-wrap: balance; }
+  .folio-ui .hero-script { margin: 1rem 0 .05rem; font-size: clamp(2rem, 8.5vw, 3.25rem); }
+  .folio-ui .hero h1 { font-size: clamp(2.8rem, 12.5vw, 5.4rem); line-height: .98; text-wrap: balance; }
   .folio-ui .hero-description { max-width: 36ch; margin: .9rem auto 1rem; color: var(--muted); font-size: .9rem; line-height: 1.55; }
   .folio-ui .hero-description br { display: none; }
   .folio-ui .hero-ctas { flex-wrap: wrap; gap: .45rem .85rem; }
   .folio-ui .hero-ctas :is(.button, .underlined) { min-height: 44px; font-size: .75rem; gap: .45rem; }
   .folio-ui .hero-ring {
-    --ring-book-width: clamp(2.4rem, 11vw, 4.75rem);
-    height: clamp(8.75rem, 36vw, 15rem);
-    margin-top: .75rem;
+    --ring-book-width: clamp(2.6rem, 13vw, 5.4rem);
+    --ring-book-height: calc(var(--ring-book-width) * 1.5);
+    height: clamp(10.5rem, 43vw, 17rem);
+    margin-top: 1rem;
   }
   .folio-ui .hero-ring .ring-item,
   .folio-ui .hero-ring .ring-item .book-object {
     width: var(--ring-book-width);
-    height: calc(var(--ring-book-width) * 1.5);
+    height: var(--ring-book-height);
   }
   .folio-ui .hero-ring .ring-item { left: calc(var(--ring-book-width) * -.5); }
-  .folio-ui .hero-ring-track { top: clamp(.8rem, 4vw, 2rem); }
+  .folio-ui .hero-ring .ring-item .book-object { --depth: clamp(.42rem, 2.4vw, .8rem); }
+  .folio-ui .hero-ring .book-back {
+    gap: 2px;
+    padding: clamp(3px, 1vw, 7px);
+    background: color-mix(in srgb, var(--book-color) 68%, #211d17);
+  }
+  .folio-ui .hero-ring .book-back > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 5;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-size: clamp(6px, 1.7vw, 10px);
+    line-height: 1.12;
+    letter-spacing: .02em;
+    color: #fff8e8;
+    mix-blend-mode: normal;
+    opacity: 1;
+  }
+  .folio-ui .hero-ring .book-back > b {
+    font-size: clamp(8px, 2vw, 13px);
+    line-height: 1;
+  }
+  .folio-ui .hero-ring .book-back::after { opacity: calc((1 - var(--f, 1)) * .27); }
+  .folio-ui .hero-ring-track { top: clamp(1.15rem, 5vw, 2.4rem); }
   .folio-ui .hero-ring-floor { top: 59%; height: 35%; }
   .folio-ui .hero-bottom { position: static; margin: .4rem 1rem 0; justify-content: center; text-align: center; }
   .folio-ui .hero-bottom .underlined { max-width: 100%; font-size: .78rem; text-wrap: balance; }
@@ -834,17 +889,38 @@ html.dark {
     margin-bottom: 1rem;
   }
   .folio-ui .voluma-home-shelves .voluma-mobile-genres { width: 100%; }
-  .folio-ui :is(.voluma-mobile-genres, .voluma-catalog-sort) select {
+  .folio-ui .voluma-mobile-genres .voluma-sort-trigger {
     width: 100%;
-    min-height: 44px;
-    border: 1px solid var(--line);
-    border-radius: .3rem;
-    padding-inline: .6rem;
-    background: var(--surface);
-    color: var(--ink);
-    font-size: 1rem;
-    letter-spacing: normal;
+    justify-content: space-between;
+    gap: .3rem;
   }
+  .folio-ui .voluma-mobile-genres .voluma-sort-trigger span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .folio-ui .voluma-mobile-genres .voluma-sort-trigger svg { flex: none; }
+  .folio-ui .voluma-mobile-genres .voluma-sort-trigger[aria-expanded="true"] { background: var(--surface-muted); }
+  .folio-ui .voluma-home-shelves .voluma-mobile-genres .voluma-sort-trigger { font: 500 1.15rem/1 var(--serif); }
+  .folio-ui .voluma-genre-menu {
+    inset-inline: 0 auto;
+    width: min(17rem, 80vw);
+    min-width: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    transform-origin: top left;
+  }
+  .folio-ui .voluma-genre-menu[data-above] {
+    top: auto;
+    bottom: calc(100% + .4rem);
+    transform-origin: bottom left;
+  }
+  .folio-ui .voluma-genre-menu .voluma-sort-option { min-height: 44px; gap: .3rem; overflow-wrap: anywhere; }
+  .folio-ui .voluma-genre-menu .voluma-sort-option svg { flex: none; }
   .folio-ui .voluma-collection-filters {
     display: grid;
     grid-template-columns: minmax(0, 1fr) max-content 2.75rem;

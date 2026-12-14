@@ -77,7 +77,7 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
     const positionItems = (width: number) => {
       const compact = window.matchMedia('(max-width: 760px)').matches;
       const nextRadius = compact
-        ? width * .425
+        ? width * .48
         : Math.max(width < 700 ? 210 : 300, Math.min(520, width * .34));
       if (nextRadius === radius) return;
       radius = nextRadius;

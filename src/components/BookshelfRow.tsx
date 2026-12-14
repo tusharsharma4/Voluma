@@ -189,6 +189,8 @@ interface BookshelfRowProps {
   onRemoveBook?: (bookId: number) => void;
 }
 
+const compactWallShelfColumns = 3;
+
 export function BookshelfRow({
   title,
   subtitle,
@@ -241,7 +243,7 @@ export function BookshelfRow({
 
         <div className="flex flex-wrap items-center gap-3">
           {filterChips && filterChips.length > 0 && onSelectChip && (
-            <div className="inline-flex items-center rounded-full bg-[#f1ede7] p-1 dark:bg-[#28241f]">
+            <div className="inline-flex flex-wrap items-center rounded-full bg-[#f1ede7] p-1 dark:bg-[#28241f]">
               {filterChips.map((chip) => {
                 const isActive = activeChip === chip;
                 return (
@@ -276,21 +278,26 @@ export function BookshelfRow({
       </div>
 
       {wallMounted ? (
-        <div className="voluma-wall-shelf-scroll">
-          <div
-            className="voluma-wall-shelf"
-            style={{ '--wall-shelf-columns': Math.max(3, books.length) } as CSSProperties}
-          >
-            {['start', 'end'].map((side) => (
-              <span className="voluma-shelf-chain" data-side={side} key={side} aria-hidden="true">
-                <span className="voluma-shelf-chain-run">
-                  <span className="voluma-shelf-chain-anchor" />
-                  {Array.from({ length: 11 }, (_, index) => <i key={index} />)}
+        <div
+          className="voluma-wall-shelf"
+          style={{
+            '--wall-shelf-columns': Math.max(compactWallShelfColumns, books.length),
+            '--wall-shelf-compact-columns': compactWallShelfColumns,
+          } as CSSProperties}
+        >
+          {bookItems}
+          {Array.from({ length: Math.ceil(books.length / compactWallShelfColumns) }, (_, row) => (
+            <div key={row} className="voluma-wall-shelf-board" style={{ gridRow: `${row + 1} / span 1` }} aria-hidden="true">
+              {['start', 'end'].map((side) => (
+                <span className="voluma-shelf-chain" data-side={side} key={side}>
+                  <span className="voluma-shelf-chain-run">
+                    <span className="voluma-shelf-chain-anchor" />
+                    {Array.from({ length: 11 }, (_, index) => <i key={index} />)}
+                  </span>
                 </span>
-              </span>
-            ))}
-            {bookItems}
-          </div>
+              ))}
+            </div>
+          ))}
         </div>
       ) : (
       <div className="relative pt-1">
