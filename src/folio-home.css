@@ -1339,12 +1339,13 @@
   padding: 0 0 96px;
 }
 .folio-ui .showcase-stage {
-  --showcase-board-height: 2.65rem;
+  --showcase-board-height: 2.35rem;
   --showcase-board-top: 1.35rem;
-  --showcase-board-rise: 3.5rem;
-  --showcase-oak-top: #d0a775;
-  --showcase-oak-face: #a8794e;
-  --showcase-oak-shadow: #775137;
+  --showcase-board-rise: 3.8rem;
+  --showcase-oak-top: #b58758;
+  --showcase-oak-face: #8c5e3c;
+  --showcase-oak-shadow: #5d3b29;
+  --showcase-hardware: #594737;
   position: relative;
   overflow: hidden;
   background: radial-gradient(ellipse at 50% 18%, var(--surface), transparent 68%), var(--surface-muted);
@@ -1425,7 +1426,7 @@
   aspect-ratio: 2/3;
   pointer-events: none;
   transform: rotateY(0deg);
-  box-shadow: 0 16px 20px -13px #291b1390;
+  box-shadow: 0 5px 8px -5px #211a14b3, 0 12px 18px -12px #211a1466;
   transition: transform 240ms var(--ease);
   will-change: transform;
 }
@@ -1496,10 +1497,12 @@
   top: 0;
   height: var(--showcase-board-top);
   background:
-    linear-gradient(90deg, #311b1226, transparent 20%, transparent 80%, #311b1226),
-    linear-gradient(180deg, #3a251b5c, transparent 58%, #fff3d433),
+    linear-gradient(180deg, #35201366, transparent 54%, #ffe1ae38),
+    radial-gradient(ellipse at 18% 0%, transparent 35%, #46281333 37%, transparent 42%),
+    radial-gradient(ellipse at 67% 95%, transparent 43%, #46281329 45%, transparent 50%),
+    repeating-linear-gradient(179deg, transparent 0 5px, #46281322 5px 6px, transparent 6px 11px),
     var(--showcase-oak-top);
-  clip-path: polygon(2.5% 0,97.5% 0,100% 100%,0 100%);
+  clip-path: polygon(1.8% 0,98.2% 0,100% 100%,0 100%);
 }
 .folio-ui .shelf-front {
   position: absolute;
@@ -1507,38 +1510,39 @@
   right: 0;
   top: var(--showcase-board-top);
   bottom: 0;
-  background: linear-gradient(180deg, var(--showcase-oak-face), var(--showcase-oak-shadow));
+  background: linear-gradient(var(--showcase-oak-face) 40%, var(--showcase-oak-shadow));
   border-radius: 0 0 2px 2px;
-  box-shadow: 0 .9rem 1.15rem -.65rem #28170eb3, inset 0 1px #fff1d34d;
+  box-shadow: 0 .8rem 1rem -.55rem #211a1473, inset 0 1px #fff7e04d, inset 0 -1px #211a1440;
 }
 .folio-ui .shelf-brackets {
   position: absolute;
   left: 12%;
   right: 12%;
-  bottom: .5rem;
-  height: 3rem;
+  top: 100%;
   display: flex;
   justify-content: space-between;
   pointer-events: none;
 }
 .folio-ui .shelf-brackets i {
   position: relative;
-  width: 1.1rem;
-  height: 3rem;
-  background: linear-gradient(90deg, var(--showcase-oak-shadow), var(--showcase-oak-face));
-  border-radius: 0 0 .2rem .2rem;
-  box-shadow: .35rem .65rem .85rem -.5rem #28170e8c;
+  width: .55rem;
+  height: 2rem;
+  background:
+    radial-gradient(circle at 50% 78%, #b3a48d 0 1px, #30291f 1px 1.7px, transparent 1.8px),
+    linear-gradient(90deg, #211a144d, transparent 45%, #211a1426),
+    var(--showcase-hardware);
+  border-radius: 0 0 .15rem .15rem;
+  box-shadow: .2rem .25rem .35rem #211a1438;
 }
 .folio-ui .shelf-brackets i::after {
   content: '';
   position: absolute;
   top: 0;
-  left: 1.1rem;
+  left: calc(100% - 1px);
   width: 1.5rem;
-  height: 2.2rem;
-  background: linear-gradient(135deg, var(--showcase-oak-face), var(--showcase-oak-shadow));
+  height: 1.7rem;
+  background: linear-gradient(155deg, #211a1466, transparent 72%), var(--showcase-hardware);
   clip-path: polygon(0 0,100% 0,0 100%);
-  opacity: .95;
 }
 .folio-ui .showcase-copy {
   position: relative;
@@ -1816,10 +1820,11 @@
     display: block;
     bottom: 0;
   }
-  .folio-ui .shelf-board-wide,
-  .folio-ui .shelf-brackets {
-    display: none;
-  }
+  .folio-ui .shelf-board-wide { display: none; }
+  .folio-ui .shelf-board-compact .shelf-brackets i { width: .35rem; height: .75rem; }
+  .folio-ui .shelf-board-compact .shelf-brackets i::after { width: .5rem; height: .65rem; }
+  .folio-ui .shelf-board-compact .shelf-brackets i:nth-child(2),
+  .folio-ui .shelf-board-compact .shelf-brackets i:nth-child(3) { display: none; }
   .folio-ui .showcase-copy { margin-top: 1.5rem; }
   .folio-ui .promo-grid {
     grid-template-columns: 1fr;

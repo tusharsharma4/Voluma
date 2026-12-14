@@ -27,6 +27,7 @@ function ShowcaseShelfBoard({ compact = false }: { compact?: boolean }) {
     <div className={`shelf-board ${compact ? 'shelf-board-compact' : 'shelf-board-wide'}`} aria-hidden="true">
       <span className="shelf-top" />
       <span className="shelf-front" />
+      <div className="shelf-brackets"><i /><i /><i /><i /></div>
     </div>
   );
 }
@@ -130,7 +131,7 @@ export function LibraryShowcase({ books, shelfBooks, onOpen, onBrowse, paused }:
         onPointerMove={moveShelf}
       >
         <div ref={watermark} className="showcase-watermark" aria-hidden="true">
-          {[0, 1, 2, 3].map((row) => <span key={row}>OPEN SHELVES OPEN SHELVES</span>)}
+          {[0, 1, 2, 3].map((row) => <span key={row}>HARRY POTTER HARRY POTTER</span>)}
         </div>
         <div ref={scene} className="shelf-scene">
           <div className="shelf-books" style={{ '--showcase-book-count': shelfBooks.length } as CSSProperties}>
@@ -161,7 +162,6 @@ export function LibraryShowcase({ books, shelfBooks, onOpen, onBrowse, paused }:
             ))}
           </div>
           <ShowcaseShelfBoard />
-          <div className="shelf-brackets" aria-hidden="true"><i /><i /><i /><i /></div>
         </div>
         <div className="showcase-copy">
           <span className="showcase-kicker">From the library shelves</span>
