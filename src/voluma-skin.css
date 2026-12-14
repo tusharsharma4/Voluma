@@ -200,6 +200,149 @@ html.dark {
 .folio-ui .hero-bottom .underlined { text-transform: none; font-size: .82rem; letter-spacing: 0; }
 .folio-ui .voluma-home .discover { padding-bottom: clamp(1.5rem, 3vw, 2.5rem); }
 .folio-ui .voluma-home-shelves { padding-top: 0; }
+
+.folio-ui .voluma-wall-shelf-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.folio-ui .voluma-wall-shelf {
+  --shelf-caption: 3.65rem;
+  --wood-top: #bf9363;
+  --wood-edge: #8a6040;
+  --wood-shadow: #3d281e63;
+  --chain-metal: #665749;
+  --chain-highlight: #bcaa91;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(var(--wall-shelf-columns), minmax(0, 1fr));
+  gap: clamp(.65rem, 2.4vw, 2.5rem);
+  min-width: calc(var(--wall-shelf-columns) * 7.4rem + 5rem);
+  padding: clamp(1.7rem, 4vw, 3.4rem) clamp(2.5rem, 4vw, 4rem) .6rem;
+}
+
+.dark .folio-ui .voluma-wall-shelf {
+  --wood-top: #886347;
+  --wood-edge: #563922;
+  --wood-shadow: #0008;
+  --chain-metal: #a89a86;
+  --chain-highlight: #e0c9a9;
+}
+
+.folio-ui .voluma-wall-shelf::before,
+.folio-ui .voluma-wall-shelf::after {
+  position: absolute;
+  inset-inline: .55rem;
+  z-index: -1;
+  pointer-events: none;
+  content: '';
+}
+
+.folio-ui .voluma-wall-shelf::before {
+  bottom: calc(var(--shelf-caption) + .15rem);
+  height: .85rem;
+  clip-path: polygon(.65rem 0, calc(100% - .65rem) 0, 100% 100%, 0 100%);
+  background:
+    repeating-linear-gradient(178deg, #47281224 0 1px, transparent 1px 5px),
+    linear-gradient(#3720134d, #fff0 65%, #ffedbf54),
+    var(--wood-top);
+}
+
+.folio-ui .voluma-wall-shelf::after {
+  bottom: calc(var(--shelf-caption) - .35rem);
+  height: .5rem;
+  border-top: 1px solid #ffefb86b;
+  background: linear-gradient(#fff1 0%, #1b0d083d 100%), var(--wood-edge);
+  box-shadow: 0 .4rem .6rem var(--wood-shadow);
+}
+
+.folio-ui .voluma-shelf-chain {
+  position: absolute;
+  z-index: 1;
+  left: .9rem;
+  bottom: calc(var(--shelf-caption) + .12rem);
+  width: .88rem;
+  height: .34rem;
+  border: 1px solid var(--chain-metal);
+  border-radius: .14rem;
+  background:
+    radial-gradient(circle at 20% 50%, var(--chain-metal) 1px, transparent 1.5px),
+    radial-gradient(circle at 80% 50%, var(--chain-metal) 1px, transparent 1.5px),
+    linear-gradient(var(--chain-highlight), var(--chain-metal));
+  box-shadow: 0 2px 2px var(--wood-shadow);
+  pointer-events: none;
+}
+.folio-ui .voluma-shelf-chain[data-side="end"] {
+  left: auto;
+  right: .9rem;
+  transform: scaleX(-1);
+}
+.folio-ui .voluma-shelf-chain-run {
+  position: absolute;
+  bottom: 2px;
+  left: calc(50% - 4px);
+  display: grid;
+  justify-items: center;
+  width: 8px;
+  transform: rotate(20deg);
+  transform-origin: center bottom;
+  filter: drop-shadow(1px 2px 1px var(--wood-shadow));
+}
+.folio-ui .voluma-shelf-chain-run i {
+  box-sizing: border-box;
+  width: 7px;
+  height: 8px;
+  border: 1.5px solid var(--chain-metal);
+  border-top-color: var(--chain-highlight);
+  border-radius: 50%;
+}
+.folio-ui .voluma-shelf-chain-run i + i { margin-top: -2px; }
+.folio-ui .voluma-shelf-chain-run i:nth-of-type(even) {
+  width: 3px;
+  background: linear-gradient(90deg, var(--chain-metal), var(--chain-highlight), var(--chain-metal));
+}
+.folio-ui .voluma-shelf-chain-anchor {
+  position: absolute;
+  z-index: -1;
+  inset: -9px auto auto -2px;
+  width: 12px;
+  height: 17px;
+  border: 1px solid var(--chain-metal);
+  border-radius: 4px 4px 3px 3px;
+  transform: rotate(-20deg);
+  background:
+    radial-gradient(circle at 50% 25%, var(--chain-metal) 1px, var(--chain-highlight) 1.5px, transparent 2px),
+    radial-gradient(circle at 50% 74%, var(--paper) 1.5px, var(--chain-metal) 2px, transparent 3px),
+    linear-gradient(135deg, var(--chain-highlight), var(--chain-metal));
+}
+.folio-ui .voluma-wall-shelf .voluma-shelf-book-stage {
+  margin-bottom: 0;
+  perspective: 950px;
+}
+.folio-ui .voluma-wall-shelf .book-object {
+  transform: rotateY(-17deg);
+  transform-origin: center bottom;
+}
+.folio-ui .voluma-wall-shelf .voluma-shelf-book-stage::before {
+  inset: auto -6% -.36rem;
+  background: radial-gradient(ellipse, #29190db5, #29190d38 53%, transparent 73%);
+}
+.folio-ui .voluma-wall-shelf a > div:last-child {
+  box-sizing: border-box;
+  margin-top: 0;
+  height: var(--shelf-caption);
+  padding-top: 1.15rem;
+}
+.folio-ui .voluma-wall-shelf a:focus-visible .book-object {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 4px;
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .folio-ui .voluma-wall-shelf a:hover .book-object {
+    transform: translateY(-.24rem) rotateY(-3deg);
+  }
+}
 .folio-ui .voluma-home .collection-tools { margin-bottom: 1.75rem; }
 .folio-ui .voluma-home .genre-tabs { display: flex; flex-wrap: wrap; }
 .folio-ui .falling-books-placeholder { height: clamp(15rem, 24vw, 25rem); }

@@ -175,7 +175,7 @@ const GENRE_TO_SUBJECT: Record<BookGenre, string> = {
   Nonfiction: 'nonfiction',
 };
 
-const NONFICTION_FILTERS = ['All', 'Nonfiction', 'Philosophy', 'History'] as const;
+const NONFICTION_FILTERS = ['All', 'History', 'Philosophy', 'Nonfiction'] as const;
 type NonfictionFilter = (typeof NONFICTION_FILTERS)[number];
 
 function parseGenreParam(raw: string | null): GenreFilter {
@@ -1383,6 +1383,7 @@ export default function App() {
               title="Essential Classics"
               subtitle="Masterpieces of literature preserved in archival format"
               books={essentialClassicsShelf}
+              wallMounted
               compact
               onSelectBook={(book) => cacheArchiveBook(book)}
             />
@@ -1394,6 +1395,7 @@ export default function App() {
               activeChip={nonfictionFilter}
               onSelectChip={(chip) => setNonfictionFilter(chip as NonfictionFilter)}
               books={nonfictionShelf}
+              wallMounted
               compact
               onSelectBook={cacheArchiveBook}
             />
@@ -1404,6 +1406,7 @@ export default function App() {
               actionLabel="Explore Adventure"
               onAction={() => updateLibraryParams({ tab: 'all-books', genre: 'Adventure' })}
               books={adventureFantasyShelf}
+              wallMounted
               compact
               onSelectBook={(book) => cacheArchiveBook(book)}
             />

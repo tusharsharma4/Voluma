@@ -25,9 +25,10 @@ function ShelfBookItem({
   onToggleSave,
   compact = false,
   dimensional = false,
+  showCaption = false,
   onSelectBook,
   onRemoveBook,
-}: ShelfBookCardProps & { compact?: boolean; dimensional?: boolean }) {
+}: ShelfBookCardProps & { compact?: boolean; dimensional?: boolean; showCaption?: boolean }) {
   const [coverFailed, setCoverFailed] = useState(false);
   const showImage = Boolean(book.coverUrl) && !coverFailed;
   const openPreview = useBookPreviewLink(book, onSelectBook);
@@ -87,7 +88,7 @@ function ShelfBookItem({
         </div>
         )}
 
-        {dimensional ? (
+        {dimensional && !showCaption ? (
           <div className="shelf-tag voluma-catalog-book-tag" aria-hidden="true">
             <b>{book.title}</b>
             <small>{book.author}</small>
@@ -183,6 +184,7 @@ interface BookshelfRowProps {
   badgeByBookId?: Readonly<Record<number, string>>;
   progressMap?: Readonly<Record<string, LastReadProgress>>;
   compact?: boolean;
+  wallMounted?: boolean;
   onSelectBook?: (book: BookEntry) => void;
   onRemoveBook?: (bookId: number) => void;
 }
@@ -200,10 +202,23 @@ export function BookshelfRow({
   badgeByBookId,
   progressMap,
   compact = false,
+  wallMounted = false,
   onSelectBook,
   onRemoveBook,
 }: BookshelfRowProps) {
   if (books.length === 0) return null;
+  const bookItems = books.map((book) => (
+    <ShelfBookItem
+      key={book.id}
+      book={book}
+      badge={badgeByBookId?.[book.id] ?? (!wallMounted && book.id > 0 ? '3D' : undefined)}
+      compact={compact}
+      dimensional={wallMounted}
+      showCaption={wallMounted}
+      onSelectBook={onSelectBook}
+      onRemoveBook={onRemoveBook}
+    />
+  ));
 
   return (
     <section className="w-full">
@@ -260,22 +275,30 @@ export function BookshelfRow({
         </div>
       </div>
 
-      {/* Standing Books + Physical Light Oak Ledge */}
+      {wallMounted ? (
+        <div className="voluma-wall-shelf-scroll">
+          <div
+            className="voluma-wall-shelf"
+            style={{ '--wall-shelf-columns': Math.max(3, books.length) } as CSSProperties}
+          >
+            {['start', 'end'].map((side) => (
+              <span className="voluma-shelf-chain" data-side={side} key={side} aria-hidden="true">
+                <span className="voluma-shelf-chain-run">
+                  <span className="voluma-shelf-chain-anchor" />
+                  {Array.from({ length: 11 }, (_, index) => <i key={index} />)}
+                </span>
+              </span>
+            ))}
+            {bookItems}
+          </div>
+        </div>
+      ) : (
       <div className="relative pt-1">
         <div
           className={`relative z-10 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 ${compact ? 'gap-4 px-2 sm:gap-5 sm:px-4 lg:px-6' : 'gap-5 px-3 sm:gap-6 sm:px-6 lg:px-8'
             }`}
         >
-          {books.map((book) => (
-            <ShelfBookItem
-              key={book.id}
-              book={book}
-              badge={badgeByBookId?.[book.id] ?? (book.id > 0 ? '3D' : undefined)}
-              compact={compact}
-              onSelectBook={onSelectBook}
-              onRemoveBook={onRemoveBook}
-            />
-          ))}
+          {bookItems}
         </div>
 
         {/* Light Oak Shelf Ledge */}
@@ -317,6 +340,7 @@ export function BookshelfRow({
           <div className={`${compact ? 'h-4' : 'h-6'} w-full bg-gradient-to-b from-black/15 to-transparent dark:from-black/45`} />
         </div>
       </div>
+      )}
     </section>
   );
 }
