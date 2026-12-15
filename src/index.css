@@ -64,6 +64,23 @@
   }
 }
 
+.voluma-restore-status { display: none; }
+
+html[data-restoring-scroll] #root,
+.voluma-quick-prose[data-restoring-scroll] > :not(.voluma-restore-status) {
+  visibility: hidden;
+}
+
+html[data-restoring-scroll] body > .voluma-restore-status,
+.voluma-quick-prose[data-restoring-scroll] > .voluma-restore-status {
+  display: block;
+  position: fixed;
+  inset: 50% 0 auto;
+  margin: 0;
+  text-align: center;
+  pointer-events: none;
+}
+
 /* Apply the palette in one paint, then restore normal interface transitions. */
 html.theme-switching,
 html.theme-switching *,

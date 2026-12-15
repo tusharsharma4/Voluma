@@ -203,6 +203,17 @@ export function BookReaderModal({
   onClose,
 }: BookReaderModalProps) {
   const storedPrefs = useMemo(() => readFlipbookPrefs(), []);
+  const soundEnabled = book.flipbookConfig?.enableSound !== false;
+  useEffect(() => {
+    if (soundEnabled) pageRustleAudio.preload();
+    return () => pageRustleAudio.stop();
+  }, [book.id, soundEnabled]);
+  const unlockPageSound = useCallback(() => {
+    if (soundEnabled) pageRustleAudio.unlock();
+  }, [soundEnabled]);
+  const playPageSound = useCallback((availableSeconds?: number) => {
+    if (soundEnabled) pageRustleAudio.playFlip(availableSeconds);
+  }, [soundEnabled]);
   const ambience = useSyncExternalStore(subscribeAmbience, getAmbienceState, getAmbienceState);
   const [loadedBook, setLoadedBook] = useState<LoadedBook | null>(
     () => initialLoadedBook ?? getCachedBook(book.id) ?? null
@@ -508,12 +519,7 @@ export function BookReaderModal({
       setSliderPreviewSpread(null);
       setIsClosedCover(false);
       setJumpNonce((n) => n + 1);
-      setCurrentSpread((prev) => {
-        if (prev !== clamped) {
-          pageRustleAudio.playFlip(clamped > prev ? 'forward' : 'backward');
-        }
-        return clamped;
-      });
+      setCurrentSpread(clamped);
     },
     [totalSpreads]
   );
@@ -528,38 +534,26 @@ export function BookReaderModal({
     if (!loadedBook) return;
     if (isClosedCover) {
       setIsClosedCover(false);
-      pageRustleAudio.playFlip('forward');
       return;
     }
-    setCurrentSpread((prev) => {
-      if (prev >= totalSpreads - 1) return prev;
-      pageRustleAudio.playFlip('forward');
-      return prev + 1;
-    });
+    setCurrentSpread((prev) => prev >= totalSpreads - 1 ? prev : prev + 1);
   }, [loadedBook, isClosedCover, totalSpreads]);
 
   const handleFlipPrev = useCallback(() => {
     if (!loadedBook || isClosedCover) return;
     if (currentSpread <= 0) {
       setIsClosedCover(true);
-      pageRustleAudio.playFlip('backward');
       return;
     }
-    setCurrentSpread((prev) => {
-      if (prev <= 0) return prev;
-      pageRustleAudio.playFlip('backward');
-      return prev - 1;
-    });
+    setCurrentSpread((prev) => Math.max(0, prev - 1));
   }, [loadedBook, isClosedCover, currentSpread]);
 
   const handleCloseToCover = useCallback(() => {
     setIsClosedCover(true);
-    pageRustleAudio.playFlip('backward');
   }, []);
 
   const handleOpenFromCover = useCallback(() => {
     setIsClosedCover(false);
-    pageRustleAudio.playFlip('forward');
   }, []);
 
   const jumpToPage = useCallback(
@@ -1035,6 +1029,9 @@ export function BookReaderModal({
       role="dialog"
       aria-modal="true"
       aria-label={`Reading ${book.title}`}
+      onPointerUpCapture={unlockPageSound}
+      onClickCapture={unlockPageSound}
+      onKeyDownCapture={unlockPageSound}
     >
       {!isLoading && !loadError && loadedBook && !isFullView && (
         <button
@@ -1128,6 +1125,7 @@ export function BookReaderModal({
                   jumpNonce={jumpNonce}
                   onFlipNext={handleFlipNext}
                   onFlipPrev={handleFlipPrev}
+                  onTurnSound={playPageSound}
                   onNavigateToPage={jumpToPage}
                   onHoverLinkChange={setHoveredLink}
                   onCloseToCover={handleCloseToCover}
@@ -1700,10 +1698,7 @@ export function BookReaderModal({
               {/* Close / Open Cover Toggle */}
               <button
                 type="button"
-                onClick={() => {
-                  setIsClosedCover((c) => !c);
-                  pageRustleAudio.playFlip(isClosedCover ? 'forward' : 'backward');
-                }}
+                onClick={() => setIsClosedCover((c) => !c)}
                 className={`hidden h-8 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-all group-data-[full-view=true]:hidden sm:inline-flex ${isClosedCover
                   ? 'border-[#AA361E] bg-[#AA361E] text-white'
                   : pillControlSurface

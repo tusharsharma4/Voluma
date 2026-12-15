@@ -12,6 +12,7 @@ import { ChevronDown, ChevronUp, Search, X, ZoomIn, ZoomOut } from 'lucide-react
 import { AmbienceControl } from './AmbienceControl';
 import { Pdf2DScrollViewer } from './Pdf2DReader';
 import { useBookContent } from './BookPreview';
+import { useReloadScroll } from '../hooks/useReloadScroll';
 import type { BookEntry, PageHighlightBox } from '../types/book';
 
 interface SearchMatchItem {
@@ -56,6 +57,7 @@ export default function QuickBookReader({ book, onClose }: { book: BookEntry; on
   const activeMotion = useRef<Animation | null>(null);
   const closing = useRef(false);
   const quickReadScrollRef = useRef<HTMLDivElement>(null);
+  useReloadScroll(quickReadScrollRef);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const textPageRefs = useRef<Map<number, HTMLElement>>(new Map());
 
@@ -496,6 +498,7 @@ export default function QuickBookReader({ book, onClose }: { book: BookEntry; on
           data-lenis-prevent
           className="voluma-quick-prose flex-1 overflow-auto px-5 py-6 sm:px-10 sm:py-8"
         >
+          <p className="voluma-restore-status" role="status">Restoring your place…</p>
           {showPages && prefetchedBook ? (
             prefetchedBook.pdfDocument ? (
               <Pdf2DScrollViewer

@@ -41,6 +41,7 @@ const FLIP_STAGGER_SEC = 0.10;
 const RIFFLE_SHEET_DURATION_SEC = 0.42;
 const MAX_RIFFLE_SHEETS = 5;
 const HOVER_PEEL_AMOUNT = 0.145;
+const TURNING_PAGE_CLEARANCE = 0.0015;
 
 export const DEFAULT_ZOOM = 1;
 export const MIN_ZOOM = DEFAULT_ZOOM;
@@ -74,6 +75,7 @@ export interface Book3DProps {
   jumpNonce?: number;
   onFlipNext: () => void;
   onFlipPrev: () => void;
+  onTurnSound?: (availableSeconds?: number) => void;
   onOpenFromCover: () => void;
   onCloseToCover?: () => void;
   onMagnifyChange?: (magnified: boolean) => void;
@@ -696,7 +698,9 @@ function deformFlippingPair(
   const liftRamp = THREE.MathUtils.smoothstep(roll.travel, 0, 0.08);
   const sheetHalfThickness = 0.0015 * liftRamp;
   const restFloorY = Math.max(stackTopRightY, stackTopLeftY, spineY);
-  const minSafeY = restFloorY + layerOffsetY + 0.003 * liftRamp;
+  // The stationary page underneath has different artwork and must stay below the flat leaf.
+  const sheetOffsetY = layerOffsetY + TURNING_PAGE_CLEARANCE;
+  const minSafeY = restFloorY + sheetOffsetY + 0.003 * liftRamp;
   const hingeX = Math.cos(roll.hinge);
   const hingeY = Math.sin(roll.hinge);
   const tipX = Math.cos(roll.hinge + roll.bendAngle);
@@ -718,15 +722,14 @@ function deformFlippingPair(
     const x = flatLength * hingeX + chord * Math.cos(middleAngle) + tailLength * tipX;
     const lift = flatLength * hingeY + chord * Math.sin(middleAngle) + tailLength * tipY;
     const surfaceY = pageProfileY(u, spineY, restFloorY);
-    const y = Math.max(minSafeY, surfaceY + lift * PAGE_W * 0.9 + layerOffsetY);
+    const y = Math.max(minSafeY, surfaceY + lift * PAGE_W * 0.9 + sheetOffsetY);
     frontPos.setXYZ(i, dirSign * x * PAGE_W, y, z);
   }
 
   frontPos.needsUpdate = true;
   frontGeo.computeVertexNormals();
 
-  // Separate front & back faces smoothly along normals only once curl lifts (liftRamp > 0),
-  // keeping flat uncurled progress = 0 flush at Z = 0.
+  // Add thickness along the normals as the curl lifts.
   const frontNorm = frontGeo.attributes.normal as THREE.BufferAttribute;
   const backNorm = backGeo.attributes.normal as THREE.BufferAttribute;
   const frontColorAttr = frontGeo.attributes.color as THREE.BufferAttribute | undefined;
@@ -903,6 +906,7 @@ function BookScene({
   jumpNonce = 0,
   onFlipNext,
   onFlipPrev,
+  onTurnSound,
   onOpenFromCover,
   onMagnifyChange,
   onLiveZoomChange,
@@ -1533,10 +1537,12 @@ function BookScene({
 
   const entranceRef = useRef(0);
   const coverAngleRef = useRef(isClosedCover ? Math.PI : 0);
+  const lastSoundCoverState = useRef(isClosedCover);
 
   useEffect(() => {
     entranceRef.current = 0;
     coverAngleRef.current = isClosedCover ? Math.PI : 0;
+    lastSoundCoverState.current = isClosedCover;
   }, [book.id]);
 
   const settledSpreadRef = useRef(currentSpread);
@@ -1918,6 +1924,7 @@ function BookScene({
 
     if (isClosedCover || prefersReducedMotion) {
       if (flipRef.current.active || settledSpreadRef.current !== currentSpread) {
+        if (!isClosedCover && settledSpreadRef.current !== currentSpread) onTurnSound?.();
         applyImmediateSwap(currentSpread);
       }
       return;
@@ -1982,6 +1989,7 @@ function BookScene({
     texturePool,
     totalSpreads,
     prefersReducedMotion,
+    onTurnSound,
     leftRestingPair,
     rightRestingPair,
   ]);
@@ -2297,6 +2305,10 @@ function BookScene({
     reportLiveZoom();
 
     const targetCoverAngle = isClosedCover ? Math.PI : 0;
+    if (lastSoundCoverState.current !== isClosedCover) {
+      lastSoundCoverState.current = isClosedCover;
+      onTurnSound?.();
+    }
     if (prefersReducedMotion) {
       coverAngleRef.current = targetCoverAngle;
     } else {
@@ -2372,6 +2384,10 @@ function BookScene({
     ) {
       if (turningGroupRef.current) {
         turningGroupRef.current.visible = true;
+      }
+      if (flip.elapsed === 0 && delta > 0) {
+        const lastSheet = flip.sheets[flip.sheets.length - 1]!;
+        onTurnSound?.(lastSheet.start + lastSheet.duration);
       }
       flip.elapsed += delta;
 

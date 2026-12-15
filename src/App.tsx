@@ -582,6 +582,7 @@ export default function App() {
   const scrollViewKey = `${pageLocation.pathname}:${activeNav}`;
   const { scrollToTop } = useSmoothScroll({
     isModalOpen: isScrollModalOpen,
+    restoreOnReload: !isReadRoute && !detailsMatch,
     resetScrollKey: !isReadRoute || keepPreviewBackground
       ? activeNav === 'all-books' ? scrollViewKey : `${scrollViewKey}:${selectedGenre}:${selectedSubject}`
       : undefined,

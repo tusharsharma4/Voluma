@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef } from 'react';
 import Lenis from 'lenis';
+import { useReloadScroll } from './useReloadScroll';
 
 interface UseSmoothScrollOptions {
   isModalOpen: boolean;
   resetScrollKey?: string;
+  restoreOnReload: boolean;
 }
 
-export function useSmoothScroll({ isModalOpen, resetScrollKey }: UseSmoothScrollOptions) {
+export function useSmoothScroll({ isModalOpen, resetScrollKey, restoreOnReload }: UseSmoothScrollOptions) {
   const lenisRef = useRef<Lenis | null>(null);
+  const previousResetScrollKey = useRef(resetScrollKey);
   const isModalOpenRef = useRef(isModalOpen);
   isModalOpenRef.current = isModalOpen;
 
@@ -74,13 +77,26 @@ export function useSmoothScroll({ isModalOpen, resetScrollKey }: UseSmoothScroll
   }, [isModalOpen]);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !resetScrollKey) return;
+    const previousKey = previousResetScrollKey.current;
+    previousResetScrollKey.current = resetScrollKey;
+    if (!resetScrollKey || previousKey === resetScrollKey) return;
     if (lenisRef.current) {
       lenisRef.current.scrollTo(0, { immediate: true, force: true });
     }
     window.scrollTo(0, 0);
     document.documentElement.scrollTop = 0;
   }, [resetScrollKey]);
+
+  const restoreWindowScroll = useCallback((top: number) => {
+    const lenis = lenisRef.current;
+    if (lenis) {
+      lenis.resize();
+      lenis.scrollTo(top, { immediate: true, force: true });
+    } else {
+      window.scrollTo({ top, behavior: 'instant' });
+    }
+  }, []);
+  useReloadScroll(undefined, restoreWindowScroll, restoreOnReload);
 
   const pauseScroll = useCallback(() => {
     lenisRef.current?.stop();

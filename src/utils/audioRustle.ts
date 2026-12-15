@@ -2,8 +2,11 @@ import { isFunctionalStorageAllowed } from './consent';
 
 const STORAGE_KEY = 'voluma:sound-muted';
 
-class PageRustleSynthesizer {
+class PageRustlePlayer {
   private ctx: AudioContext | null = null;
+  private buffer: AudioBuffer | null = null;
+  private loading: Promise<void> | null = null;
+  private source: AudioBufferSourceNode | null = null;
   private muted: boolean;
 
   constructor() {
@@ -16,6 +19,7 @@ class PageRustleSynthesizer {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
+    if (muted) this.stop();
     if (!isFunctionalStorageAllowed()) return;
     try {
       window.localStorage.setItem(STORAGE_KEY, String(muted));
@@ -36,65 +40,55 @@ class PageRustleSynthesizer {
     if (!this.ctx) {
       this.ctx = new AudioCtx();
     }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume().catch(() => {});
-    }
     return this.ctx;
   }
 
-  playFlip(direction: 'forward' | 'backward' = 'forward'): void {
-    if (this.muted) return;
+  preload(): void {
     const ctx = this.ensureContext();
-    if (!ctx) return;
+    if (!ctx || this.buffer || this.loading) return;
 
-    const now = ctx.currentTime;
-    const duration = 0.28;
-    const sampleCount = Math.floor(ctx.sampleRate * duration);
-    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
-    const channel = buffer.getChannelData(0);
+    this.loading = fetch(import.meta.env.BASE_URL + 'page-turn.wav')
+      .then((response) => {
+        if (!response.ok) throw new Error('Could not load the page-turn sound.');
+        return response.arrayBuffer();
+      })
+      .then((data) => ctx.decodeAudioData(data))
+      .then((buffer) => { this.buffer = buffer; })
+      .catch(() => {})
+      .finally(() => { this.loading = null; });
+  }
 
-    // Pink-ish noise shaping for warm tactile paper rustle
-    let b0 = 0;
-    let b1 = 0;
-    let b2 = 0;
-    for (let i = 0; i < sampleCount; i++) {
-      const white = Math.random() * 2 - 1;
-      b0 = 0.997 * b0 + white * 0.029;
-      b1 = 0.985 * b1 + white * 0.032;
-      b2 = 0.95 * b2 + white * 0.048;
-      const t = i / sampleCount;
-      // Two micro-peaks: finger lift + page settle
-      const envelope =
-        Math.sin(Math.min(1, t * 4.5) * Math.PI * 0.5) *
-        Math.pow(1 - t, 1.35) *
-        (0.75 + 0.35 * Math.sin(t * Math.PI * 2.2));
-      channel[i] = (b0 + b1 + b2 + white * 0.16) * 0.78 * envelope;
+  unlock(): void {
+    if (this.muted) return;
+    this.preload();
+    if (this.ctx && this.ctx.state !== 'running') {
+      void this.ctx.resume().catch(() => {});
     }
+  }
 
+  playFlip(availableSeconds?: number): void {
+    const { ctx, buffer } = this;
+    if (this.muted || !ctx || ctx.state !== 'running' || !buffer) return;
+
+    this.stop();
     const source = ctx.createBufferSource();
     source.buffer = buffer;
+    if (availableSeconds && availableSeconds < buffer.duration) {
+      source.playbackRate.value = buffer.duration / availableSeconds;
+    }
+    source.connect(ctx.destination);
+    source.onended = () => {
+      source.disconnect();
+      if (this.source === source) this.source = null;
+    };
+    this.source = source;
+    source.start();
+  }
 
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    const startFreq = direction === 'forward' ? 1450 : 1200;
-    const endFreq = direction === 'forward' ? 2600 : 2100;
-    filter.frequency.setValueAtTime(startFreq, now);
-    filter.frequency.exponentialRampToValueAtTime(endFreq, now + duration * 0.55);
-    filter.frequency.exponentialRampToValueAtTime(950, now + duration);
-    filter.Q.value = 1.25;
-
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.55, now + 0.03);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-
-    source.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
-
-    source.start(now);
-    source.stop(now + duration);
+  stop(): void {
+    this.source?.stop();
+    this.source = null;
   }
 }
 
-export const pageRustleAudio = new PageRustleSynthesizer();
+export const pageRustleAudio = new PageRustlePlayer();
