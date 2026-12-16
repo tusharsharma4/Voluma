@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { isDirectCorsCoverUrl } from '../three/coverImageCache';
@@ -14,6 +14,7 @@ interface CurrentlyReadingShelfProps {
   title?: string;
   subtitle?: string;
   showHeader?: boolean;
+  scrollAnchor?: string;
   actionLabel?: string;
   onAction?: () => void;
 }
@@ -400,6 +401,7 @@ export function CurrentlyReadingShelf({
   title = 'Currently Reading',
   subtitle = 'Select a spine to see its cover and reading progress.',
   showHeader = true,
+  scrollAnchor,
   actionLabel,
   onAction,
 }: CurrentlyReadingShelfProps) {
@@ -413,7 +415,7 @@ export function CurrentlyReadingShelf({
     typeof window !== 'undefined' ? Math.min(1440, Math.max(320, window.innerWidth - 32)) : 1280
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = sectionRef.current;
     if (!el) return;
 
@@ -482,7 +484,7 @@ export function CurrentlyReadingShelf({
   if (books.length === 0) return null;
 
   return (
-    <section ref={sectionRef} className="w-full" aria-label={title}>
+    <section ref={sectionRef} className="w-full" aria-label={title} data-scroll-anchor={scrollAnchor}>
       {showHeader && (
         <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
           <div>

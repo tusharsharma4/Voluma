@@ -126,6 +126,7 @@ export function LibraryShowcase({ books, shelfBooks, onOpen, onBrowse, paused }:
     <section className="showcase" aria-labelledby="voluma-showcase-title">
       <div
         className={`showcase-stage ${landed || paused ? 'landed' : ''}`}
+        data-scroll-anchor="harry-potter-shelf"
         ref={stage}
         onPointerEnter={startShelfTracking}
         onPointerMove={moveShelf}
@@ -169,7 +170,7 @@ export function LibraryShowcase({ books, shelfBooks, onOpen, onBrowse, paused }:
           <button type="button" className="button ink-button magnetic" onClick={() => onBrowse()}>Explore the shelves <ArrowUpRight size={18} /></button>
         </div>
       </div>
-      <div className="promo-grid">
+      <div className="promo-grid" data-scroll-anchor="genre-cards">
         {promos.map(({ lines, surface, button, genre }, index) => {
           const book = books.find((item) => item.genre === genre);
           return (
@@ -197,7 +198,7 @@ export function ReadingRoom({ book, onOpen, onRead, paused }: {
   paused: boolean;
 }) {
   return (
-    <section className="featured section-pad" aria-labelledby="voluma-reading-title">
+    <section className="featured section-pad" data-scroll-anchor="reading-room" aria-labelledby="voluma-reading-title">
       <div className="featured-art tilt" data-reveal onPointerMove={(event) => tiltBook(event, paused)} onPointerLeave={resetTilt}>
         <span className="eyebrow">The reading room</span>
         <div className="feature-circle" aria-hidden="true" />

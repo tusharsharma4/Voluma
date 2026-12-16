@@ -3,19 +3,118 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import ts from 'typescript';
 
-function loadWithMocks(path, modules, browser = {}) {
+function loadWithMocks(path, modules, browser = {}, globals = {}) {
   const source = readFileSync(new URL(path, import.meta.url), 'utf8');
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
     fileName: path,
   });
   const exports = {};
-  new Function('exports', 'require', 'window', outputText)(exports, (id) => {
+  new Function('exports', 'require', 'window', ...Object.keys(globals), outputText)(exports, (id) => {
     assert.ok(id in modules, `Unexpected import: ${id}`);
     return modules[id];
-  }, browser);
+  }, browser, ...Object.values(globals));
   return exports;
 }
+
+test('reload waits for Currently Reading before revealing the saved viewport', () => {
+  const events = new Map();
+  let shelfTop = 2800;
+  let navigationType = 'navigate';
+  let onResize;
+  let shelfMounted = true;
+  const attributes = new Set();
+  const browser = {
+    location: { href: '/' },
+    innerHeight: 900,
+    scrollY: 2700,
+    addEventListener: (type, callback) => events.set(type, callback),
+    removeEventListener: (type) => events.delete(type),
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+  };
+  const shelf = {
+    dataset: { scrollAnchor: 'currently-reading' },
+    isConnected: true,
+    getBoundingClientRect: () => ({ top: shelfTop - browser.scrollY, bottom: shelfTop + 800 - browser.scrollY }),
+  };
+  const history = {
+    state: {},
+    scrollRestoration: 'auto',
+    replaceState(state) { this.state = state; },
+  };
+  const refs = [];
+  const effects = [];
+  let refIndex = 0;
+  let effectIndex = 0;
+  const { useReloadScroll } = loadWithMocks('../src/hooks/useReloadScroll.ts', {
+    react: {
+      useRef: (value) => {
+        const index = refIndex++;
+        return refs[index] ?? (refs[index] = { current: value });
+      },
+      useLayoutEffect: (effect, deps) => {
+        const index = effectIndex++;
+        const previous = effects[index];
+        if (previous && deps.every((value, i) => Object.is(value, previous.deps[i]))) return;
+        previous?.cleanup?.();
+        effects[index] = { deps, cleanup: effect() };
+      },
+    },
+  }, browser, {
+    document: {
+      body: {},
+      documentElement: {
+        setAttribute: (name) => attributes.add(name),
+        removeAttribute: (name) => attributes.delete(name),
+      },
+      scrollingElement: { scrollHeight: 5000, clientHeight: 900 },
+      querySelectorAll: () => shelfMounted ? [shelf] : [],
+    },
+    history,
+    performance: { getEntriesByType: () => [{ type: navigationType }] },
+    ResizeObserver: class {
+      constructor(callback) { onResize = callback; }
+      observe() {}
+      disconnect() {}
+    },
+  });
+  const scroll = (top) => { browser.scrollY = top; };
+  function render(layoutReady = true) {
+    refIndex = 0;
+    effectIndex = 0;
+    useReloadScroll(undefined, scroll, true, layoutReady);
+  }
+  function unmount() {
+    for (const effect of effects) effect.cleanup?.();
+    effects.length = 0;
+    refs.length = 0;
+  }
+
+  render();
+  events.get('pagehide')();
+  unmount();
+  assert.deepEqual(history.state.volumaScrollAnchor, { name: 'currently-reading', top: 100 });
+
+  navigationType = 'reload';
+  browser.scrollY = 0;
+  shelfMounted = false;
+  render(false);
+  onResize();
+  assert.equal(browser.scrollY, 0);
+  assert.equal(attributes.has('data-restoring-scroll'), true);
+  shelfMounted = true;
+  shelfTop = 2200;
+  render();
+  assert.equal(browser.scrollY, 2100);
+  assert.equal(attributes.has('data-restoring-scroll'), false);
+  shelfTop += 250;
+  onResize();
+  assert.equal(browser.scrollY, 2350);
+  events.get('wheel')();
+  assert.equal(history.scrollRestoration, 'auto');
+  unmount();
+});
 
 test('legacy browser data is visible to the guest only', () => {
   const data = new Map();
@@ -90,7 +189,7 @@ test('late cloud results from a previous account leave the active profile alone'
 
   hooks.useReadingProfile('reader-a', false);
   leaveAccount();
-  hooks.useReadingProfile('reader-b', false);
+  assert.equal(hooks.useReadingProfile('reader-b', false).cloudReady, false);
   callbacks.get('reader-b')({ savedBookIds: [20], readingProgress: {} });
   callbacks.get('reader-a')({ savedBookIds: [10], readingProgress: {} });
   assert.deepEqual([...savedLocally], [['reader-b', [20]]]);

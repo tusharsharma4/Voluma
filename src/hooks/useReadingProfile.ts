@@ -20,6 +20,7 @@ export function useReadingProfile(uid: string | undefined, loading: boolean) {
     savedIds: loading ? [] : readSavedBookIds(uid),
     cloudSaved: loading || !uid ? [] : readSavedBookIds(uid).filter((id) => id > 0),
     cloudRevision: 0,
+    cloudReady: !uid,
     pendingSaves: new Map<number, { saved: boolean }>(),
     progressMap: loading ? {} : readProgressMap(uid),
     unsynced: loading || !uid ? {} : readPendingProgress(uid),
@@ -77,6 +78,7 @@ export function useReadingProfile(uid: string | undefined, loading: boolean) {
     return watchCloudProfile(uid, (cloud) => {
       if (!profile.active) return;
       profile.cloudSaved = cloud.savedBookIds;
+      profile.cloudReady = true;
       profile.cloudRevision++;
       const progress = Object.fromEntries(Object.entries(profile.progressMap).filter(([, entry]) => entry.bookId < 0));
       for (const [id, entry] of Object.entries(cloud.readingProgress)) progress[id] = toLastReadProgress(Number(id), entry);
@@ -86,7 +88,11 @@ export function useReadingProfile(uid: string | undefined, loading: boolean) {
       profile.progressMap = progress;
       writeProgressMap(progress, uid);
       displayCloudSaves();
-    }, () => report('Cloud reading sync is unavailable. Reload to reconnect.'));
+    }, () => {
+      if (!profile.active) return;
+      profile.cloudReady = true;
+      report('Cloud reading sync is unavailable. Reload to reconnect.');
+    });
   }, [uid, loading, profile, report, displayCloudSaves, queueProgress]);
 
   function toggleSave(bookId: number): boolean | undefined {
@@ -174,6 +180,7 @@ export function useReadingProfile(uid: string | undefined, loading: boolean) {
   return {
     savedIds: profile.savedIds,
     progressMap: profile.progressMap,
+    cloudReady: profile.cloudReady,
     lastRead,
     notice: profile.notice,
     dismissNotice: () => { profile.notice = null; refresh(); },

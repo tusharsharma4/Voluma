@@ -6,9 +6,10 @@ interface UseSmoothScrollOptions {
   isModalOpen: boolean;
   resetScrollKey?: string;
   restoreOnReload: boolean;
+  reloadLayoutReady: boolean;
 }
 
-export function useSmoothScroll({ isModalOpen, resetScrollKey, restoreOnReload }: UseSmoothScrollOptions) {
+export function useSmoothScroll({ isModalOpen, resetScrollKey, restoreOnReload, reloadLayoutReady }: UseSmoothScrollOptions) {
   const lenisRef = useRef<Lenis | null>(null);
   const previousResetScrollKey = useRef(resetScrollKey);
   const isModalOpenRef = useRef(isModalOpen);
@@ -96,7 +97,7 @@ export function useSmoothScroll({ isModalOpen, resetScrollKey, restoreOnReload }
       window.scrollTo({ top, behavior: 'instant' });
     }
   }, []);
-  useReloadScroll(undefined, restoreWindowScroll, restoreOnReload);
+  useReloadScroll(undefined, restoreWindowScroll, restoreOnReload, reloadLayoutReady);
 
   const pauseScroll = useCallback(() => {
     lenisRef.current?.stop();

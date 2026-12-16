@@ -565,19 +565,16 @@ export default function App() {
   }, []);
 
   const isScrollModalOpen = Boolean(isReadRoute || detailsMatch || inPagePreview || isReturning || isUploadOpen || isPrivacyModalOpen);
-  const scrollViewKey = `${pageLocation.pathname}:${activeNav}`;
-  const { scrollToTop } = useSmoothScroll({
-    isModalOpen: isScrollModalOpen,
-    restoreOnReload: !isReadRoute && !detailsMatch,
-    resetScrollKey: !isReadRoute || keepPreviewBackground
-      ? activeNav === 'all-books' ? scrollViewKey : `${scrollViewKey}:${selectedGenre}:${selectedSubject}`
-      : undefined,
-  });
-
-  const reading = useReadingProfile(user?.uid, authLoading || deletingAccount);
-  const { lastRead, progressMap, savedIds, updateProgress } = reading;
   const [uploadedBooks, setUploadedBooks] = useState<UploadedBookSummary[]>([]);
   const [uploadedBooksReady, setUploadedBooksReady] = useState(false);
+  const showShelvesHome =
+    activeNav === 'home' &&
+    searchQuery.trim() === '' &&
+    selectedSubject === '' &&
+    selectedGenre === 'All' &&
+    sortBy === 'popular';
+  const reading = useReadingProfile(user?.uid, authLoading || deletingAccount);
+  const { lastRead, progressMap, savedIds, updateProgress } = reading;
 
   const updateLibraryParams = useCallback(
     (updates: {
@@ -632,17 +629,6 @@ export default function App() {
     },
     [location.pathname, navigate, searchParams, setSearchParams]
   );
-
-  const handleOpenCatalogSearch = useCallback(() => {
-    setCatalogSearchRequest((count) => count + 1);
-    if (location.pathname !== '/' || activeNav !== 'all-books') {
-      startTransition(() => {
-        updateLibraryParams({ tab: 'all-books' });
-      });
-    } else if (window.scrollY > 0) {
-      scrollToTop();
-    }
-  }, [activeNav, location.pathname, scrollToTop, updateLibraryParams]);
 
   // Restore locally uploaded PDF/TXT editions from IndexedDB on mount
   useEffect(() => {
@@ -829,6 +815,7 @@ export default function App() {
   const [readingHydrationTick, setReadingHydrationTick] = useState(0);
   const archiveHydration = useMemo(() => ({
     attempted: new Set<number>(),
+    settled: new Set<number>(),
     controller: null as AbortController | null,
   }), [user?.uid]);
   useLayoutEffect(() => {
@@ -837,6 +824,7 @@ export default function App() {
     return () => {
       controller.abort();
       archiveHydration.attempted.clear();
+      archiveHydration.settled.clear();
     };
   }, [archiveHydration]);
 
@@ -852,12 +840,37 @@ export default function App() {
     [uploadedBooks, readingHydrationTick, user?.uid]
   );
 
+  const activeArchiveIds = Object.values(progressMap)
+    .filter((progress) => progress.currentPage > 1 && progress.bookId > 0)
+    .map((progress) => progress.bookId)
+    .filter((id) => !findBookById(id) && !archiveHydration.settled.has(id));
+  const scrollViewKey = `${pageLocation.pathname}:${activeNav}`;
+  const { scrollToTop } = useSmoothScroll({
+    isModalOpen: isScrollModalOpen,
+    restoreOnReload: !isReadRoute && !detailsMatch,
+    reloadLayoutReady: !showShelvesHome ||
+      (!authLoading && uploadedBooksReady && reading.cloudReady && activeArchiveIds.length === 0),
+    resetScrollKey: !isReadRoute || keepPreviewBackground
+      ? activeNav === 'all-books' ? scrollViewKey : `${scrollViewKey}:${selectedGenre}:${selectedSubject}`
+      : undefined,
+  });
+  const handleOpenCatalogSearch = useCallback(() => {
+    setCatalogSearchRequest((count) => count + 1);
+    if (location.pathname !== '/' || activeNav !== 'all-books') {
+      startTransition(() => {
+        updateLibraryParams({ tab: 'all-books' });
+      });
+    } else if (window.scrollY > 0) {
+      scrollToTop();
+    }
+  }, [activeNav, location.pathname, scrollToTop, updateLibraryParams]);
+
   useEffect(() => {
     const signal = archiveHydration.controller?.signal;
     if (!signal) return;
     const candidates = new Set([
-      ...savedIds,
       ...Object.values(progressMap).filter((p) => p.currentPage > 1).map((p) => p.bookId),
+      ...savedIds,
     ]);
     const missingIds = [...candidates].filter((id) =>
       id > 0 && !findBookById(id) && !archiveHydration.attempted.has(id)
@@ -871,9 +884,13 @@ export default function App() {
         .then((fetched) => {
           if (signal.aborted || !fetched) return;
           persistReadingArchiveBook(fetched, user?.uid);
-          setReadingHydrationTick((n) => n + 1);
         })
-        .catch(() => { });
+        .catch(() => { })
+        .finally(() => {
+          if (signal.aborted) return;
+          archiveHydration.settled.add(id);
+          setReadingHydrationTick((n) => n + 1);
+        });
     }
 
   }, [archiveHydration, progressMap, savedIds, findBookById, user?.uid]);
@@ -1146,13 +1163,6 @@ export default function App() {
     },
   };
 
-  const showShelvesHome =
-    activeNav === 'home' &&
-    searchQuery.trim() === '' &&
-    selectedSubject === '' &&
-    selectedGenre === 'All' &&
-    sortBy === 'popular';
-
   const directEdition = useResolvedBook(keepPreviewBackground ? NaN : previewId ?? NaN, findBookById, uploadedBooksReady);
   const openBookDetails = useCallback((book: BookEntry, source?: BookPreviewSource) => {
     if (preview || detailsMatch || isReturning || directClosing) return;
@@ -1215,7 +1225,7 @@ export default function App() {
           />
           <DiscoverBooks books={CUSTOM_BOOKS.slice(0, 8)} paused={motionPaused} onOpen={openBookDetails} />
 
-          <section className="collection section-pad voluma-home-shelves" aria-label="Library shelves">
+          <section className="collection section-pad voluma-home-shelves" data-scroll-anchor="library-shelves" aria-label="Library shelves">
             <div className="collection-tools">
               <div className="genre-tabs" role="group" aria-label="Browse by genre">
                 <button type="button" className="active" onClick={() => updateLibraryParams({ tab: 'all-books', genre: 'All', subject: '', q: '' })}>
@@ -1234,6 +1244,7 @@ export default function App() {
             <div className="flex flex-col gap-10 pb-6">
             {allCurrentlyReadingBooks.length > 0 && (
               <CurrentlyReadingShelf
+                scrollAnchor="currently-reading"
                 books={allCurrentlyReadingBooks}
                 progressMap={progressMap}
                 badgeByBookId={uploadedBadges}
@@ -1299,7 +1310,7 @@ export default function App() {
             onRead={() => handleLaunch3D(featuredBook)}
             paused={motionPaused}
           />
-          <div className="section-pad voluma-home-faq"><HomeFaqSection /></div>
+          <div className="section-pad voluma-home-faq" data-scroll-anchor="faq"><HomeFaqSection /></div>
         </HomeMotion>
       ) : (
         <div key={activeNav} className="voluma-catalog-view" data-enter={hasMountedRef.current ? '' : undefined}>
