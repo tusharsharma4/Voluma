@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -19,7 +19,8 @@ import {
   Sun,
   Unlock,
 } from 'lucide-react';
-import { getCachedBook, loadBookPages } from '../services/bookLoader';
+import { useAuth } from '../context/AuthContext';
+import { getCachedBook, loadBookPages, retainLoadedBook } from '../services/bookLoader';
 import {
   extractPdfPageSearchIndex,
   findPdfPageHighlightBoxes,
@@ -202,6 +203,8 @@ export function BookReaderModal({
   onUrlStateChange,
   onClose,
 }: BookReaderModalProps) {
+  const { user } = useAuth();
+  const uid = user?.uid;
   const storedPrefs = useMemo(() => readFlipbookPrefs(), []);
   const soundEnabled = book.flipbookConfig?.enableSound !== false;
   useEffect(() => {
@@ -218,6 +221,7 @@ export function BookReaderModal({
   const [loadedBook, setLoadedBook] = useState<LoadedBook | null>(
     () => initialLoadedBook ?? getCachedBook(book.id) ?? null
   );
+  useLayoutEffect(() => retainLoadedBook(loadedBook), [loadedBook]);
   const [isLoading, setIsLoading] = useState(
     () => !initialLoadedBook && !getCachedBook(book.id)
   );
@@ -263,7 +267,7 @@ export function BookReaderModal({
   const steppedPageRef = useRef<number | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [pageBookmarks, setPageBookmarks] = useState<PageBookmark[]>(() =>
-    readPageBookmarks(book.id)
+    readPageBookmarks(book.id, uid)
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<FlipbookSearchResult[]>([]);
@@ -327,14 +331,14 @@ export function BookReaderModal({
     setSearchResults([]);
     setPageHighlights(new Map());
     setHoveredLink(null);
-    setPageBookmarks(readPageBookmarks(book.id));
+    setPageBookmarks(readPageBookmarks(book.id, uid));
     thumbnailCacheRef.current.clear();
     pdfSearchCacheRef.current.clear();
     if (book.flipbookConfig?.displayMode) setDisplayModePref(book.flipbookConfig.displayMode);
     if (book.flipbookConfig?.direction) setDirection(book.flipbookConfig.direction);
     if (book.flipbookConfig?.defaultTheme) setTheme(book.flipbookConfig.defaultTheme);
     sliderPreviewRef.current = null;
-  }, [book.id, book.flipbookConfig]);
+  }, [book.id, book.flipbookConfig, uid]);
 
   const handleAdjustZoom = useCallback(
     (delta: number) => {
@@ -885,7 +889,7 @@ export function BookReaderModal({
       bookId: book.id,
       pageNumber: activePageNumber,
       label,
-    });
+    }, uid);
     setPageBookmarks(bookmarks);
     showToast(
       added
@@ -1743,7 +1747,7 @@ export function BookReaderModal({
           bookmarks={pageBookmarks}
           onToggleCurrentBookmark={handleToggleCurrentPageBookmark}
           onRemoveBookmark={(pageNumber) => {
-            setPageBookmarks(removePageBookmark(book.id, pageNumber));
+            setPageBookmarks(removePageBookmark(book.id, pageNumber, uid));
             showToast(`Removed bookmark on page ${pageNumber}`);
           }}
           onJumpToPage={(pageNumber) => {

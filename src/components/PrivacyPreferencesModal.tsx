@@ -15,6 +15,7 @@ interface PrivacyPreferencesModalProps {
   onAcceptAll: () => void;
   onRejectAll: () => void;
   onLocalDataCleared: () => void;
+  onImportGuest?: () => Promise<void>;
   onClose: () => void;
 }
 
@@ -25,6 +26,7 @@ export function PrivacyPreferencesModal({
   onAcceptAll,
   onRejectAll,
   onLocalDataCleared,
+  onImportGuest,
   onClose,
 }: PrivacyPreferencesModalProps) {
   const { user, deleteAccountAndCloudData } = useAuth();
@@ -34,6 +36,8 @@ export function PrivacyPreferencesModal({
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [isClearing, setIsClearing] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -56,11 +60,23 @@ export function PrivacyPreferencesModal({
   if (!isOpen) return null;
 
   const handleClearLocalData = async () => {
-    clearFunctionalStorage();
-    await clearAllUploadedBooks();
-    onLocalDataCleared();
-    setConfirmClearLocal(false);
-    setStatusMessage('Local reading progress, saved cache, and uploaded PDF/TXT files cleared.');
+    setIsClearing(true);
+    setStatusMessage(null);
+    let uploadsCleared = false;
+    try {
+      await clearAllUploadedBooks();
+      uploadsCleared = true;
+      onLocalDataCleared();
+      clearFunctionalStorage(true);
+      setConfirmClearLocal(false);
+      setStatusMessage('Local reading progress, saved cache, and uploaded PDF/TXT files cleared.');
+    } catch {
+      setStatusMessage(uploadsCleared
+        ? 'Uploaded files were removed. Some browser reading data could not be cleared. Try again.'
+        : 'Could not clear uploaded files from browser storage. Try again.');
+    } finally {
+      setIsClearing(false);
+    }
   };
 
   const handleDeleteAccount = async () => {
@@ -196,6 +212,27 @@ export function PrivacyPreferencesModal({
               Your Data Rights &amp; Controls
             </p>
 
+            {onImportGuest && (
+              <button
+                type="button"
+                disabled={isImporting || isDeletingAccount}
+                className="button outline"
+                onClick={async () => {
+                  setIsImporting(true);
+                  try {
+                    await onImportGuest();
+                    setStatusMessage('Guest saved books and reading progress were copied to your account.');
+                  } catch {
+                    setStatusMessage('Could not import guest reading data. Try again.');
+                  } finally {
+                    setIsImporting(false);
+                  }
+                }}
+              >
+                {isImporting ? 'Importing…' : 'Copy guest saves and progress for public books to this account'}
+              </button>
+            )}
+
             {!confirmClearLocal ? (
               <button
                 type="button"
@@ -215,9 +252,10 @@ export function PrivacyPreferencesModal({
                   <button
                     type="button"
                     onClick={() => void handleClearLocalData()}
+                    disabled={isClearing || isImporting || isDeletingAccount}
                     className="cursor-pointer rounded-full bg-[#ba1a1a] px-3.5 py-1 text-xs font-semibold text-white"
                   >
-                    Yes, Clear Local Data
+                    {isClearing ? 'Clearing…' : 'Yes, Clear Local Data'}
                   </button>
                   <button
                     type="button"

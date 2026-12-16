@@ -18,6 +18,9 @@ const TARGET_WORDS_PER_PAGE = 220;
 const MIN_WORDS_PER_PAGE = 185;
 const MAX_WORDS_PER_PAGE = 245;
 
+const MAX_CACHED_BOOKS = 6;
+const activeBooks = new WeakMap<LoadedBook, number>();
+const queuedDisposals = new WeakSet<LoadedBook>();
 const bookCache = new Map<number, LoadedBook>();
 const inFlightLoads = new Map<number, Promise<LoadedBook>>();
 
@@ -33,16 +36,60 @@ export type ParsedBlock =
   | { type: 'text'; text: string; isHeading?: boolean }
   | { type: 'illustration'; url: string; caption?: string };
 
+function disposeInactiveBook(loaded: LoadedBook) {
+  if (!loaded.pdfDocument || queuedDisposals.has(loaded)) return;
+  queuedDisposals.add(loaded);
+  // Give a reader or preview mounting in the same update time to retain the PDF.
+  setTimeout(() => {
+    queuedDisposals.delete(loaded);
+    if (!activeBooks.has(loaded) && bookCache.get(loaded.bookId) !== loaded) {
+      void loaded.pdfDocument?.loadingTask.destroy().catch(() => {});
+    }
+  }, 0);
+}
+
+export function retainLoadedBook(loaded: LoadedBook | null | undefined): (() => void) | undefined {
+  if (!loaded?.pdfDocument) return;
+  activeBooks.set(loaded, (activeBooks.get(loaded) ?? 0) + 1);
+  return () => {
+    const count = activeBooks.get(loaded) ?? 1;
+    if (count > 1) activeBooks.set(loaded, count - 1);
+    else {
+      activeBooks.delete(loaded);
+      disposeInactiveBook(loaded);
+    }
+  };
+}
+
 export function getCachedBook(bookId: number): LoadedBook | undefined {
-  return bookCache.get(bookId);
+  const cached = bookCache.get(bookId);
+  if (cached) {
+    bookCache.delete(bookId);
+    bookCache.set(bookId, cached);
+  }
+  return cached;
 }
 
 export function setCachedBook(bookId: number, loaded: LoadedBook): void {
+  const previous = bookCache.get(bookId);
+  bookCache.delete(bookId);
   bookCache.set(bookId, loaded);
+  if (previous && previous !== loaded) disposeInactiveBook(previous);
+  if (bookCache.size > MAX_CACHED_BOOKS) {
+    const oldestId = bookCache.keys().next().value;
+    if (oldestId !== undefined) {
+      const oldest = bookCache.get(oldestId)!;
+      bookCache.delete(oldestId);
+      disposeInactiveBook(oldest);
+    }
+  }
 }
 
 export function deleteCachedBook(bookId: number): void {
+  const previous = bookCache.get(bookId);
   bookCache.delete(bookId);
+  inFlightLoads.delete(bookId);
+  if (previous) disposeInactiveBook(previous);
 }
 
 export function stripGutenbergBoilerplate(rawText: string): string {
@@ -726,7 +773,7 @@ export function loadTxtFromContent(rawText: string, book: BookEntry): LoadedBook
   };
 }
 
-async function resolveAndCacheBook(book: BookEntry): Promise<LoadedBook> {
+async function resolveBook(book: BookEntry): Promise<LoadedBook> {
   if (book.contentUrl) {
     const looksLikePdf =
       book.contentType === 'pdf' || /\.pdf(?:$|\?)/i.test(book.contentUrl);
@@ -737,7 +784,7 @@ async function resolveAndCacheBook(book: BookEntry): Promise<LoadedBook> {
       try {
         const { loadPdfFromUrl } = await import('./pdfLoader');
         const streamedPdf = await loadPdfFromUrl(book.contentUrl, book);
-        bookCache.set(book.id, streamedPdf);
+
         return streamedPdf;
       } catch {
         // Fall back to direct buffer fetch if CORS/Range headers prevent streaming
@@ -758,7 +805,7 @@ async function resolveAndCacheBook(book: BookEntry): Promise<LoadedBook> {
       const buffer = await res.arrayBuffer();
       const { loadPdfFromBuffer } = await import('./pdfLoader');
       const loadedPdf = await loadPdfFromBuffer(buffer, book);
-      bookCache.set(book.id, loadedPdf);
+
       return loadedPdf;
     }
 
@@ -771,7 +818,7 @@ async function resolveAndCacheBook(book: BookEntry): Promise<LoadedBook> {
       const buffer = await res.arrayBuffer();
       const { loadEpubFromBuffer } = await import('./epubLoader');
       const loadedEpub = await loadEpubFromBuffer(buffer, book);
-      bookCache.set(book.id, loadedEpub);
+
       return loadedEpub;
     }
 
@@ -780,7 +827,7 @@ async function resolveAndCacheBook(book: BookEntry): Promise<LoadedBook> {
       throw new Error(`Received empty text content for "${book.title}".`);
     }
     const loadedTxt = loadTxtFromContent(rawText, book);
-    bookCache.set(book.id, loadedTxt);
+
     return loadedTxt;
   }
 
@@ -800,7 +847,6 @@ async function resolveAndCacheBook(book: BookEntry): Promise<LoadedBook> {
       throw new Error(`Saved data for "${book.title}" is incomplete or corrupted.`);
     }
 
-    bookCache.set(book.id, loaded);
     return loaded;
   }
 
@@ -835,7 +881,7 @@ async function resolveAndCacheBook(book: BookEntry): Promise<LoadedBook> {
           const buffer = await iaRes.arrayBuffer();
           const { loadPdfFromBuffer } = await import('./pdfLoader');
           const loadedPdf = await loadPdfFromBuffer(buffer, book);
-          bookCache.set(book.id, loadedPdf);
+
           return loadedPdf;
         }
 
@@ -852,7 +898,7 @@ async function resolveAndCacheBook(book: BookEntry): Promise<LoadedBook> {
             source: 'openlibrary',
             totalWords,
           };
-          bookCache.set(book.id, loaded);
+
           return loaded;
         }
       }
@@ -913,7 +959,7 @@ async function resolveAndCacheBook(book: BookEntry): Promise<LoadedBook> {
           source: 'gutendex',
           totalWords,
         };
-        bookCache.set(book.id, loaded);
+
         return loaded;
       }
     }
@@ -927,7 +973,7 @@ async function resolveAndCacheBook(book: BookEntry): Promise<LoadedBook> {
 }
 
 export async function loadBookPages(book: BookEntry, signal?: AbortSignal): Promise<LoadedBook> {
-  const cached = bookCache.get(book.id);
+  const cached = getCachedBook(book.id);
   if (cached) {
     return cached;
   }
@@ -938,9 +984,17 @@ export async function loadBookPages(book: BookEntry, signal?: AbortSignal): Prom
 
   let sharedPromise = inFlightLoads.get(book.id);
   if (!sharedPromise) {
-    sharedPromise = resolveAndCacheBook(book).finally(() => {
-      inFlightLoads.delete(book.id);
+    const load = resolveBook(book).then((loaded) => {
+      if (inFlightLoads.get(book.id) !== load) {
+        disposeInactiveBook(loaded);
+        throw new DOMException('Book load was cancelled', 'AbortError');
+      }
+      setCachedBook(book.id, loaded);
+      return loaded;
+    }).finally(() => {
+      if (inFlightLoads.get(book.id) === load) inFlightLoads.delete(book.id);
     });
+    sharedPromise = load;
     inFlightLoads.set(book.id, sharedPromise);
   }
 

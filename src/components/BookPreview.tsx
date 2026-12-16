@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Bookmark, BookOpen, Box, X } from 'lucide-react';
-import { getCachedBook, loadBookPages } from '../services/bookLoader';
+import { getCachedBook, loadBookPages, retainLoadedBook } from '../services/bookLoader';
 import { isDirectCorsCoverUrl } from '../three/coverImageCache';
 import type { BookEntry, LoadedBook } from '../types/book';
 import { EditorialCover } from './EditorialCover';
@@ -11,6 +11,7 @@ export function useBookContent(book: BookEntry, enabled = true) {
   const [loaded, setLoaded] = useState(() => getCachedBook(book.id));
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  useLayoutEffect(() => retainLoadedBook(loaded), [loaded]);
   useEffect(() => {
     if (loaded || !enabled) return;
     const controller = new AbortController();

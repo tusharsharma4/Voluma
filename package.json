@@ -8,10 +8,10 @@
     "prebuild": "node scripts/generate-sitemap.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
+    "test": "node --test tests/*.test.mjs",
     "typecheck": "tsc -b --noEmit"
   },
   "dependencies": {
-    "@designcodeio/threeui": "^1.2.0",
     "@fontsource-variable/caveat": "5.3.0",
     "@fontsource-variable/newsreader": "5.3.0",
     "@fontsource-variable/schibsted-grotesk": "5.3.0",

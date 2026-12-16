@@ -103,39 +103,37 @@ function persistDynamicBookToSession(book: BookEntry): void {
   }
 }
 
-export function persistSavedDynamicBook(book: BookEntry, isSaved: boolean): void {
+function scopedArchiveKey(key: string, uid?: string): string {
+  return uid ? `${key}:uid:${uid}` : key;
+}
+
+export function persistSavedDynamicBook(book: BookEntry, isSaved: boolean, uid?: string): void {
   if (typeof window === 'undefined' || book.id <= 0 || TOP_BOOK_MAP.has(book.id)) return;
   try {
-    const existing = loadStoredBookMap(window.localStorage, SAVED_DYNAMIC_STORAGE_KEY);
+    const existing = loadStoredBookMap(window.localStorage, scopedArchiveKey(SAVED_DYNAMIC_STORAGE_KEY, uid));
     if (isSaved) {
       existing[String(book.id)] = book;
     } else {
       delete existing[String(book.id)];
     }
-    window.localStorage.setItem(SAVED_DYNAMIC_STORAGE_KEY, JSON.stringify(existing));
+    window.localStorage.setItem(scopedArchiveKey(SAVED_DYNAMIC_STORAGE_KEY, uid), JSON.stringify(existing));
   } catch {
     // Ignore storage quota errors
   }
 }
 
-export function persistReadingArchiveBook(book: BookEntry): void {
+export function persistReadingArchiveBook(book: BookEntry, uid?: string): void {
   if (typeof window === 'undefined' || book.id <= 0 || TOP_BOOK_MAP.has(book.id)) return;
   try {
-    const existing = loadStoredBookMap(window.localStorage, READING_DYNAMIC_STORAGE_KEY);
+    const existing = loadStoredBookMap(window.localStorage, scopedArchiveKey(READING_DYNAMIC_STORAGE_KEY, uid));
     existing[String(book.id)] = book;
     const entries = Object.entries(existing);
     const trimmed =
       entries.length > 80 ? Object.fromEntries(entries.slice(entries.length - 80)) : existing;
-    window.localStorage.setItem(READING_DYNAMIC_STORAGE_KEY, JSON.stringify(trimmed));
+    window.localStorage.setItem(scopedArchiveKey(READING_DYNAMIC_STORAGE_KEY, uid), JSON.stringify(trimmed));
   } catch {
     // Ignore storage quota errors
   }
-}
-
-export function listSavedDynamicBooks(): BookEntry[] {
-  if (typeof window === 'undefined') return [];
-  const stored = loadStoredBookMap(window.localStorage, SAVED_DYNAMIC_STORAGE_KEY);
-  return Object.values(stored).filter((b) => b && typeof b.id === 'number' && b.id > 0);
 }
 
 function formatAuthorName(rawName: string | undefined): string {
@@ -248,8 +246,15 @@ export function mapGutendexBookToEntry(raw: GutendexBookRaw): BookEntry | null {
   };
 }
 
-export function getCachedArchiveBook(id: number): BookEntry | null {
-  return TOP_BOOK_MAP.get(id) ?? dynamicBookMemory.get(id) ?? null;
+export function getCachedArchiveBook(id: number, uid?: string): BookEntry | null {
+  const cached = TOP_BOOK_MAP.get(id) ?? dynamicBookMemory.get(id);
+  if (cached || !uid || typeof window === 'undefined') return cached ?? null;
+  try {
+    const key = String(id);
+    return loadStoredBookMap(window.localStorage, scopedArchiveKey(SAVED_DYNAMIC_STORAGE_KEY, uid))[key]
+      ?? loadStoredBookMap(window.localStorage, scopedArchiveKey(READING_DYNAMIC_STORAGE_KEY, uid))[key]
+      ?? null;
+  } catch { return null; }
 }
 
 export function cacheArchiveBook(book: BookEntry): void {

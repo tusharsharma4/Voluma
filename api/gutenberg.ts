@@ -37,6 +37,60 @@ function isHostAllowed(hostname: string): boolean {
   return ALLOWED_HOST_PATTERN.test(hostname);
 }
 
+const MAX_REDIRECT_HOPS = 5;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+class ProxyRequestError extends Error {
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+
+  readonly status: number;
+}
+
+async function fetchAllowedUpstream(url: string, options: RequestInit): Promise<Response> {
+  let target = new URL(url);
+  for (let hop = 0; ; hop++) {
+    if ((target.protocol !== 'https:' && target.protocol !== 'http:') ||
+        target.username || target.password || !isHostAllowed(target.hostname)) {
+      throw new ProxyRequestError('Host not permitted', 403);
+    }
+    const response = await fetch(target, { ...options, redirect: 'manual' });
+    const location = response.headers.get('location');
+    if (!REDIRECT_STATUSES.has(response.status) || !location) return response;
+    await response.body?.cancel();
+    if (hop === MAX_REDIRECT_HOPS) throw new ProxyRequestError('Too many upstream redirects', 502);
+    target = new URL(location, target);
+  }
+}
+
+async function readUpstreamBody(response: Response): Promise<Buffer> {
+  if (Number(response.headers.get('content-length')) > MAX_RESPONSE_BYTES) {
+    await response.body?.cancel();
+    throw new ProxyRequestError('Upstream resource too large', 413);
+  }
+  if (!response.body) return Buffer.alloc(0);
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > MAX_RESPONSE_BYTES) {
+        await reader.cancel();
+        throw new ProxyRequestError('Upstream resource too large', 413);
+      }
+      chunks.push(value);
+    }
+    return Buffer.concat(chunks, length);
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 function buildMirrorDir(bookId: number): string {
   const s = String(bookId);
   return s.length === 1 ? `0/${s}` : `${s.slice(0, -1).split('').join('/')}/${s}`;
@@ -54,28 +108,18 @@ async function fetchCandidate(
   parentSignal?.addEventListener('abort', onParentAbort, { once: true });
 
   try {
-    const upstream = await fetch(url, {
+    const upstream = await fetchAllowedUpstream(url, {
       method: 'GET',
-      redirect: 'follow',
       signal: controller.signal,
       headers: { 'User-Agent': USER_AGENT },
     });
 
     if (!upstream.ok) {
+      await upstream.body?.cancel();
       throw new Error(`HTTP ${upstream.status}`);
     }
 
-    const resolvedHost = new URL(upstream.url).hostname;
-    if (!isHostAllowed(resolvedHost)) {
-      throw new Error('Redirected host not permitted');
-    }
-
-    const contentLengthHeader = upstream.headers.get('content-length');
-    if (contentLengthHeader && Number(contentLengthHeader) > MAX_RESPONSE_BYTES) {
-      throw new Error('Upstream resource too large');
-    }
-
-    const buffer = Buffer.from(await upstream.arrayBuffer());
+    const buffer = await readUpstreamBody(upstream);
     if (buffer.byteLength > MAX_RESPONSE_BYTES || buffer.byteLength < 300) {
       throw new Error('Invalid response size');
     }
@@ -208,12 +252,12 @@ async function resolveBookById(bookId: number): Promise<ResolvedBookPayload | nu
   const metaController = new AbortController();
   const metaTimer = setTimeout(() => metaController.abort(), 2000);
   try {
-    const metaRes = await fetch(`https://gutendex.com/books/${s}`, {
+    const metaRes = await fetchAllowedUpstream(`https://gutendex.com/books/${s}`, {
       signal: metaController.signal,
       headers: { 'User-Agent': USER_AGENT },
     });
     if (metaRes.ok) {
-      const meta = (await metaRes.json()) as { formats?: Record<string, string> };
+      const meta = JSON.parse((await readUpstreamBody(metaRes)).toString('utf8')) as { formats?: Record<string, string> };
       const chosen = selectGutendexFormat(meta.formats);
       if (chosen) {
         return await fetchCandidate(chosen.url, chosen.isHtml, 3000);
@@ -271,8 +315,7 @@ async function fetchJsonWithTimeout<T>(url: string, timeoutMs: number): Promise<
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, {
-      redirect: 'follow',
+    const res = await fetchAllowedUpstream(url, {
       signal: controller.signal,
       headers: {
         'User-Agent': USER_AGENT,
@@ -280,9 +323,10 @@ async function fetchJsonWithTimeout<T>(url: string, timeoutMs: number): Promise<
       },
     });
     if (!res.ok) {
+      await res.body?.cancel();
       throw new Error(`HTTP ${res.status}`);
     }
-    return (await res.json()) as T;
+    return JSON.parse((await readUpstreamBody(res)).toString('utf8')) as T;
   } finally {
     clearTimeout(timer);
   }
@@ -292,8 +336,7 @@ async function fetchTextWithTimeout(url: string, timeoutMs: number): Promise<str
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, {
-      redirect: 'follow',
+    const res = await fetchAllowedUpstream(url, {
       signal: controller.signal,
       headers: {
         'User-Agent': USER_AGENT,
@@ -301,9 +344,10 @@ async function fetchTextWithTimeout(url: string, timeoutMs: number): Promise<str
       },
     });
     if (!res.ok) {
+      await res.body?.cancel();
       throw new Error(`HTTP ${res.status}`);
     }
-    return await res.text();
+    return (await readUpstreamBody(res)).toString('utf8');
   } finally {
     clearTimeout(timer);
   }
@@ -392,13 +436,13 @@ function filterAndRankResults(
   return scored.map((entry) => entry.book);
 }
 
-async function searchViaGutendex(query: string, page: number): Promise<CatalogSearchResponse> {
+async function searchViaGutendex(query: string, page: number, timeoutMs = 3500): Promise<CatalogSearchResponse> {
   const url = `https://gutendex.com/books/?search=${encodeURIComponent(query)}&page=${page}`;
   const data = await fetchJsonWithTimeout<{
     count?: number;
     next?: string | null;
     results?: CatalogSearchBook[];
-  }>(url, 5500);
+  }>(url, timeoutMs);
 
   const rawResults = Array.isArray(data.results) ? data.results : [];
   const results = filterAndRankResults(rawResults, query);
@@ -412,10 +456,10 @@ async function searchViaGutendex(query: string, page: number): Promise<CatalogSe
   };
 }
 
-async function searchViaGutenbergHtml(query: string, page: number): Promise<CatalogSearchResponse> {
+async function searchViaGutenbergHtml(query: string, page: number, timeoutMs = 1500): Promise<CatalogSearchResponse> {
   const startIndex = (page - 1) * 25 + 1;
   const url = `https://www.gutenberg.org/ebooks/search/?query=${encodeURIComponent(query)}&start_index=${startIndex}`;
-  const html = await fetchTextWithTimeout(url, 4500);
+  const html = await fetchTextWithTimeout(url, timeoutMs);
 
   const rawResults: CatalogSearchBook[] = [];
   const seen = new Set<number>();
@@ -572,7 +616,8 @@ function mapOpenLibraryDocToCatalogBook(
 
 async function searchViaOpenLibraryByTitle(
   query: string,
-  page: number
+  page: number,
+  timeoutMs = 1500,
 ): Promise<CatalogSearchResponse> {
   const safeQuery = query.replace(/[():[\]{}~*?\\/^"']/g, ' ').replace(/\s+/g, ' ').trim();
   if (!safeQuery) return { count: 0, nextPage: null, results: [] };
@@ -583,7 +628,7 @@ async function searchViaOpenLibraryByTitle(
   const data = await fetchJsonWithTimeout<{
     numFound?: number;
     docs?: OpenLibrarySearchDoc[];
-  }>(url, 6000);
+  }>(url, timeoutMs);
 
   const docs = Array.isArray(data.docs) ? data.docs : [];
   const rawResults: CatalogSearchBook[] = [];
@@ -608,7 +653,8 @@ async function searchViaOpenLibraryByTitle(
 async function searchViaOpenLibrary(
   query: string,
   page: number,
-  subjectMode = false
+  subjectMode = false,
+  timeoutMs = subjectMode ? 6000 : 3500
 ): Promise<CatalogSearchResponse> {
   const safeQuery = query.replace(/[():[\]{}~*?\\/^"']/g, ' ').replace(/\s+/g, ' ').trim();
   const solrQuery = subjectMode
@@ -623,7 +669,7 @@ async function searchViaOpenLibrary(
   const data = await fetchJsonWithTimeout<{
     numFound?: number;
     docs?: OpenLibrarySearchDoc[];
-  }>(url, 6000);
+  }>(url, timeoutMs);
 
   const docs = Array.isArray(data.docs) ? data.docs : [];
   const rawResults: CatalogSearchBook[] = [];
@@ -1281,27 +1327,13 @@ export default async function handler(
     const timeout = setTimeout(() => controller.abort(), 9000);
 
     try {
-      const upstream = await fetch(target.toString(), {
+      const upstream = await fetchAllowedUpstream(target.toString(), {
         method: req.method,
-        redirect: 'follow',
-        signal: controller.signal,
+          signal: controller.signal,
         headers: { 'User-Agent': USER_AGENT },
       });
 
-      const resolvedHost = new URL(upstream.url).hostname;
-      if (!isHostAllowed(resolvedHost)) {
-        res.statusCode = 403;
-        res.end('Redirected host not permitted');
-        return;
-      }
-
-      const contentLengthHeader = upstream.headers.get('content-length');
-      if (contentLengthHeader && Number(contentLengthHeader) > MAX_RESPONSE_BYTES) {
-        res.statusCode = 413;
-        res.end('Upstream resource too large');
-        return;
-      }
-
+      const buffer = await readUpstreamBody(upstream);
       res.statusCode = upstream.status;
       const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
       res.setHeader('Content-Type', contentType);
@@ -1313,24 +1345,12 @@ export default async function handler(
         res.setHeader('Cache-Control', 'no-store');
       }
 
-      if (req.method === 'HEAD') {
-        res.end();
-        return;
-      }
-
-      const buffer = Buffer.from(await upstream.arrayBuffer());
-      if (buffer.byteLength > MAX_RESPONSE_BYTES) {
-        res.statusCode = 413;
-        res.end('Upstream resource too large');
-        return;
-      }
-
-      res.end(buffer);
+      res.end(req.method === 'HEAD' ? undefined : buffer);
     } finally {
       clearTimeout(timeout);
     }
   } catch (error) {
-    res.statusCode = 502;
+    res.statusCode = error instanceof ProxyRequestError ? error.status : 502;
     res.setHeader('Cache-Control', 'no-store');
     res.end(error instanceof Error ? error.message : 'Upstream fetch failed');
   }

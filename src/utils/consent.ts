@@ -122,23 +122,29 @@ export function isFunctionalStorageAllowed(): boolean {
   return stored.functional;
 }
 
-export function clearFunctionalStorage(): void {
+export function clearFunctionalStorage(requireCommit = false): void {
   if (typeof window === 'undefined') return;
   try {
     const keysToRemove = [
       'voluma:last-read',
       'voluma:reading-progress-map',
+      'voluma:pending-reading-progress',
       'voluma:saved-books',
       'voluma:site-theme',
       'voluma:sound-muted',
+      'voluma:page-bookmarks',
+      'voluma:flipbook-prefs',
       'voluma_saved_dynamic_books_v1',
       'voluma_reading_archive_books_v1',
     ];
     for (const k of keysToRemove) {
       window.localStorage.removeItem(k);
     }
+    for (const key of Object.keys(window.localStorage)) {
+      if (keysToRemove.some((base) => key.startsWith(`${base}:uid:`))) window.localStorage.removeItem(key);
+    }
     window.sessionStorage.removeItem('voluma_gutendex_books_v1');
-  } catch {
-    // Ignore storage errors
+  } catch (error) {
+    if (requireCommit) throw error;
   }
 }

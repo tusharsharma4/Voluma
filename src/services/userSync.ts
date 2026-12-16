@@ -1,4 +1,4 @@
-import { deleteDoc, deleteField, doc, getDoc, setDoc } from 'firebase/firestore';
+import { arrayRemove, arrayUnion, deleteDoc, deleteField, doc, onSnapshot, runTransaction, setDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import type { LastReadProgress } from '../types/book';
 
@@ -21,13 +21,13 @@ function normalizeCloudProfile(data: unknown): UserCloudProfile {
   }
   const record = data as Record<string, unknown>;
   const savedBookIds = Array.isArray(record.savedBookIds)
-    ? record.savedBookIds.filter((id): id is number => typeof id === 'number')
+    ? record.savedBookIds.filter((id): id is number => Number.isSafeInteger(id) && id > 0)
     : [];
 
   const readingProgress: Record<string, CloudReadingProgressEntry> = {};
   if (typeof record.readingProgress === 'object' && record.readingProgress !== null) {
     for (const [key, val] of Object.entries(record.readingProgress as Record<string, unknown>)) {
-      if (typeof val === 'object' && val !== null) {
+      if (/^[1-9]\d*$/.test(key) && typeof val === 'object' && val !== null) {
         const entry = val as Partial<CloudReadingProgressEntry>;
         if (typeof entry.page === 'number' && typeof entry.totalPages === 'number') {
           readingProgress[key] = {
@@ -71,80 +71,72 @@ export function toLastReadProgress(
   };
 }
 
-export async function mergeLocalAndCloudProfile(
+export function watchCloudProfile(
   uid: string,
-  localSavedIds: readonly number[],
-  localProgressMap: Record<string, LastReadProgress>
-): Promise<UserCloudProfile> {
-  if (!db) {
-    return {
-      savedBookIds: [...localSavedIds],
-      readingProgress: {},
-    };
-  }
-
-  const userRef = doc(db, 'users', uid);
-  const snapshot = await getDoc(userRef);
-  const remote = snapshot.exists()
-    ? normalizeCloudProfile(snapshot.data())
-    : { savedBookIds: [], readingProgress: {} };
-
-  // Union local & cloud saved IDs (cloud order preserved, local additions appended)
-  const mergedSavedSet = new Set<number>([...remote.savedBookIds, ...localSavedIds]);
-  const mergedSavedBookIds = [...mergedSavedSet];
-
-  // Merge progress per bookId: most recent updatedAt wins
-  const mergedProgress: Record<string, CloudReadingProgressEntry> = { ...remote.readingProgress };
-
-  for (const [key, localEntry] of Object.entries(localProgressMap)) {
-    const existing = mergedProgress[key];
-    if (!existing || localEntry.updatedAt > existing.updatedAt) {
-      mergedProgress[key] = {
-        page: localEntry.currentPage,
-        totalPages: localEntry.totalPages,
-        spread: localEntry.currentSpread,
-        totalSpreads: localEntry.totalSpreads,
-        updatedAt: localEntry.updatedAt,
-      };
+  onProfile: (profile: UserCloudProfile) => void,
+  onError: () => void,
+): () => void {
+  if (!db) return () => {};
+  return onSnapshot(doc(db, 'users', uid), { includeMetadataChanges: true }, (snapshot) => {
+    if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites) {
+      onProfile(normalizeCloudProfile(snapshot.data()));
     }
-  }
-
-  const merged: UserCloudProfile = {
-    savedBookIds: mergedSavedBookIds,
-    readingProgress: mergedProgress,
-  };
-
-  await setDoc(userRef, merged, { merge: true });
-  return merged;
+  }, onError);
 }
 
-export async function saveCloudSavedBooks(
-  uid: string,
-  savedBookIds: readonly number[]
-): Promise<void> {
-  if (!db) return;
-  const userRef = doc(db, 'users', uid);
-  await setDoc(userRef, { savedBookIds: [...savedBookIds] }, { merge: true });
-}
-
-export async function saveCloudReadingProgress(
-  uid: string,
-  progress: LastReadProgress
-): Promise<void> {
-  if (!db || progress.bookId <= 0) return;
-  const userRef = doc(db, 'users', uid);
-  const entry: CloudReadingProgressEntry = {
+function cloudProgress(progress: LastReadProgress): CloudReadingProgressEntry {
+  return {
     page: progress.currentPage,
     totalPages: progress.totalPages,
     spread: progress.currentSpread,
     totalSpreads: progress.totalSpreads,
     updatedAt: progress.updatedAt,
   };
-  await setDoc(
-    userRef,
-    { readingProgress: { [String(progress.bookId)]: entry } },
-    { merge: true }
-  );
+}
+
+export async function importGuestReading(
+  uid: string,
+  savedIds: readonly number[],
+  progress: readonly LastReadProgress[],
+): Promise<void> {
+  if (!db) throw new Error('Cloud sync unavailable');
+  const userRef = doc(db, 'users', uid);
+  await runTransaction(db, async (transaction) => {
+    const current = normalizeCloudProfile((await transaction.get(userRef)).data());
+    const newerProgress: Record<string, CloudReadingProgressEntry> = {};
+    for (const entry of progress) {
+      const existing = current.readingProgress[entry.bookId];
+      if (entry.bookId > 0 && (!existing || entry.updatedAt > existing.updatedAt)) {
+        newerProgress[entry.bookId] = cloudProgress(entry);
+      }
+    }
+    const publicIds = savedIds.filter((id) => id > 0);
+    if (!publicIds.length && !Object.keys(newerProgress).length) return;
+    transaction.set(userRef, {
+      ...(publicIds.length ? { savedBookIds: arrayUnion(...publicIds) } : {}),
+      ...(Object.keys(newerProgress).length ? { readingProgress: newerProgress } : {}),
+    }, { merge: true });
+  });
+}
+
+export async function saveCloudBookChange(uid: string, bookId: number, saved: boolean): Promise<void> {
+  if (!db) throw new Error('Cloud sync unavailable');
+  await setDoc(doc(db, 'users', uid), {
+    savedBookIds: saved ? arrayUnion(bookId) : arrayRemove(bookId),
+  }, { merge: true });
+}
+
+export async function saveCloudReadingProgress(uid: string, progress: LastReadProgress, isActive: () => boolean): Promise<void> {
+  if (!db || progress.bookId <= 0) return;
+  const userRef = doc(db, 'users', uid);
+  await runTransaction(db, async (transaction) => {
+    const current = normalizeCloudProfile((await transaction.get(userRef)).data());
+    if (isActive() && (current.readingProgress[progress.bookId]?.updatedAt ?? 0) < progress.updatedAt) {
+      transaction.set(userRef, {
+        readingProgress: { [String(progress.bookId)]: cloudProgress(progress) },
+      }, { merge: true });
+    }
+  });
 }
 
 export async function deleteCloudReadingProgress(uid: string, bookId: number): Promise<void> {

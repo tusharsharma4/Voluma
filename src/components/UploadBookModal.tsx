@@ -22,7 +22,7 @@ import {
   type LoadedBook,
 } from '../types/book';
 import { validateUploadedBookFile, type VerifiedBookFileKind } from '../utils/fileValidation';
-import { saveUploadedBook, type UploadedBookSummary } from '../utils/uploadedBooksStorage';
+import { createLocalBookId, saveUploadedBook, type UploadedBookSummary } from '../utils/uploadedBooksStorage';
 
 interface UploadBookModalProps {
   isOpen: boolean;
@@ -139,6 +139,7 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
     e.preventDefault();
     setIsParsing(true);
     setError(null);
+    let uncommittedPdf: LoadedBook['pdfDocument'];
 
     try {
       const createdAt = Date.now();
@@ -155,7 +156,7 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
           throw new Error('Only http:// and https:// PDF URLs are supported.');
         }
 
-        const localId = -Math.floor(Date.now() % 1_000_000_000);
+        const localId = createLocalBookId();
         const derivedTitle =
           title.trim() ||
           decodeURIComponent(parsedUrl.pathname.split('/').pop() || 'Remote PDF')
@@ -178,6 +179,7 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
         };
 
         const loaded = await loadPdfFromUrl(trimmedUrl, remoteBook);
+        uncommittedPdf = loaded.pdfDocument;
         if (coverTheme === 'first-page' && !remoteBook.coverUrl && loaded.pdfDocument) {
           remoteBook.coverUrl = await renderPdfCoverDataUrl(loaded.pdfDocument).catch(() => '');
         } else if (coverTheme === 'cloth') {
@@ -188,7 +190,6 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
           outlineCount: loaded.outline?.length ?? 0,
           aspectRatio: loaded.pageAspectRatio,
         });
-        setCachedBook(remoteBook.id, loaded);
         await saveUploadedBook({
           id: remoteBook.id,
           kind: 'pdf',
@@ -197,6 +198,8 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
           createdAt,
           book: remoteBook,
         });
+        setCachedBook(remoteBook.id, loaded);
+        uncommittedPdf = undefined;
         onLoaded(remoteBook, loaded, {
           id: remoteBook.id,
           kind: 'pdf',
@@ -227,13 +230,13 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
           author,
           accentColor,
         });
+        uncommittedPdf = result.loaded.pdfDocument;
         result.book.flipbookConfig = flipbookConfig;
         if (coverTheme === 'first-page' && result.loaded.pdfDocument) {
           result.book.coverUrl = await renderPdfCoverDataUrl(result.loaded.pdfDocument).catch(() => '');
         } else if (coverTheme === 'cloth') {
           result.book.coverUrl = '';
         }
-        setCachedBook(result.book.id, result.loaded);
         await saveUploadedBook({
           id: result.book.id,
           kind: 'pdf',
@@ -243,6 +246,8 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
           book: result.book,
           pdfData: result.rawBuffer,
         });
+        setCachedBook(result.book.id, result.loaded);
+        uncommittedPdf = undefined;
         onLoaded(result.book, result.loaded, {
           id: result.book.id,
           kind: 'pdf',
@@ -259,7 +264,6 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
         } else if (coverTheme === 'cloth') {
           result.book.coverUrl = '';
         }
-        setCachedBook(result.book.id, result.loaded);
         await saveUploadedBook({
           id: result.book.id,
           kind: 'txt',
@@ -269,6 +273,7 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
           book: result.book,
           txtContent: result.rawText,
         });
+        setCachedBook(result.book.id, result.loaded);
         onLoaded(result.book, result.loaded, {
           id: result.book.id,
           kind: 'txt',
@@ -286,6 +291,7 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
       setAuthor('');
       onClose();
     } catch (err) {
+      void uncommittedPdf?.loadingTask.destroy().catch(() => {});
       setError(err instanceof Error ? err.message : 'Unable to parse file or PDF URL.');
     } finally {
       setIsParsing(false);

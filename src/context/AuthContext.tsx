@@ -22,6 +22,7 @@ import { deleteCloudProfile } from '../services/userSync';
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
+  deletingAccount: boolean;
   isConfigured: boolean;
   authNotice: string | null;
   clearAuthNotice: () => void;
@@ -35,6 +36,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState<boolean>(Boolean(auth));
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -119,36 +121,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     const currentUser = auth.currentUser;
+    if (!googleProvider) return { ok: false, message: 'Google verification is unavailable. Your cloud profile and account are intact.' };
+    setDeletingAccount(true);
+    let verified = false;
+    let profileDeleted = false;
     try {
-      await deleteCloudProfile(currentUser.uid);
-      try {
-        await deleteUser(currentUser);
-      } catch (err) {
-        const code =
-          typeof err === 'object' && err !== null && 'code' in err
-            ? String((err as { code: unknown }).code)
-            : '';
-        if (code === 'auth/requires-recent-login' && googleProvider) {
-          await reauthenticateWithPopup(currentUser, googleProvider);
-          await deleteCloudProfile(currentUser.uid);
-          await deleteUser(currentUser);
-        } else {
-          throw err;
-        }
+      await reauthenticateWithPopup(currentUser, googleProvider);
+      verified = true;
+      if (auth.currentUser?.uid !== currentUser.uid) {
+        return { ok: false, message: 'The active account changed. Your cloud profile and account are intact.' };
       }
-      setUser(null);
-      return {
-        ok: true,
-        message: 'Your Voluma cloud reading profile and Firebase Auth account have been deleted.',
-      };
-    } catch (err) {
+      await deleteCloudProfile(currentUser.uid);
+      profileDeleted = true;
+      await deleteUser(currentUser);
+      setUser((current) => current?.uid === currentUser.uid ? null : current);
+      return { ok: true, message: 'Your Voluma cloud reading profile and Firebase Auth account were deleted.' };
+    } catch {
       return {
         ok: false,
-        message:
-          err instanceof Error
-            ? `Unable to delete account automatically: ${err.message}`
-            : 'Unable to complete account deletion right now.',
+        message: profileDeleted
+          ? 'Your cloud reading profile was deleted. Your Firebase Auth account remains. Retry to finish deleting it.'
+          : verified
+            ? 'The cloud profile deletion could not be confirmed. Your Firebase Auth account remains. Try again.'
+            : 'Google verification did not finish. Your cloud profile and account are intact.',
       };
+    } finally {
+      setDeletingAccount(false);
     }
   }, []);
 
@@ -157,6 +155,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       value={{
         user,
         loading,
+        deletingAccount,
         isConfigured: isFirebaseConfigured && Boolean(auth),
         authNotice,
         clearAuthNotice,

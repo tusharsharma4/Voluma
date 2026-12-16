@@ -46,17 +46,10 @@ import {
   cacheArchiveBook,
   fetchArchiveBookById,
   getCachedArchiveBook,
-  listSavedDynamicBooks,
   persistReadingArchiveBook,
   persistSavedDynamicBook,
 } from './services/gutendexCatalog';
-import {
-  deleteCloudReadingProgress,
-  mergeLocalAndCloudProfile,
-  saveCloudReadingProgress,
-  saveCloudSavedBooks,
-  toLastReadProgress,
-} from './services/userSync';
+import { useReadingProfile } from './hooks/useReadingProfile';
 import {
   BOOK_GENRES,
   type BookEntry,
@@ -67,15 +60,6 @@ import {
   type SortOption,
 } from './types/book';
 import {
-  clearBookProgress,
-  readLastProgress,
-  readProgressMap,
-  readSavedBookIds,
-  writeLastProgress,
-  writeProgressMap,
-  writeSavedBookIds,
-} from './utils/readingStorage';
-import {
   applyConsentPreferences,
   readStoredConsent,
   saveConsentPreferences,
@@ -85,7 +69,7 @@ import {
   deleteUploadedBook,
   getUploadedBookData,
   listUploadedBooks,
-  saveUploadedBook,
+  updateUploadedBookThumbnail,
   type UploadedBookSummary,
 } from './utils/uploadedBooksStorage';
 
@@ -195,7 +179,6 @@ interface BookRouteProps {
   savedSet: Set<number>;
   progressMap: Record<string, LastReadProgress>;
   lastRead: LastReadProgress | null;
-  prefetchedRef: React.MutableRefObject<LoadedBook | null>;
   onToggleSave: (bookId: number) => void;
   onProgressChange: (progress: LastReadProgress) => void;
 }
@@ -341,7 +324,6 @@ function BookReaderRoute({
   savedSet,
   progressMap,
   lastRead,
-  prefetchedRef,
   onToggleSave,
   onProgressChange,
 }: Pick<
@@ -351,7 +333,6 @@ function BookReaderRoute({
   | 'savedSet'
   | 'progressMap'
   | 'lastRead'
-  | 'prefetchedRef'
   | 'onToggleSave'
   | 'onProgressChange'
 >) {
@@ -406,7 +387,6 @@ function BookReaderRoute({
 
   const routeState = location.state as { fromUpload?: boolean; fromPreview?: boolean } | null;
   const closeReader = () => {
-    prefetchedRef.current = null;
     if (routeState?.fromPreview) navigate(-1);
     else if (routeState?.fromUpload || book.id < 0) navigate('/');
     else navigate(`/book/${book.id}`);
@@ -428,9 +408,6 @@ function BookReaderRoute({
         : 0;
 
   const initialFullView = searchParams.get('full') === '1';
-  const initialLoaded =
-    prefetchedRef.current?.bookId === book.id ? prefetchedRef.current : null;
-
   return (
     <Suspense
       fallback={
@@ -441,7 +418,6 @@ function BookReaderRoute({
     >
       <BookReaderModal
         book={book}
-        initialLoadedBook={initialLoaded}
         initialSpread={initialSpread}
         initialFullView={initialFullView}
         isSaved={savedSet.has(book.id)}
@@ -468,11 +444,19 @@ const browseLocation: Location = { pathname: '/', search: '?tab=all-books', hash
 
 export default function App() {
   const motionPaused = useLibraryMotion();
-  const { user, authNotice, clearAuthNotice } = useAuth();
+  const { user, loading: authLoading, deletingAccount, authNotice, clearAuthNotice } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [, setSearchParams] = useSearchParams();
   const isReadRoute = Boolean(useMatch('/read/:bookId'));
+  const readerAccount = useRef<string | null | undefined>(undefined);
+  const account = user?.uid ?? null;
+  const accountChanged = readerAccount.current !== undefined && readerAccount.current !== account;
+  useLayoutEffect(() => {
+    if (authLoading) return;
+    readerAccount.current = account;
+    if (accountChanged && isReadRoute) navigate('/', { replace: true });
+  }, [account, accountChanged, authLoading, isReadRoute, navigate]);
   useEffect(() => {
     if (!isReadRoute) {
       stopAmbience(true);
@@ -572,6 +556,8 @@ export default function App() {
 
   const [nonfictionFilter, setNonfictionFilter] = useState<NonfictionFilter>('All');
   const [catalogSearchRequest, setCatalogSearchRequest] = useState(0);
+  const [deleteUploadError, setDeleteUploadError] = useState<string | null>(null);
+  const [deletingUpload, setDeletingUpload] = useState(false);
   const [pendingDeleteBook, setPendingDeleteBook] = useState<BookEntry | null>(null);
   const hasMountedRef = useRef(false);
   useEffect(() => {
@@ -588,21 +574,10 @@ export default function App() {
       : undefined,
   });
 
-  const [lastRead, setLastRead] = useState<LastReadProgress | null>(() => readLastProgress());
-  const [progressMap, setProgressMap] = useState<Record<string, LastReadProgress>>(() =>
-    readProgressMap()
-  );
-  const [savedIds, setSavedIds] = useState<number[]>(() => readSavedBookIds());
+  const reading = useReadingProfile(user?.uid, authLoading || deletingAccount);
+  const { lastRead, progressMap, savedIds, updateProgress } = reading;
   const [uploadedBooks, setUploadedBooks] = useState<UploadedBookSummary[]>([]);
   const [uploadedBooksReady, setUploadedBooksReady] = useState(false);
-
-  const prefetchedRef = useRef<LoadedBook | null>(null);
-  const savedIdsRef = useRef(savedIds);
-  savedIdsRef.current = savedIds;
-  const progressMapRef = useRef(progressMap);
-  progressMapRef.current = progressMap;
-  const syncedUidRef = useRef<string | null>(null);
-  const progressDebounceRef = useRef<number | null>(null);
 
   const updateLibraryParams = useCallback(
     (updates: {
@@ -697,14 +672,15 @@ export default function App() {
             : record.book.contentUrl
               ? await loadPdfFromUrl(record.book.contentUrl, record.book).catch(() => null)
               : null;
-          if (!loaded?.pdfDocument || cancelled) continue;
-
-          const coverUrl = await renderPdfCoverDataUrl(loaded.pdfDocument).catch(() => '');
+          const pdf = loaded?.pdfDocument;
+          if (!pdf) continue;
+          const coverUrl = await (cancelled ? Promise.resolve('') : renderPdfCoverDataUrl(pdf).catch(() => ''))
+            .finally(() => pdf.loadingTask.destroy().catch(() => {}));
           if (!coverUrl || cancelled) continue;
 
           const updatedBook = { ...record.book, coverUrl };
-          await saveUploadedBook({ ...record, book: updatedBook });
-          if (!cancelled) {
+          const updated = await updateUploadedBookThumbnail(record, coverUrl);
+          if (updated && !cancelled) {
             setUploadedBooks((prev) =>
               prev.map((entry) =>
                 entry.id === summary.id ? { ...entry, book: updatedBook } : entry
@@ -718,59 +694,6 @@ export default function App() {
     });
     return () => {
       cancelled = true;
-    };
-  }, []);
-
-  // Merge local saved books & reading progress into Firestore on Google Sign-In
-  useEffect(() => {
-    if (!user) {
-      syncedUidRef.current = null;
-      return;
-    }
-    if (syncedUidRef.current === user.uid) return;
-    syncedUidRef.current = user.uid;
-
-    let cancelled = false;
-    mergeLocalAndCloudProfile(user.uid, savedIdsRef.current, progressMapRef.current)
-      .then((merged) => {
-        if (cancelled) return;
-
-        setSavedIds(merged.savedBookIds);
-        writeSavedBookIds(merged.savedBookIds);
-
-        const nextMap: Record<string, LastReadProgress> = {};
-        let newest: LastReadProgress | null = null;
-        for (const [key, entry] of Object.entries(merged.readingProgress)) {
-          const bookId = Number(key);
-          if (Number.isNaN(bookId)) continue;
-          const converted = toLastReadProgress(bookId, entry);
-          nextMap[key] = converted;
-          if (!newest || converted.updatedAt > newest.updatedAt) {
-            newest = converted;
-          }
-        }
-
-        setProgressMap(nextMap);
-        writeProgressMap(nextMap);
-        if (newest) {
-          setLastRead(newest);
-          writeLastProgress(newest);
-        }
-      })
-      .catch(() => {
-        // Keep working seamlessly with local state if Firestore is offline or rules reject
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [user]);
-
-  useEffect(() => {
-    return () => {
-      if (progressDebounceRef.current !== null) {
-        window.clearTimeout(progressDebounceRef.current);
-      }
     };
   }, []);
 
@@ -904,7 +827,18 @@ export default function App() {
   const savedSet = useMemo(() => new Set(savedIds), [savedIds]);
 
   const [readingHydrationTick, setReadingHydrationTick] = useState(0);
-  const attemptedHydrationIdsRef = useRef(new Set<number>());
+  const archiveHydration = useMemo(() => ({
+    attempted: new Set<number>(),
+    controller: null as AbortController | null,
+  }), [user?.uid]);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    archiveHydration.controller = controller;
+    return () => {
+      controller.abort();
+      archiveHydration.attempted.clear();
+    };
+  }, [archiveHydration]);
 
   const findBookById = useCallback(
     (id: number): BookEntry | null => {
@@ -913,35 +847,36 @@ export default function App() {
       if (uploadedMatch) return uploadedMatch;
       return TOP_100_BOOKS.find((b) => b.id === id)
         ?? HARRY_POTTER_BOOKS.find((b) => b.id === id)
-        ?? getCachedArchiveBook(id);
+        ?? getCachedArchiveBook(id, user?.uid);
     },
-    [uploadedBooks, readingHydrationTick]
+    [uploadedBooks, readingHydrationTick, user?.uid]
   );
 
   useEffect(() => {
-    const missingIds = Object.values(progressMap)
-      .filter((p) => p.currentPage > 1 && p.bookId > 0)
-      .map((p) => p.bookId)
-      .filter((id) => !findBookById(id) && !attemptedHydrationIdsRef.current.has(id));
+    const signal = archiveHydration.controller?.signal;
+    if (!signal) return;
+    const candidates = new Set([
+      ...savedIds,
+      ...Object.values(progressMap).filter((p) => p.currentPage > 1).map((p) => p.bookId),
+    ]);
+    const missingIds = [...candidates].filter((id) =>
+      id > 0 && !findBookById(id) && !archiveHydration.attempted.has(id)
+    );
 
     if (missingIds.length === 0) return;
 
-    let cancelled = false;
     for (const id of missingIds.slice(0, 12)) {
-      attemptedHydrationIdsRef.current.add(id);
-      void fetchArchiveBookById(id)
+      archiveHydration.attempted.add(id);
+      void fetchArchiveBookById(id, signal)
         .then((fetched) => {
-          if (cancelled || !fetched) return;
-          persistReadingArchiveBook(fetched);
+          if (signal.aborted || !fetched) return;
+          persistReadingArchiveBook(fetched, user?.uid);
           setReadingHydrationTick((n) => n + 1);
         })
         .catch(() => { });
     }
 
-    return () => {
-      cancelled = true;
-    };
-  }, [progressMap, findBookById]);
+  }, [archiveHydration, progressMap, savedIds, findBookById, user?.uid]);
 
   const featuredBook = useMemo(() => {
     if (lastRead) {
@@ -976,8 +911,9 @@ export default function App() {
       // Keep the alternate first-book edition available to readers who already saved it.
       basePool.push(...HARRY_POTTER_BOOKS.slice(0, 1));
       const seen = new Set(basePool.map((b) => b.id));
-      for (const savedDynamic of listSavedDynamicBooks()) {
-        if (!seen.has(savedDynamic.id)) {
+      for (const id of savedSet) {
+        const savedDynamic = !seen.has(id) ? findBookById(id) : null;
+        if (savedDynamic) {
           seen.add(savedDynamic.id);
           basePool.push(savedDynamic);
         }
@@ -1010,7 +946,7 @@ export default function App() {
       sorted.sort((a, b) => a.year - b.year);
     }
     return sorted;
-  }, [searchQuery, selectedGenre, sortBy, activeSection, savedSet]);
+  }, [searchQuery, selectedGenre, sortBy, activeSection, savedSet, findBookById]);
 
   const visibleArchiveBooks = useMemo(() => {
     const curatedIds = new Set(filteredBooks.map((book) => book.id));
@@ -1038,12 +974,7 @@ export default function App() {
 
   const handleLaunch3D = useCallback(
     (book: BookEntry, prefetched?: LoadedBook | null, pageOverride?: number) => {
-      if (prefetched) {
-        setCachedBook(book.id, prefetched);
-        prefetchedRef.current = prefetched;
-      } else {
-        prefetchedRef.current = null;
-      }
+      if (prefetched) setCachedBook(book.id, prefetched);
       const savedForBook =
         progressMap[String(book.id)] ?? (lastRead?.bookId === book.id ? lastRead : null);
       const startPage =
@@ -1061,7 +992,6 @@ export default function App() {
     (book: BookEntry, loaded: LoadedBook, summary: UploadedBookSummary) => {
       setUploadedBooks((prev) => [summary, ...prev.filter((item) => item.id !== summary.id)]);
       setCachedBook(book.id, loaded);
-      prefetchedRef.current = loaded;
       navigate(`/read/${book.id}?page=1`, { state: { fromUpload: true } });
     },
     [navigate]
@@ -1071,90 +1001,33 @@ export default function App() {
     async (bookId: number) => {
       await deleteUploadedBook(bookId);
       deleteCachedBook(bookId);
-      clearBookProgress(bookId);
       setUploadedBooks((prev) => prev.filter((item) => item.id !== bookId));
-      setProgressMap((prev) => {
-        if (!(String(bookId) in prev)) return prev;
-        const next = { ...prev };
-        delete next[String(bookId)];
-        return next;
-      });
-      setLastRead((prev) => (prev?.bookId === bookId ? readLastProgress() : prev));
+      await reading.removeProgress(bookId);
       if (location.pathname === `/book/${bookId}` || location.pathname === `/read/${bookId}`) {
         navigate('/');
       }
     },
-    [location.pathname, navigate]
+    [location.pathname, navigate, reading.removeProgress]
   );
 
-  const handleRemoveFromCurrentlyReading = useCallback(
-    async (bookId: number) => {
-      clearBookProgress(bookId);
-      setProgressMap((prev) => {
-        if (!(String(bookId) in prev)) return prev;
-        const next = { ...prev };
-        delete next[String(bookId)];
-        return next;
-      });
-      setLastRead((prev) => (prev?.bookId === bookId ? readLastProgress() : prev));
-      if (user && bookId > 0) {
-        try {
-          await deleteCloudReadingProgress(user.uid, bookId);
-        } catch (err) {
-          console.error('Failed to remove reading progress from Firestore:', err);
-        }
-      }
-    },
-    [user]
-  );
+  const handleRemoveFromCurrentlyReading = reading.removeProgress;
 
   const handleResetFilters = useCallback(() => {
     navigate('/');
   }, [navigate]);
 
-  const handleToggleSave = useCallback(
-    (bookId: number) => {
-      const targetBook = findBookById(bookId);
-      setSavedIds((prev) => {
-        const isRemoving = prev.includes(bookId);
-        const next = isRemoving ? prev.filter((id) => id !== bookId) : [bookId, ...prev];
-        if (targetBook) {
-          persistSavedDynamicBook(targetBook, !isRemoving);
-        }
-        writeSavedBookIds(next);
-        if (user) {
-          void saveCloudSavedBooks(user.uid, next).catch(() => { });
-        }
-        return next;
-      });
-    },
-    [user, findBookById]
-  );
+  const handleToggleSave = (bookId: number) => {
+    const saved = reading.toggleSave(bookId);
+    const book = findBookById(bookId);
+    if (book && saved !== undefined) persistSavedDynamicBook(book, saved, user?.uid);
+  };
 
-  const handleProgressChange = useCallback(
-    (progress: LastReadProgress) => {
-      setLastRead(progress);
-      writeLastProgress(progress);
-      const trackedBook = findBookById(progress.bookId);
-      if (trackedBook && trackedBook.id > 0) {
-        persistReadingArchiveBook(trackedBook);
-      }
-      setProgressMap((prev) => ({
-        ...prev,
-        [String(progress.bookId)]: progress,
-      }));
-
-      if (user && progress.bookId > 0) {
-        if (progressDebounceRef.current !== null) {
-          window.clearTimeout(progressDebounceRef.current);
-        }
-        progressDebounceRef.current = window.setTimeout(() => {
-          void saveCloudReadingProgress(user.uid, progress).catch(() => { });
-        }, 1500);
-      }
-    },
-    [user, findBookById]
-  );
+  const handleProgressChange = useCallback((progress: LastReadProgress) => {
+    if (authLoading || deletingAccount || accountChanged) return;
+    updateProgress(progress);
+    const trackedBook = findBookById(progress.bookId);
+    if (trackedBook && trackedBook.id > 0) persistReadingArchiveBook(trackedBook, user?.uid);
+  }, [accountChanged, authLoading, deletingAccount, findBookById, updateProgress, user?.uid]);
 
   const spotlightBooks = useMemo(() => {
     const customIds = new Set(CUSTOM_BOOKS.map((b) => b.id));
@@ -1320,7 +1193,7 @@ export default function App() {
   const readFromPreview = (book: BookEntry, mode: '3d' | '2d', loaded?: LoadedBook) => {
     if (isReturning || directClosing || closingKey.current === location.key) return;
     if (preview) preview.arrived = true;
-    prefetchedRef.current = loaded ?? null;
+    if (loaded) setCachedBook(book.id, loaded);
     const savedPage = progressMap[String(book.id)]?.currentPage ??
       (lastRead?.bookId === book.id ? lastRead.currentPage : 1);
     const search = mode === '2d' ? 'mode=2d' : `page=${Math.max(1, savedPage)}`;
@@ -1373,6 +1246,8 @@ export default function App() {
             <BookshelfRow
               title="Essential Classics"
               subtitle="Masterpieces of literature preserved in archival format"
+              actionLabel="Explore Classics"
+              onAction={() => updateLibraryParams({ tab: 'all-books', genre: 'Classics' })}
               books={essentialClassicsShelf}
               wallMounted
               compact
@@ -1449,7 +1324,7 @@ export default function App() {
                     progressMap={progressMap}
                     onRemoveBook={(id) => {
                       const target = uploadedBooks.find((item) => item.id === id)?.book;
-                      if (target) setPendingDeleteBook(target);
+                      if (target) { setDeleteUploadError(null); setPendingDeleteBook(target); }
                     }}
                   />
                 ) : activeNav === 'my-library' ? (
@@ -1661,11 +1536,10 @@ export default function App() {
   );
 
   const handleLocalDataCleared = useCallback(() => {
+    for (const upload of uploadedBooks) deleteCachedBook(upload.id);
     setUploadedBooks([]);
-    setProgressMap({});
-    setSavedIds([]);
-    setLastRead(null);
-  }, []);
+    reading.clearLocal();
+  }, [reading.clearLocal, uploadedBooks]);
 
   const footerElement = (
     <SiteFooter
@@ -1709,8 +1583,8 @@ export default function App() {
           progressMap[String(featuredBook.id)] ??
           (lastRead?.bookId === featuredBook.id ? lastRead : null)
         }
-        authNotice={authNotice}
-        onDismissAuthNotice={clearAuthNotice}
+        authNotice={authNotice ?? reading.notice}
+        onDismissAuthNotice={authNotice ? clearAuthNotice : reading.dismissNotice}
         isOffline={isOffline}
         onOpenPrivacySettings={() => setIsPrivacyModalOpen(true)}
         footer={footerElement}
@@ -1777,6 +1651,11 @@ export default function App() {
       </AppShell>
       </div>}
       {isReadRoute ? (
+        authLoading ? (
+          <div className="voluma-reader-opening fixed inset-0 z-40 flex items-center justify-center" role="status">
+            Opening reader…
+          </div>
+        ) : (
         <Routes>
           <Route path="/read/:bookId" element={
             <BookReaderRoute
@@ -1785,12 +1664,12 @@ export default function App() {
               savedSet={savedSet}
               progressMap={progressMap}
               lastRead={lastRead}
-              prefetchedRef={prefetchedRef}
               onToggleSave={handleToggleSave}
               onProgressChange={handleProgressChange}
             />
           } />
         </Routes>
+        )
       ) : !isReturning && (detailsMatch || inPagePreview) && <BookPreviewSEO book={previewBook ?? null} />}
       {previewBook && (!isReadRoute || keepPreviewBackground) && (
         <BookPreview
@@ -1836,6 +1715,7 @@ export default function App() {
             onAcceptAll={handleAcceptAllConsent}
             onRejectAll={handleRejectNonEssentialConsent}
             onLocalDataCleared={handleLocalDataCleared}
+            onImportGuest={reading.importGuest}
             onClose={() => setIsPrivacyModalOpen(false)}
           />
         </Suspense>
@@ -1857,9 +1737,9 @@ export default function App() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="delete-book-title"
-          onClick={() => setPendingDeleteBook(null)}
+          onClick={() => { if (!deletingUpload) setPendingDeleteBook(null); }}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') setPendingDeleteBook(null);
+            if (e.key === 'Escape' && !deletingUpload) setPendingDeleteBook(null);
           }}
         >
           <div
@@ -1872,25 +1752,34 @@ export default function App() {
             <p className="mt-2 text-xs leading-relaxed text-[var(--muted)]">
               This will permanently remove the uploaded book and its local reading progress from your browser.
             </p>
+            {deleteUploadError && <p role="alert" className="mt-3 text-xs text-[var(--accent-ink)]">{deleteUploadError}</p>}
             <div className="mt-5 flex items-center justify-end gap-2.5">
               <button
                 type="button"
                 autoFocus
-                onClick={() => setPendingDeleteBook(null)}
+                onClick={() => { if (!deletingUpload) setPendingDeleteBook(null); }}
                 className="rounded-full px-4 py-2 text-xs font-medium text-[var(--muted)] transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--ink)] active:scale-[0.97]"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  const id = pendingDeleteBook.id;
-                  setPendingDeleteBook(null);
-                  void handleDeleteUploadedBook(id);
+                disabled={deletingUpload}
+                onClick={async () => {
+                  setDeletingUpload(true);
+                  setDeleteUploadError(null);
+                  try {
+                    await handleDeleteUploadedBook(pendingDeleteBook.id);
+                    setPendingDeleteBook(null);
+                  } catch {
+                    setDeleteUploadError('Could not remove this upload from browser storage. Try again.');
+                  } finally {
+                    setDeletingUpload(false);
+                  }
                 }}
                 className="rounded-full bg-[#a9301e] px-4 py-2 text-xs font-medium text-white transition-transform hover:bg-[#8e2617] active:scale-[0.97]"
               >
-                Delete
+                {deletingUpload ? 'Deleting?' : 'Delete'}
               </button>
             </div>
           </div>
