@@ -132,7 +132,8 @@ test('thumbnail updates use the current record and never recreate a deleted or r
       get: () => { request = { result: stored }; return request; },
       put: (record) => writes.push({ store, record }),
       add: (record) => writes.push({ store, record }),
-      delete: (id) => writes.push({ store, id }),
+      delete: (id) => { writes.push({ store, id }); stored = undefined; },
+      clear: () => { writes.push({ store }); stored = undefined; },
     }),
   };
   const browser = { indexedDB: { open: () => {
@@ -160,6 +161,17 @@ test('thumbnail updates use the current record and never recreate a deleted or r
   assert.deepEqual(writes[0].record.book, { title: 'Edited', coverUrl: 'cover' });
   assert.equal(writes[0].record.pdfData, 'original bytes');
   assert.equal(writes[1].record.pdfData, undefined);
+
+  for (const remove of [() => storage.deleteUploadedBook(original.id), () => storage.clearAllUploadedBooks()]) {
+    stored = original;
+    const removal = remove();
+    await Promise.resolve();
+    await Promise.resolve();
+    transaction.oncomplete();
+    await removal;
+    assert.equal(await update(stored), false);
+    assert.deepEqual(writes, []);
+  }
 
   let completed = false;
   const save = storage.saveUploadedBook(original).then(() => { completed = true; });

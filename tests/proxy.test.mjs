@@ -73,3 +73,33 @@ test('a slow fallback is aborted within its budget while usable search results s
   assert.equal(JSON.parse(response.body).results[0].id, 11);
   assert.equal(fallbackAborted, true);
 });
+
+test('a misleading size header cannot bypass the streaming limit', async (t) => {
+  let cancelled = false;
+  const chunk = new Uint8Array(1024 * 1024);
+  t.mock.method(globalThis, 'fetch', async () => new Response(new ReadableStream({
+    pull(controller) { controller.enqueue(chunk); },
+    cancel() { cancelled = true; },
+  }), { headers: { 'Content-Length': '10' } }));
+  assert.equal((await request(target)).statusCode, 413);
+  assert.equal(cancelled, true);
+});
+
+test('a fast fallback can return matches before the primary times out', async (t) => {
+  let primaryAborted = false;
+  t.mock.method(globalThis, 'fetch', async (url, { signal }) => {
+    if (url.hostname === 'gutendex.com') {
+      return new Promise((_, reject) => signal.addEventListener('abort', () => {
+        primaryAborted = true;
+        reject(signal.reason);
+      }, { once: true }));
+    }
+    if (url.hostname === 'openlibrary.org') return Response.json({ docs: [] });
+    return new Response('<li class="booklink"><a href="/ebooks/11"><span class="title">Alice</span></a></li>');
+  });
+  const start = performance.now();
+  const response = await request('search=Alice');
+  assert.equal(JSON.parse(response.body).results[0].id, 11);
+  assert.ok(primaryAborted);
+  assert.ok(performance.now() - start < 1500);
+});

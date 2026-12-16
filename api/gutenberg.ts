@@ -311,12 +311,12 @@ function decodeHtmlEntities(input: string): string {
     .trim();
 }
 
-async function fetchJsonWithTimeout<T>(url: string, timeoutMs: number): Promise<T> {
+async function fetchJsonWithTimeout<T>(url: string, budget: number | AbortSignal): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = typeof budget === 'number' ? setTimeout(() => controller.abort(), budget) : undefined;
   try {
     const res = await fetchAllowedUpstream(url, {
-      signal: controller.signal,
+      signal: typeof budget === 'number' ? controller.signal : budget,
       headers: {
         'User-Agent': USER_AGENT,
         Accept: 'application/json',
@@ -332,12 +332,12 @@ async function fetchJsonWithTimeout<T>(url: string, timeoutMs: number): Promise<
   }
 }
 
-async function fetchTextWithTimeout(url: string, timeoutMs: number): Promise<string> {
+async function fetchTextWithTimeout(url: string, budget: number | AbortSignal): Promise<string> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = typeof budget === 'number' ? setTimeout(() => controller.abort(), budget) : undefined;
   try {
     const res = await fetchAllowedUpstream(url, {
-      signal: controller.signal,
+      signal: typeof budget === 'number' ? controller.signal : budget,
       headers: {
         'User-Agent': USER_AGENT,
         Accept: 'text/html,application/xhtml+xml,*/*',
@@ -436,7 +436,7 @@ function filterAndRankResults(
   return scored.map((entry) => entry.book);
 }
 
-async function searchViaGutendex(query: string, page: number, timeoutMs = 3500): Promise<CatalogSearchResponse> {
+async function searchViaGutendex(query: string, page: number, timeoutMs: AbortSignal): Promise<CatalogSearchResponse> {
   const url = `https://gutendex.com/books/?search=${encodeURIComponent(query)}&page=${page}`;
   const data = await fetchJsonWithTimeout<{
     count?: number;
@@ -456,7 +456,7 @@ async function searchViaGutendex(query: string, page: number, timeoutMs = 3500):
   };
 }
 
-async function searchViaGutenbergHtml(query: string, page: number, timeoutMs = 1500): Promise<CatalogSearchResponse> {
+async function searchViaGutenbergHtml(query: string, page: number, timeoutMs: AbortSignal): Promise<CatalogSearchResponse> {
   const startIndex = (page - 1) * 25 + 1;
   const url = `https://www.gutenberg.org/ebooks/search/?query=${encodeURIComponent(query)}&start_index=${startIndex}`;
   const html = await fetchTextWithTimeout(url, timeoutMs);
@@ -617,7 +617,7 @@ function mapOpenLibraryDocToCatalogBook(
 async function searchViaOpenLibraryByTitle(
   query: string,
   page: number,
-  timeoutMs = 1500,
+  timeoutMs: AbortSignal,
 ): Promise<CatalogSearchResponse> {
   const safeQuery = query.replace(/[():[\]{}~*?\\/^"']/g, ' ').replace(/\s+/g, ' ').trim();
   if (!safeQuery) return { count: 0, nextPage: null, results: [] };
@@ -654,7 +654,7 @@ async function searchViaOpenLibrary(
   query: string,
   page: number,
   subjectMode = false,
-  timeoutMs = subjectMode ? 6000 : 3500
+  timeoutMs: number | AbortSignal = 6000
 ): Promise<CatalogSearchResponse> {
   const safeQuery = query.replace(/[():[\]{}~*?\\/^"']/g, ' ').replace(/\s+/g, ' ').trim();
   const solrQuery = subjectMode
@@ -696,13 +696,28 @@ async function searchArchiveCatalog(
   query: string,
   page: number
 ): Promise<CatalogSearchResponse | null> {
+  const group = new AbortController();
+  const deadline = setTimeout(() => group.abort(), 3500);
+  const optional = AbortSignal.any([group.signal, AbortSignal.timeout(1500)]);
+  let grace: ReturnType<typeof setTimeout> | undefined;
+  const providers = [
+    searchViaGutendex(query, page, group.signal),
+    searchViaGutenbergHtml(query, page, optional),
+    searchViaOpenLibraryByTitle(query, page, optional),
+    searchViaOpenLibrary(query, page, false, optional),
+  ];
   const [gutendexRes, gutenbergHtmlRes, openLibraryTitleRes, openLibraryRes] =
-    await Promise.allSettled([
-      searchViaGutendex(query, page),
-      searchViaGutenbergHtml(query, page),
-      searchViaOpenLibraryByTitle(query, page),
-      searchViaOpenLibrary(query, page, false),
-    ]);
+    await Promise.allSettled(providers.map(async (provider) => {
+      const result = await provider;
+      if (result.results.length && grace === undefined) {
+        // Collect near-simultaneous hits without holding matches for a slow provider.
+        grace = setTimeout(() => group.abort(), 120);
+      }
+      return result;
+    })).finally(() => {
+      clearTimeout(deadline);
+      clearTimeout(grace);
+    });
 
   const gutenbergPrimary =
     gutendexRes.status === 'fulfilled' && gutendexRes.value.results.length > 0
@@ -773,6 +788,7 @@ async function searchArchiveCatalog(
   if (gutendexRes.status === 'fulfilled') return gutendexRes.value;
   if (gutenbergHtmlRes.status === 'fulfilled') return gutenbergHtmlRes.value;
   if (openLibraryRes.status === 'fulfilled') return openLibraryRes.value;
+  if (openLibraryTitleRes.status === 'fulfilled') return openLibraryTitleRes.value;
   return null;
 }
 
