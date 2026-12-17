@@ -11,6 +11,7 @@ interface ShelfBookCardProps {
   book: BookEntry;
   badge?: string;
   progressLabel?: string;
+  progressPercent?: number;
   saved?: boolean;
   onToggleSave?: (bookId: number) => void;
   onSelectBook?: (book: BookEntry) => void;
@@ -21,6 +22,7 @@ function ShelfBookItem({
   book,
   badge,
   progressLabel,
+  progressPercent,
   saved,
   onToggleSave,
   compact = false,
@@ -32,13 +34,14 @@ function ShelfBookItem({
   const [coverFailed, setCoverFailed] = useState(false);
   const showImage = Boolean(book.coverUrl) && !coverFailed;
   const openPreview = useBookPreviewLink(book, onSelectBook);
+  const progressDescription = progressLabel ?? (progressPercent !== undefined ? `${progressPercent}% read` : '');
 
   return (
     <div className={`group relative flex flex-col ${compact ? 'mx-auto w-full max-w-[144px]' : ''}`}>
       <Link
         to={book.id < 0 ? '#' : `/book/${book.id}`}
         onClick={openPreview}
-        aria-label={dimensional ? `${book.title} by ${book.author}${progressLabel ? `, ${progressLabel}` : ''}` : undefined}
+        aria-label={dimensional ? `${book.title} by ${book.author}${progressDescription ? `, ${progressDescription}` : ''}` : undefined}
         className="flex flex-col focus:outline-none"
       >
         {dimensional ? (
@@ -101,6 +104,12 @@ function ShelfBookItem({
             </p>
             <p className="truncate text-xs text-[#7e7570] dark:text-[#a19589]">{book.author}</p>
             {progressLabel && <p className="voluma-shelf-progress">{progressLabel}</p>}
+            {progressPercent !== undefined && (
+              <div className="reading-room-progress">
+                <progress aria-label={`Reading progress for ${book.title}`} max={100} value={progressPercent} />
+                <span>{progressPercent}%</span>
+              </div>
+            )}
           </div>
         )}
       </Link>
@@ -209,18 +218,25 @@ export function BookshelfRow({
   onRemoveBook,
 }: BookshelfRowProps) {
   if (books.length === 0) return null;
-  const bookItems = books.map((book) => (
-    <ShelfBookItem
-      key={book.id}
-      book={book}
-      badge={badgeByBookId?.[book.id] ?? (!wallMounted && book.id > 0 ? '3D' : undefined)}
-      compact={compact}
-      dimensional={wallMounted}
-      showCaption={wallMounted}
-      onSelectBook={onSelectBook}
-      onRemoveBook={onRemoveBook}
-    />
-  ));
+  const bookItems = books.map((book) => {
+    const progress = progressMap?.[String(book.id)];
+    const percent = progress && progress.totalPages > 0
+      ? Math.min(100, Math.max(0, Math.round(progress.currentPage / progress.totalPages * 100)))
+      : undefined;
+    return (
+      <ShelfBookItem
+        key={book.id}
+        book={book}
+        badge={badgeByBookId?.[book.id] ?? ((!wallMounted || progressMap) && book.id > 0 ? '3D' : undefined)}
+        compact={compact}
+        dimensional={wallMounted}
+        showCaption={wallMounted}
+        progressPercent={wallMounted ? percent : undefined}
+        onSelectBook={onSelectBook}
+        onRemoveBook={onRemoveBook}
+      />
+    );
+  });
 
   return (
     <section className="w-full">
@@ -279,9 +295,9 @@ export function BookshelfRow({
 
       {wallMounted ? (
         <div
-          className="voluma-wall-shelf"
+          className={`voluma-wall-shelf${progressMap ? ' reading-room-shelf' : ''}`}
           style={{
-            '--wall-shelf-columns': Math.max(compactWallShelfColumns, books.length),
+            '--wall-shelf-columns': progressMap ? 6 : Math.max(compactWallShelfColumns, books.length),
             '--wall-shelf-compact-columns': compactWallShelfColumns,
           } as CSSProperties}
         >

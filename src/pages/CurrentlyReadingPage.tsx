@@ -267,6 +267,7 @@ export function CurrentlyReadingPage({
                   books={genreBooks.slice(start, start + BOOKS_PER_SHELF)}
                   badgeByBookId={badgeByBookId}
                   progressMap={progressMap}
+                  wallMounted
                   compact
                   onSelectBook={onSelectBook}
                   onRemoveBook={onRemoveBook}
