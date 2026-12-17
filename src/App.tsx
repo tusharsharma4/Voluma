@@ -29,7 +29,6 @@ import { DiscoverBooks } from './components/home/DiscoverBooks';
 import { HomeMotion } from './components/home/HomeMotion';
 import { HomeMarquee } from './components/home/HomeMarquee';
 import { LibraryShowcase, ReadingRoom } from './components/home/LibraryShowcase';
-import { MobileGenrePicker } from './components/MobileGenrePicker';
 import { SiteFooter } from './components/SiteFooter';
 import { useAuth } from './context/AuthContext';
 import { CUSTOM_BOOKS } from './data/customBooks';
@@ -1226,21 +1225,6 @@ export default function App() {
           <DiscoverBooks books={CUSTOM_BOOKS.slice(0, 8)} paused={motionPaused} onOpen={openBookDetails} />
 
           <section className="collection section-pad voluma-home-shelves" data-scroll-anchor="library-shelves" aria-label="Library shelves">
-            <div className="collection-tools">
-              <div className="genre-tabs" role="group" aria-label="Browse by genre">
-                <button type="button" className="active" onClick={() => updateLibraryParams({ tab: 'all-books', genre: 'All', subject: '', q: '' })}>
-                  All books
-                </button>
-                {BOOK_GENRES.map((genre) => (
-                  <button key={genre} type="button" onClick={() => updateLibraryParams({ tab: 'all-books', genre, subject: '', q: '' })}>
-                    {genre}
-                  </button>
-                ))}
-              </div>
-              <MobileGenrePicker
-                onSelectGenre={(genre) => updateLibraryParams({ tab: 'all-books', genre, subject: '', q: '' })}
-              />
-            </div>
             <div className="flex flex-col gap-10 pb-6">
             {allCurrentlyReadingBooks.length > 0 && (
               <CurrentlyReadingShelf

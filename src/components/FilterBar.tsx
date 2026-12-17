@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Search, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { BOOK_GENRES, type BookGenre, type SortOption } from '../types/book';
 import { MobileGenrePicker } from './MobileGenrePicker';
+import { SortDropdown } from './SortDropdown';
 
 const SORT_OPTIONS: ReadonlyArray<{ value: SortOption; label: string }> = [
   { value: 'popular', label: 'Most Popular' },
@@ -26,29 +27,8 @@ export function FilterBar({
 }: FilterBarProps) {
   const genres: readonly GenreFilter[] = ['All', ...BOOK_GENRES];
   const [searchOpen, setSearchOpen] = useState(() => searchOpenRequest > 0);
-  const [sortOpen, setSortOpen] = useState(false);
   const searchInput = useRef<HTMLInputElement>(null);
-  const sortWrapRef = useRef<HTMLDivElement>(null);
   const showSearch = searchOpen || Boolean(searchQuery);
-  const activeSortLabel = SORT_OPTIONS.find((opt) => opt.value === sortBy)?.label ?? 'Most Popular';
-
-  useEffect(() => {
-    if (!sortOpen) return;
-    const handleOutside = (event: MouseEvent) => {
-      if (!sortWrapRef.current?.contains(event.target as Node)) {
-        setSortOpen(false);
-      }
-    };
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSortOpen(false);
-    };
-    document.addEventListener('mousedown', handleOutside);
-    window.addEventListener('keydown', handleKey);
-    return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      window.removeEventListener('keydown', handleKey);
-    };
-  }, [sortOpen]);
 
   useEffect(() => {
     if (searchOpenRequest === 0) return;
@@ -138,48 +118,7 @@ export function FilterBar({
         </div>
       </div>
       <div className="catalog-meta">
-        <div ref={sortWrapRef} className="voluma-catalog-sort">
-          <span id="voluma-sort-label" className="voluma-sort-label">Sort by</span>
-          <div className="voluma-sort-dropdown">
-            <button
-              type="button"
-              className="voluma-sort-trigger"
-              aria-labelledby="voluma-sort-label voluma-sort-value"
-              aria-haspopup="listbox"
-              aria-expanded={sortOpen}
-              onClick={() => setSortOpen((prev) => !prev)}
-            >
-              <span id="voluma-sort-value">{activeSortLabel}</span>
-              <ChevronDown size={14} className={sortOpen ? 'rotated' : ''} aria-hidden="true" />
-            </button>
-            <ul
-              role="listbox"
-              aria-labelledby="voluma-sort-label"
-              className={`voluma-sort-menu ${sortOpen ? 'open' : ''}`}
-              aria-hidden={!sortOpen}
-            >
-              {SORT_OPTIONS.map((option) => {
-                const selected = option.value === sortBy;
-                return (
-                  <li key={option.value} role="option" aria-selected={selected}>
-                    <button
-                      type="button"
-                      tabIndex={sortOpen ? 0 : -1}
-                      className={`voluma-sort-option ${selected ? 'selected' : ''}`}
-                      onClick={() => {
-                        onSortChange(option.value);
-                        setSortOpen(false);
-                      }}
-                    >
-                      <span>{option.label}</span>
-                      {selected && <Check size={13} aria-hidden="true" />}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        </div>
+        <SortDropdown label="Sort by" options={SORT_OPTIONS} value={sortBy} onChange={onSortChange} />
       </div>
     </div>
   );

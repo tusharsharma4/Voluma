@@ -198,7 +198,7 @@ html.dark {
 .folio-ui .idea-quote { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .folio-ui .idea-foot b { overflow-wrap: anywhere; }
 .folio-ui .hero-bottom .underlined { text-transform: none; font-size: .82rem; letter-spacing: 0; }
-.folio-ui .voluma-home .discover { padding-bottom: clamp(1.5rem, 3vw, 2.5rem); }
+.folio-ui .voluma-home .discover { padding-bottom: clamp(1.25rem, 2.25vw, 2.25rem); }
 .folio-ui .voluma-home-shelves { padding-top: 0; }
 
 .folio-ui .voluma-wall-shelf {
@@ -373,8 +373,6 @@ html.dark {
     transform: translateY(-.24rem) rotateY(-3deg);
   }
 }
-.folio-ui .voluma-home .collection-tools { margin-bottom: 1.75rem; }
-.folio-ui .voluma-home .genre-tabs { display: flex; flex-wrap: wrap; }
 .folio-ui .falling-books-placeholder { height: clamp(15rem, 24vw, 25rem); }
 .folio-ui.motion-paused .hero-ring-track { will-change: auto; }
 .folio-ui.motion-paused .showcase .shelf-slot { animation: none; opacity: 1; transform: none; }
@@ -910,14 +908,8 @@ html.dark {
   .folio-ui .hero-bottom { position: static; margin: .4rem 1rem 0; justify-content: center; text-align: center; }
   .folio-ui .hero-bottom .underlined { max-width: 100%; font-size: .78rem; text-wrap: balance; }
 
-  .folio-ui .voluma-home-shelves .genre-tabs,
   .folio-ui .voluma-collection-filters .genre-tabs { display: none; }
   .folio-ui .voluma-mobile-genres { display: block; min-width: 0; }
-  .folio-ui .voluma-home-shelves .collection-tools {
-    border-bottom: none;
-    margin-bottom: 1rem;
-  }
-  .folio-ui .voluma-home-shelves .voluma-mobile-genres { width: 100%; }
   .folio-ui .voluma-mobile-genres .voluma-sort-trigger {
     width: 100%;
     justify-content: space-between;
@@ -931,7 +923,6 @@ html.dark {
   }
   .folio-ui .voluma-mobile-genres .voluma-sort-trigger svg { flex: none; }
   .folio-ui .voluma-mobile-genres .voluma-sort-trigger[aria-expanded="true"] { background: var(--surface-muted); }
-  .folio-ui .voluma-home-shelves .voluma-mobile-genres .voluma-sort-trigger { font: 500 1.15rem/1 var(--serif); }
   .folio-ui .voluma-genre-menu {
     inset-inline: 0 auto;
     width: min(17rem, 80vw);

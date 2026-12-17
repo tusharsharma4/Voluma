@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, BookOpen, ChevronRight, Home } from 'lucide-react';
+import { BookOpen, ChevronRight, Home } from 'lucide-react';
 import { BookshelfRow } from '../components/BookshelfRow';
+import { SortDropdown } from '../components/SortDropdown';
 import { useSEO } from '../hooks/useSEO';
 import { BOOK_GENRES, type BookEntry, type LastReadProgress } from '../types/book';
 
@@ -15,6 +16,11 @@ interface CurrentlyReadingPageProps {
 }
 
 type ReadingSort = 'recent' | 'title' | 'progress';
+const READING_SORT_OPTIONS: readonly { value: ReadingSort; label: string }[] = [
+  { value: 'recent', label: 'Most Recent' },
+  { value: 'progress', label: 'Highest Progress' },
+  { value: 'title', label: 'Title A–Z' },
+];
 const BOOKS_PER_SHELF = 6;
 
 export function CurrentlyReadingPage({
@@ -157,43 +163,7 @@ export function CurrentlyReadingPage({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <label
-              htmlFor="reading-shelf-sort"
-              className="text-[11px] font-bold tracking-wider uppercase text-[#7e7570] dark:text-[#a19589]"
-            >
-              Order
-            </label>
-            <select
-              id="reading-shelf-sort"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as ReadingSort)}
-              className="rounded-full border border-[#d0c4be]/60 bg-white px-3.5 py-1.5 text-xs font-medium text-[#1c1c18] focus:border-[#7d562d] focus:outline-none dark:border-[#322d27] dark:bg-[#1c1a17] dark:text-[#f4efe6]"
-            >
-              <option value="recent">Most Recent</option>
-              <option value="progress">Highest Progress</option>
-              <option value="title">Title A–Z</option>
-            </select>
-
-            {activeFocusedShelf ? (
-              <button
-                type="button"
-                onClick={() => setFocusedGenre(null)}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#d0c4be]/60 bg-white px-3.5 py-1.5 text-xs font-medium text-[#1c1c18] transition hover:bg-[#f7f3ed] dark:border-[#322d27] dark:bg-[#1c1a17] dark:text-[#f4efe6] dark:hover:bg-[#28241f]"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>All Genre Shelves</span>
-              </button>
-            ) : (
-              <Link
-                to="/"
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#d0c4be]/60 bg-white px-3.5 py-1.5 text-xs font-medium text-[#1c1c18] transition hover:bg-[#f7f3ed] dark:border-[#322d27] dark:bg-[#1c1a17] dark:text-[#f4efe6] dark:hover:bg-[#28241f]"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Back Home</span>
-              </Link>
-            )}
-          </div>
+          <SortDropdown label="Order" options={READING_SORT_OPTIONS} value={sortBy} onChange={setSortBy} />
         </div>
 
         {genreShelves.length > 1 && (
