@@ -769,6 +769,11 @@ html.dark {
   background: var(--surface);
 }
 .folio-ui .voluma-shelf-bookmark[aria-pressed="true"] { color: var(--accent-ink); }
+@media (hover: hover) and (pointer: fine) {
+  .folio-ui .icon-button.voluma-shelf-bookmark:hover {
+    background: color-mix(in srgb, var(--surface) 92%, var(--ink));
+  }
+}
 .folio-ui .voluma-shelf-progress { color: var(--accent-ink); font-size: .73rem; }
 
 .folio-ui .reading-room-shelf {
