@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node --max-http-header-size=32768 ./node_modules/vite/bin/vite.js",
-    "prebuild": "node scripts/generate-sitemap.mjs",
+    "postbuild": "node scripts/prerender.mjs && node scripts/generate-sitemap.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "node --test tests/*.test.mjs",

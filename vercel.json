@@ -8,9 +8,12 @@
       "source": "/manifest.webmanifest",
       "destination": "/site.webmanifest"
     },
+    { "source": "/", "destination": "/index.html" },
+    { "source": "/:page(about|faq)", "destination": "/:page.html" },
+    { "source": "/book/:id(158|1342|84|11|1661)", "destination": "/book/:id.html" },
     {
       "source": "/((?!api/|assets/|covers/|pdfjs/|\\.well-known/|favicon\\.svg|favicon\\.ico|apple-touch-icon\\.png|og-image\\.png|robots\\.txt|sitemap\\.xml|site\\.webmanifest|manifest\\.webmanifest|llms\\.txt|llms-full\\.txt|humans\\.txt|opensearch\\.xml).*)",
-      "destination": "/index.html"
+      "destination": "/app.html"
     }
   ],
   "headers": [

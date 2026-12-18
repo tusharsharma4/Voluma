@@ -35,7 +35,7 @@ export function EditorialHero({
         <div className="hero-copy">
           <div className="eyebrow"><span className="red-dot" /> Free classics · Your own PDFs and TXT files</div>
           <p className="hero-script">Where books</p>
-          <h1 id="voluma-hero-title">COME TO LIFE.</h1>
+          <h1 id="voluma-hero-title"><span className="sr-only">Voluma Library — Where books </span>COME TO LIFE.</h1>
           <p className="hero-description">
             Over 100 free classics, plus a shelf for your own books.<br />{' '}
             Open a PDF or TXT and read it in an interactive 3D book.

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
 interface SiteFooterProps {
-  onOpenPrivacySettings: () => void;
+  onOpenPrivacySettings?: () => void;
   beforeLinks?: ReactNode;
 }
 
@@ -23,7 +23,7 @@ export function SiteFooter({ onOpenPrivacySettings, beforeLinks }: SiteFooterPro
           <div key={group[0][1]} className="voluma-footer-links">
             {group.map(([label, href]) => <Link key={href} to={href}>{label}</Link>)}
             {index === 1 && <a href="mailto:tusharsharmabs05@gmail.com">Email Voluma</a>}
-            {index === 2 && <button type="button" onClick={onOpenPrivacySettings}>Cookie settings</button>}
+            {index === 2 && onOpenPrivacySettings && <button type="button" onClick={onOpenPrivacySettings}>Cookie settings</button>}
           </div>
         ))}
       </div>

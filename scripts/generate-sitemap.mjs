@@ -25,17 +25,7 @@ function resolveSiteUrl() {
 }
 
 const siteUrl = resolveSiteUrl();
-const booksSource = readFileSync(resolve(rootDir, 'src/data/top100Books.ts'), 'utf8');
-let customBooksSource = '';
-try {
-  customBooksSource = readFileSync(resolve(rootDir, 'src/data/customBooks.ts'), 'utf8');
-} catch {
-  // Optional custom books catalog not present
-}
-const bookIds = [...`${booksSource}\n${customBooksSource}`.matchAll(/^\s*id:\s*(\d+)\s*,/gm)].map((m) => Number(m[1]));
-const uniqueIds = [...new Set(bookIds)].filter((id) => Number.isInteger(id) && id > 0);
-
-const today = new Date().toISOString().slice(0, 10);
+const uniqueIds = JSON.parse(readFileSync(resolve(rootDir, 'src/data/verifiedGutenbergIds.json'), 'utf8'));
 
 const staticRoutes = [
   { path: '/', changefreq: 'weekly', priority: '1.0' },
@@ -71,7 +61,7 @@ const xmlLines = [
   '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
   ...urls.map(
     (u) =>
-      `  <url>\n    <loc>${u.loc}</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`
+      `  <url>\n    <loc>${u.loc}</loc>\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`
   ),
   '</urlset>',
   '',
@@ -117,7 +107,7 @@ const robotsLines = [
   '',
 ];
 
-writeFileSync(resolve(rootDir, 'public/sitemap.xml'), xmlLines.join('\n'), 'utf8');
-writeFileSync(resolve(rootDir, 'public/robots.txt'), robotsLines.join('\n'), 'utf8');
+writeFileSync(resolve(rootDir, 'dist/sitemap.xml'), xmlLines.join('\n'), 'utf8');
+writeFileSync(resolve(rootDir, 'dist/robots.txt'), robotsLines.join('\n'), 'utf8');
 
-console.log(`Generated public/sitemap.xml (${urls.length} URLs) and public/robots.txt for ${siteUrl}`);
+console.log(`Generated dist/sitemap.xml (${urls.length} URLs) and dist/robots.txt for ${siteUrl}`);

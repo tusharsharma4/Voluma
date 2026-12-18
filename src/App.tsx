@@ -1124,9 +1124,9 @@ export default function App() {
   const siteBaseUrl = getSiteBaseUrl();
 
   const homeSeoProps = {
-    title: 'Voluma — Free Books Online | Interactive 3D Literary Library',
+    title: 'Voluma Library — Free Classics in 2D and 3D',
     description:
-      'Read free books online in Voluma’s interactive 3D book reader. Explore curated classics, search Gutenberg & Open Library open-access editions, or open private PDFs.',
+      'Voluma Library is an online library with free classics, 2D reading, 3D page flips, and private PDF and TXT reading.',
     canonicalPath: '/',
     ogType: 'website' as const,
     noindex:
@@ -1139,7 +1139,7 @@ export default function App() {
       '@graph': [
         {
           '@type': 'Organization',
-          name: 'Voluma',
+          name: 'Voluma Library',
           url: `${siteBaseUrl}/`,
           logo: `${siteBaseUrl}/apple-touch-icon.png`,
           contactPoint: {
@@ -1150,7 +1150,7 @@ export default function App() {
         },
         {
           '@type': 'WebSite',
-          name: 'Voluma',
+          name: 'Voluma Library',
           url: `${siteBaseUrl}/`,
           potentialAction: {
             '@type': 'SearchAction',

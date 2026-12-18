@@ -205,9 +205,9 @@ export function AboutPage() {
   return (
     <EditorialDocPage
       category="Platform"
-      pageTitle="About Voluma"
+      pageTitle="About Voluma Library"
       metaLine={`Effective ${POLICY_EFFECTIVE_DATE} • Platform Overview`}
-      lead="Voluma is an interactive 3D literary archive crafted to bring the tactile warmth, natural page curvature, and quiet focus of physical hardcover books into the modern browser."
+      lead="Voluma Library is an online library for reading classics in 2D or turning their pages in 3D. You can also open your own PDF and TXT files privately in your browser."
       sections={ABOUT_SECTIONS}
     />
   );
