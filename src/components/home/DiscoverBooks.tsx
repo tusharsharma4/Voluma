@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Eye, Feather, Globe, Lightbulb, Sparkles } from 'lucide-react';
 import type { BookEntry } from '../../types/book';
+import { ensureGsap, gsap, MOTION, SplitText, useGSAP } from '../../lib/motion';
 import { CoverArtwork } from './BookArtwork';
 import { bookPreviewSource, type OpenBookPreview } from '../bookPreviewSource';
 
@@ -33,11 +34,63 @@ export function resetTilt(event: PointerEvent<HTMLElement>) {
 }
 
 export function DiscoverBooks({ books, paused, onOpen }: DiscoverBooksProps) {
+  const sectionRef = useRef<HTMLElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; x: number; left: number; moved: boolean } | null>(null);
   const skipClick = useRef(false);
   const [pages, setPages] = useState(1);
   const [active, setActive] = useState(0);
+
+  useGSAP(() => {
+    if (paused || !sectionRef.current) return;
+    ensureGsap();
+    const mm = gsap.matchMedia();
+
+    mm.add('(prefers-reduced-motion: no-preference)', () => {
+      const heading = sectionRef.current?.querySelector('#voluma-discover-title');
+      let split: ReturnType<typeof SplitText.create> | undefined;
+      if (heading) {
+        split = SplitText.create(heading, {
+          type: 'lines',
+          mask: 'lines',
+          autoSplit: true,
+          onSplit(self) {
+            return gsap.from(self.lines, {
+              yPercent: 105,
+              autoAlpha: 0,
+              duration: MOTION.duration.reveal,
+              stagger: MOTION.stagger.line,
+              ease: MOTION.ease.default,
+              scrollTrigger: {
+                trigger: heading,
+                start: 'top 86%',
+                once: true,
+              },
+            });
+          },
+        });
+      }
+
+      gsap.from('.idea-card', {
+        y: 34,
+        rotation: (i) => (i % 2 === 0 ? -1.4 : 1.4),
+        autoAlpha: 0,
+        duration: MOTION.duration.reveal,
+        stagger: MOTION.stagger.card,
+        ease: MOTION.ease.default,
+        clearProps: 'transform,opacity,visibility',
+        scrollTrigger: {
+          trigger: '.ideas-track',
+          start: 'top 85%',
+          once: true,
+        },
+      });
+
+      return () => split?.revert();
+    });
+
+    return () => mm.revert();
+  }, { scope: sectionRef, dependencies: [paused], revertOnUpdate: true });
 
   useEffect(() => {
     const track = trackRef.current;
@@ -66,7 +119,7 @@ export function DiscoverBooks({ books, paused, onOpen }: DiscoverBooksProps) {
   };
 
   return (
-    <section className="discover section-pad" id="ideas" data-scroll-anchor="discover" aria-labelledby="voluma-discover-title">
+    <section ref={sectionRef} className="discover section-pad" id="ideas" data-scroll-anchor="discover" aria-labelledby="voluma-discover-title">
       <div className="discover-head" data-reveal>
         <div><span className="eyebrow accent-eyebrow">The big ideas</span><h2 id="voluma-discover-title">Discover a <em>book.</em></h2></div>
         <p>Follow an idea, discover an author, and find your next read.</p>

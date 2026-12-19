@@ -281,6 +281,21 @@ html.theme-switching *::after {
   scrollbar-width: none;
 }
 
+/* Subtle press feedback per Emil Kowalski design engineering. */
+.folio-ui .button:active,
+.folio-ui .promo-button:active,
+.folio-ui .round-arrow:active {
+  transform: scale(0.97);
+}
+
+.folio-ui .button,
+.folio-ui .promo-button,
+.folio-ui .round-arrow {
+  transition-property: transform, opacity, background-color, border-color, color;
+  transition-duration: 180ms;
+  transition-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
 
   *,

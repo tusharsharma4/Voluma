@@ -67,10 +67,20 @@ export function HomeFaqSection() {
                   onClick={() => setOpenIndex((prev) => (prev === idx ? null : idx))}
                 >
                   <span>{item.question}</span>
-                  <ToggleIcon aria-hidden="true" size={17} />
+                  <ToggleIcon
+                    aria-hidden="true"
+                    size={17}
+                    className={`transition-transform duration-200 ease-out ${isOpen ? 'rotate-180' : 'rotate-0'}`}
+                  />
                 </button>
               </h3>
-              <p id={panelId} hidden={!isOpen}>{item.answer}</p>
+              <p
+                id={panelId}
+                hidden={!isOpen}
+                className="transition-opacity duration-200 ease-out"
+              >
+                {item.answer}
+              </p>
             </div>
           );
         })}

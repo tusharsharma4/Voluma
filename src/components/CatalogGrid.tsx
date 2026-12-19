@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef } from 'react';
+import { ensureGsap, Flip, gsap, MOTION } from '../lib/motion';
 import type { BookEntry } from '../types/book';
 import { CatalogShelves } from './BookshelfRow';
 
@@ -22,6 +24,41 @@ export function CatalogGrid({
   savedSet,
   onToggleSave,
 }: CatalogGridProps) {
+  const gridRef = useRef<HTMLElement>(null);
+  const flipState = useRef<ReturnType<typeof Flip.getState> | null>(null);
+  const bookKey = books.map((b) => b.id).join(',');
+
+  useLayoutEffect(() => {
+    const root = gridRef.current;
+    if (!root || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    ensureGsap();
+    const cards = root.querySelectorAll('article, [data-flip-card]');
+    if (flipState.current && cards.length > 0) {
+      Flip.from(flipState.current, {
+        duration: 0.45,
+        ease: MOTION.ease.default,
+        stagger: 0.025,
+        scale: true,
+        prune: true,
+      });
+    } else if (cards.length > 0) {
+      gsap.from(cards, {
+        y: 18,
+        autoAlpha: 0,
+        duration: 0.55,
+        stagger: { amount: 0.25 },
+        ease: MOTION.ease.default,
+        clearProps: 'transform,opacity,visibility',
+      });
+    }
+    return () => {
+      const nextCards = root.querySelectorAll('article, [data-flip-card]');
+      if (nextCards.length > 0) {
+        flipState.current = Flip.getState(nextCards);
+      }
+    };
+  }, [bookKey]);
+
   if (books.length === 0) {
     if (hideEmptyState) return null;
     return (
@@ -40,7 +77,7 @@ export function CatalogGrid({
   }
 
   return (
-    <section aria-label="Voluma catalog shelves" className="voluma-catalog-results">
+    <section ref={gridRef} aria-label="Voluma catalog shelves" className="voluma-catalog-results">
       <CatalogShelves books={books} savedSet={savedSet} onToggleSave={onToggleSave} onSelectBook={onSelectBook} />
     </section>
   );

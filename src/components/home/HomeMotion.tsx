@@ -1,8 +1,85 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ensureGsap, gsap, MOTION, ScrollTrigger, SplitText, useGSAP } from '../../lib/motion';
 
 export function HomeMotion({ children, paused }: { children: ReactNode; paused: boolean }) {
   const root = useRef<HTMLDivElement>(null);
   const [scrolling, setScrolling] = useState(false);
+
+  useGSAP(() => {
+    if (paused || !root.current) return;
+    ensureGsap();
+    const mm = gsap.matchMedia();
+
+    mm.add({
+      isDesktop: '(min-width: 761px) and (prefers-reduced-motion: no-preference)',
+      isMobile: '(max-width: 760px) and (prefers-reduced-motion: no-preference)',
+    }, (context) => {
+      const { isDesktop } = context.conditions ?? {};
+      const splits: ReturnType<typeof SplitText.create>[] = [];
+
+      // Bookshelf sections: sequential reveal with subtle 3D tilt on desktop.
+      ScrollTrigger.batch('.voluma-home-shelves section', {
+        start: 'top 86%',
+        once: true,
+        onEnter: (batch) => {
+          gsap.fromTo(batch, {
+            y: isDesktop ? 28 : 16,
+            autoAlpha: 0,
+            rotationX: isDesktop ? 4 : 0,
+            transformPerspective: 900,
+          }, {
+            y: 0,
+            autoAlpha: 1,
+            rotationX: 0,
+            duration: MOTION.duration.reveal,
+            stagger: MOTION.stagger.card,
+            ease: MOTION.ease.default,
+            clearProps: 'transform,opacity,visibility',
+          });
+        },
+      });
+
+      // FAQ heading masked reveal.
+      const faqHeading = root.current?.querySelector('#home-faq-heading');
+      if (faqHeading) {
+        splits.push(SplitText.create(faqHeading, {
+          type: 'lines',
+          mask: 'lines',
+          autoSplit: true,
+          onSplit(self) {
+            return gsap.from(self.lines, {
+              yPercent: 105,
+              autoAlpha: 0,
+              duration: MOTION.duration.reveal,
+              stagger: MOTION.stagger.line,
+              ease: MOTION.ease.default,
+              scrollTrigger: { trigger: faqHeading, start: 'top 88%', once: true },
+            });
+          },
+        }));
+      }
+
+      // Subtle footer reveal.
+      const footer = document.querySelector('.site-footer');
+      if (footer) {
+        gsap.from(footer.children, {
+          y: 20,
+          autoAlpha: 0,
+          duration: MOTION.duration.reveal,
+          stagger: 0.08,
+          ease: MOTION.ease.default,
+          clearProps: 'transform,opacity,visibility',
+          scrollTrigger: { trigger: footer, start: 'top 92%', once: true },
+        });
+      }
+
+      return () => {
+        for (const s of splits) s.revert();
+      };
+    });
+
+    return () => mm.revert();
+  }, { scope: root, dependencies: [paused], revertOnUpdate: true });
 
   useEffect(() => {
     if (paused) return;

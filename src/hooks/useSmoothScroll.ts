@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import Lenis from 'lenis';
+import { ensureGsap, gsap, MOTION, ScrollTrigger } from '../lib/motion';
 import { useReloadScroll } from './useReloadScroll';
 
 interface UseSmoothScrollOptions {
@@ -17,16 +18,18 @@ export function useSmoothScroll({ isModalOpen, resetScrollKey, restoreOnReload, 
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    ensureGsap();
 
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-    let rafId = 0;
+    let tickFn: ((time: number) => void) | null = null;
 
     const teardown = () => {
-      if (rafId) {
-        window.cancelAnimationFrame(rafId);
-        rafId = 0;
+      if (tickFn) {
+        gsap.ticker.remove(tickFn);
+        tickFn = null;
       }
       if (lenisRef.current) {
+        lenisRef.current.off('scroll', ScrollTrigger.update);
         lenisRef.current.destroy();
         lenisRef.current = null;
       }
@@ -37,23 +40,23 @@ export function useSmoothScroll({ isModalOpen, resetScrollKey, restoreOnReload, 
       if (motionQuery.matches) return;
 
       const lenis = new Lenis({
-        duration: 1.1,
-        easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+        lerp: MOTION.lenisLerp,
         smoothWheel: true,
         allowNestedScroll: true,
         prevent: (node) => Boolean(node.closest('[data-lenis-prevent]')),
       });
 
       lenisRef.current = lenis;
+      lenis.on('scroll', ScrollTrigger.update);
       if (isModalOpenRef.current) {
         lenis.stop();
       }
 
-      const raf = (time: number) => {
-        lenis.raf(time);
-        rafId = window.requestAnimationFrame(raf);
+      tickFn = (time: number) => {
+        lenis.raf(time * 1000);
       };
-      rafId = window.requestAnimationFrame(raf);
+      gsap.ticker.add(tickFn);
+      gsap.ticker.lagSmoothing(0);
     };
 
     init();
