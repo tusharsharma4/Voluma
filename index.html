@@ -106,6 +106,29 @@
           document.documentElement.classList.add('dark');
         }
       } catch (e) { }
+
+      try {
+        var skelPath = location.pathname + location.search;
+        var skelVariant = '';
+        var navEntry = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+        if (navEntry && navEntry.type === 'reload') {
+          var rawSkel = sessionStorage.getItem('voluma:skeleton-variant');
+          if (rawSkel) {
+            var parsedSkel = JSON.parse(rawSkel);
+            if (parsedSkel && parsedSkel.path === skelPath && typeof parsedSkel.variant === 'string') {
+              skelVariant = parsedSkel.variant;
+            }
+          }
+        }
+        if (!skelVariant) {
+          if (location.pathname === '/currently-reading') skelVariant = 'currently-reading';
+          else if (location.pathname.indexOf('/book/') === 0) skelVariant = 'book';
+          else if (/^\/(about|privacy|terms|cookies|faq|help|contact|disclaimer|copyright|accessibility|changelog|sitemap)\/?$/.test(location.pathname)) skelVariant = 'doc';
+          else if (location.pathname === '/' && /[?&](tab|q|genre|subject)=/.test(location.search)) skelVariant = 'catalog';
+          else skelVariant = 'hero';
+        }
+        document.documentElement.setAttribute('data-skel', skelVariant);
+      } catch (e) { }
     })();
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -118,7 +141,194 @@
 <body
   class="bg-[#fdf9f3] text-[#1c1c18] antialiased selection:bg-[#7d562d]/15 selection:text-[#1c1c18] dark:bg-[#141210] dark:text-[#f4efe6] dark:selection:bg-[#f0bd8b]/25 dark:selection:text-[#f4efe6]">
   <div id="root"></div>
-  <p class="voluma-restore-status" role="status">Restoring your place…</p>
+  <div class="voluma-restore-status" role="status" aria-live="polite">
+    <span class="sr-only">Loading Voluma Library…</span>
+    <div class="voluma-skel-inner" aria-hidden="true">
+      <header class="voluma-skel-header">
+        <div class="voluma-skeleton voluma-skel-wordmark"></div>
+        <div class="voluma-skel-nav">
+          <div class="voluma-skeleton voluma-skel-pill"></div>
+          <div class="voluma-skeleton voluma-skel-pill"></div>
+          <div class="voluma-skeleton voluma-skel-pill"></div>
+        </div>
+        <div class="voluma-skel-actions">
+          <div class="voluma-skeleton voluma-skel-dot"></div>
+          <div class="voluma-skeleton voluma-skel-dot"></div>
+        </div>
+      </header>
+      <div class="voluma-skel-view voluma-skel-view--hero">
+        <div class="voluma-skel-hero">
+          <div class="voluma-skeleton voluma-skel-kicker"></div>
+          <div class="voluma-skeleton voluma-skel-script"></div>
+          <div class="voluma-skeleton voluma-skel-title"></div>
+          <div class="voluma-skeleton voluma-skel-title voluma-skel-title-short"></div>
+          <div class="voluma-skeleton voluma-skel-subtitle"></div>
+          <div class="voluma-skel-cta-row">
+            <div class="voluma-skeleton voluma-skel-btn"></div>
+            <div class="voluma-skeleton voluma-skel-btn voluma-skel-btn-ghost"></div>
+          </div>
+        </div>
+        <div class="voluma-skel-strip">
+          <div class="voluma-skeleton voluma-skel-strip-card"></div>
+          <div class="voluma-skeleton voluma-skel-strip-card"></div>
+          <div class="voluma-skeleton voluma-skel-strip-card"></div>
+          <div class="voluma-skeleton voluma-skel-strip-card"></div>
+        </div>
+      </div>
+
+      <div class="voluma-skel-view voluma-skel-view--discover">
+        <div class="voluma-skel-section-head">
+          <div class="voluma-skel-section-copy">
+            <div class="voluma-skeleton voluma-skel-kicker"></div>
+            <div class="voluma-skeleton voluma-skel-heading"></div>
+          </div>
+          <div class="voluma-skel-arrows">
+            <div class="voluma-skeleton voluma-skel-circle"></div>
+            <div class="voluma-skeleton voluma-skel-circle"></div>
+          </div>
+        </div>
+        <div class="voluma-skel-strip">
+          <div class="voluma-skeleton voluma-skel-strip-card"></div>
+          <div class="voluma-skeleton voluma-skel-strip-card"></div>
+          <div class="voluma-skeleton voluma-skel-strip-card"></div>
+          <div class="voluma-skeleton voluma-skel-strip-card"></div>
+        </div>
+      </div>
+
+      <div class="voluma-skel-view voluma-skel-view--shelves">
+        <div class="voluma-skel-section-head">
+          <div class="voluma-skel-section-copy">
+            <div class="voluma-skeleton voluma-skel-heading"></div>
+            <div class="voluma-skeleton voluma-skel-subtitle-sm"></div>
+          </div>
+          <div class="voluma-skeleton voluma-skel-pill-lg"></div>
+        </div>
+        <div class="voluma-skel-shelf">
+          <div class="voluma-skel-card"><div class="voluma-skeleton voluma-skel-cover"></div><div class="voluma-skeleton voluma-skel-line"></div><div class="voluma-skeleton voluma-skel-line-short"></div></div>
+          <div class="voluma-skel-card"><div class="voluma-skeleton voluma-skel-cover"></div><div class="voluma-skeleton voluma-skel-line"></div><div class="voluma-skeleton voluma-skel-line-short"></div></div>
+          <div class="voluma-skel-card"><div class="voluma-skeleton voluma-skel-cover"></div><div class="voluma-skeleton voluma-skel-line"></div><div class="voluma-skeleton voluma-skel-line-short"></div></div>
+          <div class="voluma-skel-card"><div class="voluma-skeleton voluma-skel-cover"></div><div class="voluma-skeleton voluma-skel-line"></div><div class="voluma-skeleton voluma-skel-line-short"></div></div>
+        </div>
+      </div>
+
+      <div class="voluma-skel-view voluma-skel-view--showcase">
+        <div class="voluma-skeleton voluma-skel-stage"></div>
+        <div class="voluma-skel-promo-grid">
+          <div class="voluma-skeleton voluma-skel-promo"></div>
+          <div class="voluma-skeleton voluma-skel-promo"></div>
+        </div>
+      </div>
+
+      <div class="voluma-skel-view voluma-skel-view--reading-room">
+        <div class="voluma-skel-spotlight">
+          <div class="voluma-skeleton voluma-skel-spotlight-art"></div>
+          <div class="voluma-skel-spotlight-copy">
+            <div class="voluma-skeleton voluma-skel-kicker"></div>
+            <div class="voluma-skeleton voluma-skel-title"></div>
+            <div class="voluma-skeleton voluma-skel-subtitle"></div>
+            <div class="voluma-skeleton voluma-skel-line"></div>
+            <div class="voluma-skeleton voluma-skel-line-short"></div>
+            <div class="voluma-skel-cta-row">
+              <div class="voluma-skeleton voluma-skel-btn"></div>
+              <div class="voluma-skeleton voluma-skel-btn voluma-skel-btn-ghost"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="voluma-skel-view voluma-skel-view--faq">
+        <div class="voluma-skel-section-head">
+          <div class="voluma-skel-section-copy">
+            <div class="voluma-skeleton voluma-skel-kicker"></div>
+            <div class="voluma-skeleton voluma-skel-heading"></div>
+          </div>
+        </div>
+        <div class="voluma-skel-faq-list">
+          <div class="voluma-skel-faq-row"><div class="voluma-skeleton voluma-skel-line"></div></div>
+          <div class="voluma-skel-faq-row"><div class="voluma-skeleton voluma-skel-line"></div></div>
+          <div class="voluma-skel-faq-row"><div class="voluma-skeleton voluma-skel-line"></div></div>
+          <div class="voluma-skel-faq-row"><div class="voluma-skeleton voluma-skel-line-short"></div></div>
+        </div>
+      </div>
+
+      <div class="voluma-skel-view voluma-skel-view--catalog">
+        <div class="voluma-skel-section-head">
+          <div class="voluma-skel-section-copy">
+            <div class="voluma-skeleton voluma-skel-kicker"></div>
+            <div class="voluma-skeleton voluma-skel-heading-lg"></div>
+          </div>
+        </div>
+        <div class="voluma-skel-filter-row">
+          <div class="voluma-skeleton voluma-skel-chip"></div>
+          <div class="voluma-skeleton voluma-skel-chip"></div>
+          <div class="voluma-skeleton voluma-skel-chip"></div>
+          <div class="voluma-skeleton voluma-skel-chip"></div>
+          <div class="voluma-skeleton voluma-skel-chip"></div>
+        </div>
+        <div class="voluma-skel-shelf">
+          <div class="voluma-skel-card"><div class="voluma-skeleton voluma-skel-cover"></div><div class="voluma-skeleton voluma-skel-line"></div><div class="voluma-skeleton voluma-skel-line-short"></div></div>
+          <div class="voluma-skel-card"><div class="voluma-skeleton voluma-skel-cover"></div><div class="voluma-skeleton voluma-skel-line"></div><div class="voluma-skeleton voluma-skel-line-short"></div></div>
+          <div class="voluma-skel-card"><div class="voluma-skeleton voluma-skel-cover"></div><div class="voluma-skeleton voluma-skel-line"></div><div class="voluma-skeleton voluma-skel-line-short"></div></div>
+          <div class="voluma-skel-card"><div class="voluma-skeleton voluma-skel-cover"></div><div class="voluma-skeleton voluma-skel-line"></div><div class="voluma-skeleton voluma-skel-line-short"></div></div>
+        </div>
+      </div>
+
+      <div class="voluma-skel-view voluma-skel-view--currently-reading">
+        <div class="voluma-skel-breadcrumb"><div class="voluma-skeleton voluma-skel-pill"></div></div>
+        <div class="voluma-skel-section-head">
+          <div class="voluma-skel-section-copy">
+            <div class="voluma-skeleton voluma-skel-heading-lg"></div>
+            <div class="voluma-skeleton voluma-skel-subtitle-sm"></div>
+          </div>
+          <div class="voluma-skeleton voluma-skel-btn-ghost voluma-skel-btn"></div>
+        </div>
+        <div class="voluma-skel-filter-row">
+          <div class="voluma-skeleton voluma-skel-chip"></div>
+          <div class="voluma-skeleton voluma-skel-chip"></div>
+          <div class="voluma-skeleton voluma-skel-chip"></div>
+        </div>
+        <div class="voluma-skel-shelf">
+          <div class="voluma-skel-card"><div class="voluma-skeleton voluma-skel-cover"></div><div class="voluma-skeleton voluma-skel-line"></div><div class="voluma-skeleton voluma-skel-line-short"></div></div>
+          <div class="voluma-skel-card"><div class="voluma-skeleton voluma-skel-cover"></div><div class="voluma-skeleton voluma-skel-line"></div><div class="voluma-skeleton voluma-skel-line-short"></div></div>
+          <div class="voluma-skel-card"><div class="voluma-skeleton voluma-skel-cover"></div><div class="voluma-skeleton voluma-skel-line"></div><div class="voluma-skeleton voluma-skel-line-short"></div></div>
+          <div class="voluma-skel-card"><div class="voluma-skeleton voluma-skel-cover"></div><div class="voluma-skeleton voluma-skel-line"></div><div class="voluma-skeleton voluma-skel-line-short"></div></div>
+        </div>
+      </div>
+
+      <div class="voluma-skel-view voluma-skel-view--book">
+        <div class="voluma-skel-book-detail">
+          <div class="voluma-skeleton voluma-skel-book-cover"></div>
+          <div class="voluma-skel-book-meta">
+            <div class="voluma-skeleton voluma-skel-kicker"></div>
+            <div class="voluma-skeleton voluma-skel-title"></div>
+            <div class="voluma-skeleton voluma-skel-subtitle-sm"></div>
+            <div class="voluma-skeleton voluma-skel-line"></div>
+            <div class="voluma-skeleton voluma-skel-line"></div>
+            <div class="voluma-skeleton voluma-skel-line-short"></div>
+            <div class="voluma-skel-cta-row">
+              <div class="voluma-skeleton voluma-skel-btn"></div>
+              <div class="voluma-skeleton voluma-skel-btn voluma-skel-btn-ghost"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="voluma-skel-view voluma-skel-view--doc">
+        <div class="voluma-skel-doc">
+          <div class="voluma-skeleton voluma-skel-kicker"></div>
+          <div class="voluma-skeleton voluma-skel-heading-lg"></div>
+          <div class="voluma-skeleton voluma-skel-subtitle"></div>
+          <div class="voluma-skel-doc-lines">
+            <div class="voluma-skeleton voluma-skel-line-full"></div>
+            <div class="voluma-skeleton voluma-skel-line-full"></div>
+            <div class="voluma-skeleton voluma-skel-line"></div>
+            <div class="voluma-skeleton voluma-skel-line-full"></div>
+            <div class="voluma-skeleton voluma-skel-line-short"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
   <script type="module" src="/src/main.tsx"></script>
 </body>
 

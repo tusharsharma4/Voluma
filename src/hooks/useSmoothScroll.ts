@@ -89,12 +89,11 @@ export function useSmoothScroll({ isModalOpen, resetScrollKey, restoreOnReload, 
   }, [resetScrollKey]);
 
   const restoreWindowScroll = useCallback((top: number) => {
+    window.scrollTo({ top, behavior: 'instant' });
     const lenis = lenisRef.current;
     if (lenis) {
       lenis.resize();
       lenis.scrollTo(top, { immediate: true, force: true });
-    } else {
-      window.scrollTo({ top, behavior: 'instant' });
     }
   }, []);
   useReloadScroll(undefined, restoreWindowScroll, restoreOnReload, reloadLayoutReady);

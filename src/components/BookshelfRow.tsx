@@ -194,6 +194,7 @@ interface BookshelfRowProps {
   progressMap?: Readonly<Record<string, LastReadProgress>>;
   compact?: boolean;
   wallMounted?: boolean;
+  scrollAnchor?: string;
   onSelectBook?: (book: BookEntry) => void;
   onRemoveBook?: (bookId: number) => void;
 }
@@ -214,6 +215,7 @@ export function BookshelfRow({
   progressMap,
   compact = false,
   wallMounted = false,
+  scrollAnchor,
   onSelectBook,
   onRemoveBook,
 }: BookshelfRowProps) {
@@ -239,7 +241,7 @@ export function BookshelfRow({
   });
 
   return (
-    <section className="w-full">
+    <section className="w-full" data-scroll-anchor={scrollAnchor}>
       <div className={`${compact ? 'mb-5' : 'mb-7'} flex flex-col justify-between gap-3 md:flex-row md:items-baseline`}>
         <div>
           <div className="flex flex-wrap items-center gap-3">

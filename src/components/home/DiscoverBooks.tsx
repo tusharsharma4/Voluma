@@ -66,7 +66,7 @@ export function DiscoverBooks({ books, paused, onOpen }: DiscoverBooksProps) {
   };
 
   return (
-    <section className="discover section-pad" id="ideas" aria-labelledby="voluma-discover-title">
+    <section className="discover section-pad" id="ideas" data-scroll-anchor="discover" aria-labelledby="voluma-discover-title">
       <div className="discover-head" data-reveal>
         <div><span className="eyebrow accent-eyebrow">The big ideas</span><h2 id="voluma-discover-title">Discover a <em>book.</em></h2></div>
         <p>Follow an idea, discover an author, and find your next read.</p>

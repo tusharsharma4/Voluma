@@ -29,6 +29,7 @@ import { DiscoverBooks } from './components/home/DiscoverBooks';
 import { HomeMotion } from './components/home/HomeMotion';
 import { HomeMarquee } from './components/home/HomeMarquee';
 import { LibraryShowcase, ReadingRoom } from './components/home/LibraryShowcase';
+import { ShelfSkeleton } from './components/ShelfSkeleton';
 import { SiteFooter } from './components/SiteFooter';
 import { useAuth } from './context/AuthContext';
 import { CUSTOM_BOOKS } from './data/customBooks';
@@ -254,7 +255,7 @@ function UnresolvedEdition({
   return (
     <div className="mx-auto max-w-6xl px-5 py-16 text-center text-sm text-[#4d4540] dark:text-[#b5aba0]">
       {status === 'loading' ? (
-        <p role="status">{local ? 'Loading local edition…' : 'Loading archive edition…'}</p>
+        <ShelfSkeleton count={4} label={local ? 'Loading local edition…' : 'Loading archive edition…'} />
       ) : (
         <>
           <p role="alert">The archive could not load this edition. Please try again.</p>
@@ -1246,6 +1247,7 @@ export default function App() {
               books={essentialClassicsShelf}
               wallMounted
               compact
+              scrollAnchor="essential-classics"
               onSelectBook={(book) => cacheArchiveBook(book)}
             />
 
@@ -1258,6 +1260,7 @@ export default function App() {
               books={nonfictionShelf}
               wallMounted
               compact
+              scrollAnchor="nonfiction"
               onSelectBook={cacheArchiveBook}
             />
 
@@ -1269,6 +1272,7 @@ export default function App() {
               books={adventureFantasyShelf}
               wallMounted
               compact
+              scrollAnchor="adventure-fantasy"
               onSelectBook={(book) => cacheArchiveBook(book)}
             />
 
@@ -1341,7 +1345,7 @@ export default function App() {
                     </button>
                   </div>
                   ) : (
-                    <div className="min-h-[260px]" aria-hidden="true" />
+                    <ShelfSkeleton count={4} label="Loading your uploaded books…" />
                   )
                 ) : null}
               </section>
@@ -1419,9 +1423,7 @@ export default function App() {
                       {selectedSubject ? `Topic: ${selectedSubject}` : `More in ${selectedGenre}`}
                     </h2>
                     {(!subjectResults || subjectResults.isLoading) && (
-                      <p role="status" className="py-4 text-sm text-[#4d4540] dark:text-[#b5aba0]">
-                        Finding readable {selectedSubject || selectedGenre} editions…
-                      </p>
+                      <ShelfSkeleton count={4} label={`Finding readable ${selectedSubject || selectedGenre} editions…`} />
                     )}
                     {subjectResults?.error && (
                       <p role="alert" className="py-4 text-sm text-[#ba1a1a] dark:text-[#ff8a80]">

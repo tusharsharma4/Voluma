@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BookOpen, ChevronRight, Home } from 'lucide-react';
 import { BookshelfRow } from '../components/BookshelfRow';
+import { ShelfSkeleton } from '../components/ShelfSkeleton';
 import { SortDropdown } from '../components/SortDropdown';
 import { useSEO } from '../hooks/useSEO';
 import { BOOK_GENRES, type BookEntry, type LastReadProgress } from '../types/book';
@@ -202,7 +203,9 @@ export function CurrentlyReadingPage({
 
       {sortedBooks.length === 0 ? (
         isLoading ? (
-          <div className="my-12 min-h-[260px]" aria-hidden="true" />
+          <div className="my-12">
+            <ShelfSkeleton count={4} label="Loading your reading shelf…" />
+          </div>
         ) : (
         <div className="my-12 flex flex-col items-center rounded-2xl border border-dashed border-[#d0c4be] bg-white px-6 py-16 text-center dark:border-[#322d27] dark:bg-[#1c1a17]">
           <BookOpen className="h-9 w-9 text-[#7d562d] dark:text-[#f0bd8b]" />

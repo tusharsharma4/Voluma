@@ -1,5 +1,50 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
+function pickSkeletonVariant(anchorName?: string): string {
+  const path = window.location.pathname;
+  const search = window.location.search;
+  if (path === '/currently-reading') return 'currently-reading';
+  if (path.startsWith('/book/')) return 'book';
+  if (/^\/(about|privacy|terms|cookies|faq|help|contact|disclaimer|copyright|accessibility|changelog|sitemap)\/?$/.test(path)) {
+    return 'doc';
+  }
+  if (path === '/' && /[?&](tab|q|genre|subject)=/.test(search)) return 'catalog';
+  if (anchorName === 'discover') return 'discover';
+  if (anchorName === 'currently-reading' || anchorName === 'library-shelves' ||
+      anchorName === 'essential-classics' || anchorName === 'nonfiction' || anchorName === 'adventure-fantasy') {
+    return 'shelves';
+  }
+  if (anchorName === 'harry-potter-shelf' || anchorName === 'genre-cards') return 'showcase';
+  if (anchorName === 'reading-room') return 'reading-room';
+  if (anchorName === 'faq') return 'faq';
+  return 'hero';
+}
+
+function pickScrollAnchor(): { name: string; top: number } | undefined {
+  const sightline = window.innerHeight / 2;
+  let best: { el: HTMLElement; name: string; top: number; height: number; coversMid: boolean } | undefined;
+  for (const el of document.querySelectorAll<HTMLElement>('[data-scroll-anchor]')) {
+    const name = el.dataset.scrollAnchor;
+    if (!name) continue;
+    const { top, bottom } = el.getBoundingClientRect();
+    if (top > window.innerHeight * 0.7 || bottom <= 0) continue;
+    const height = bottom - top;
+    const coversMid = top <= sightline && bottom > sightline;
+    if (!best) {
+      best = { el, name, top, height, coversMid };
+      continue;
+    }
+    const isChild = typeof best.el.contains === 'function' ? best.el.contains(el) : height < best.height;
+    const isParent = typeof el.contains === 'function' ? el.contains(best.el) : height > best.height;
+    if (isChild) {
+      best = { el, name, top, height, coversMid };
+    } else if (!isParent && (coversMid && !best.coversMid || coversMid === best.coversMid && Math.abs(top) < Math.abs(best.top))) {
+      best = { el, name, top, height, coversMid };
+    }
+  }
+  return best ? { name: best.name, top: best.top } : undefined;
+}
+
 export function useReloadScroll(
   scrollRootRef?: RefObject<HTMLElement | null>,
   scrollWindow?: (top: number) => void,
@@ -29,6 +74,7 @@ export function useReloadScroll(
     if (previousRestoration) history.scrollRestoration = 'manual';
     let pending = restoreOffset !== null;
     let restored = false;
+    let observedAnchor: HTMLElement | undefined;
     let timeout: number | undefined;
     let resizeObserver: ResizeObserver | undefined;
     let contentObserver: MutationObserver | undefined;
@@ -60,6 +106,10 @@ export function useReloadScroll(
       if (!force && !ready.current) return;
 
       const anchor = findAnchor();
+      if (anchor?.isConnected && anchor !== observedAnchor) {
+        observedAnchor = anchor;
+        resizeObserver?.observe(anchor);
+      }
       const top = anchor?.isConnected
         ? Math.max(0, window.scrollY + anchor.getBoundingClientRect().top - savedAnchor.top)
         : restoreOffset;
@@ -88,12 +138,17 @@ export function useReloadScroll(
       const state = { ...history.state, [key]: offset };
       if (!scrollRootRef && !stillRestoring) {
         delete state.volumaScrollAnchor;
-        const sightline = window.innerHeight / 2;
-        for (const element of document.querySelectorAll<HTMLElement>('[data-scroll-anchor]')) {
-          const { top, bottom } = element.getBoundingClientRect();
-          if (top <= sightline && bottom > sightline) {
-            state.volumaScrollAnchor = { name: element.dataset.scrollAnchor, top };
+        const chosen = pickScrollAnchor();
+        if (chosen) state.volumaScrollAnchor = chosen;
+        try {
+          if (typeof sessionStorage !== 'undefined') {
+            sessionStorage.setItem('voluma:skeleton-variant', JSON.stringify({
+              path: window.location.pathname + window.location.search,
+              variant: pickSkeletonVariant(chosen?.name),
+            }));
           }
+        } catch {
+          // Skeleton preference storage is optional.
         }
       }
       try {
@@ -127,7 +182,10 @@ export function useReloadScroll(
       } else {
         resizeObserver.observe(document.body);
         const anchor = findAnchor();
-        if (anchor) resizeObserver.observe(anchor);
+        if (anchor) {
+          observedAnchor = anchor;
+          resizeObserver.observe(anchor);
+        }
       }
       if (pending && !restored) {
         // An offline profile should not keep the homepage behind the restore status indefinitely.

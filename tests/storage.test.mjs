@@ -116,6 +116,60 @@ test('reload waits for Currently Reading before revealing the saved viewport', (
   unmount();
 });
 
+test('reload prefers the innermost scroll anchor and saves its skeleton variant', () => {
+  const events = new Map();
+  const stored = new Map();
+  const browser = {
+    location: { href: '/', pathname: '/', search: '' },
+    innerHeight: 900,
+    scrollY: 1800,
+    addEventListener: (type, callback) => events.set(type, callback),
+    removeEventListener: (type) => events.delete(type),
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+  };
+  const wrapper = {
+    dataset: { scrollAnchor: 'library-shelves' },
+    isConnected: true,
+    getBoundingClientRect: () => ({ top: -400, bottom: 2000 }),
+  };
+  const shelf = {
+    dataset: { scrollAnchor: 'currently-reading' },
+    isConnected: true,
+    getBoundingClientRect: () => ({ top: 80, bottom: 420 }),
+  };
+  const history = {
+    state: {},
+    scrollRestoration: 'auto',
+    replaceState(state) { this.state = state; },
+  };
+  const { useReloadScroll } = loadWithMocks('../src/hooks/useReloadScroll.ts', {
+    react: {
+      useRef: (value) => ({ current: value }),
+      useLayoutEffect: (effect) => { effect(); },
+    },
+  }, browser, {
+    document: {
+      body: {},
+      documentElement: { setAttribute() {}, removeAttribute() {} },
+      scrollingElement: { scrollHeight: 5000, clientHeight: 900 },
+      querySelectorAll: () => [wrapper, shelf],
+    },
+    history,
+    sessionStorage: {
+      setItem: (k, v) => stored.set(k, v),
+      getItem: (k) => stored.get(k) ?? null,
+    },
+    performance: { getEntriesByType: () => [{ type: 'navigate' }] },
+    ResizeObserver: class { observe() {} disconnect() {} },
+  });
+
+  useReloadScroll(undefined, () => {}, true, true);
+  events.get('pagehide')();
+  assert.deepEqual(history.state.volumaScrollAnchor, { name: 'currently-reading', top: 80 });
+  assert.deepEqual(JSON.parse(stored.get('voluma:skeleton-variant')), { path: '/', variant: 'shelves' });
+});
+
 test('legacy browser data is visible to the guest only', () => {
   const data = new Map();
   const storage = loadWithMocks('../src/utils/readingStorage.ts', {

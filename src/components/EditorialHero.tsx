@@ -31,7 +31,7 @@ export function EditorialHero({
 
   return (
     <>
-      <section className="hero" id="home" aria-labelledby="voluma-hero-title">
+      <section className="hero" id="home" data-scroll-anchor="hero" aria-labelledby="voluma-hero-title">
         <div className="hero-copy">
           <div className="eyebrow"><span className="red-dot" /> Free classics · Your own PDFs and TXT files</div>
           <p className="hero-script">Where books</p>

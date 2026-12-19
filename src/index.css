@@ -71,7 +71,6 @@ html[data-restoring-scroll] #root,
   visibility: hidden;
 }
 
-html[data-restoring-scroll] body > .voluma-restore-status,
 .voluma-quick-prose[data-restoring-scroll] > .voluma-restore-status {
   display: block;
   position: fixed;
@@ -79,6 +78,190 @@ html[data-restoring-scroll] body > .voluma-restore-status,
   margin: 0;
   text-align: center;
   pointer-events: none;
+}
+
+#root:empty + .voluma-restore-status,
+html[data-restoring-scroll] body > .voluma-restore-status {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  background: var(--paper, #f5f3ed);
+  pointer-events: none;
+}
+
+.voluma-skeleton {
+  position: relative;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  background: var(--surface-muted, #e9e7dd);
+}
+
+.voluma-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 252, 246, 0.55), transparent);
+  animation: voluma-shimmer 1.4s ease-in-out infinite;
+}
+
+html.dark .voluma-skeleton::after {
+  background: linear-gradient(90deg, transparent, rgba(241, 238, 228, 0.08), transparent);
+}
+
+@keyframes voluma-shimmer {
+  100% { transform: translateX(100%); }
+}
+
+.voluma-skel-inner {
+  max-width: 80rem;
+  margin: 0 auto;
+  padding: 0 1.25rem;
+}
+
+.voluma-skel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 4.5rem;
+  border-bottom: 1px solid var(--line, #dadbd2);
+}
+
+.voluma-skel-wordmark { width: 6.5rem; height: 1.5rem; border-radius: 0.375rem; }
+.voluma-skel-nav { display: none; gap: 1.5rem; }
+.voluma-skel-pill { width: 4.5rem; height: 0.875rem; border-radius: 9999px; }
+.voluma-skel-actions { display: flex; gap: 0.75rem; }
+.voluma-skel-dot { width: 2rem; height: 2rem; border-radius: 9999px; }
+
+.voluma-skel-view { display: none; }
+html:not([data-skel]) .voluma-skel-view--hero,
+html[data-skel="hero"] .voluma-skel-view--hero,
+html[data-skel="discover"] .voluma-skel-view--discover,
+html[data-skel="shelves"] .voluma-skel-view--shelves,
+html[data-skel="showcase"] .voluma-skel-view--showcase,
+html[data-skel="reading-room"] .voluma-skel-view--reading-room,
+html[data-skel="faq"] .voluma-skel-view--faq,
+html[data-skel="catalog"] .voluma-skel-view--catalog,
+html[data-skel="currently-reading"] .voluma-skel-view--currently-reading,
+html[data-skel="book"] .voluma-skel-view--book,
+html[data-skel="doc"] .voluma-skel-view--doc {
+  display: block;
+}
+
+.voluma-skel-hero {
+  max-width: 42rem;
+  padding: 3rem 0 2rem;
+}
+
+.voluma-skel-kicker { width: 8rem; height: 0.75rem; border-radius: 9999px; }
+.voluma-skel-script { width: 10rem; height: 1.4rem; margin-top: 1.1rem; border-radius: 0.375rem; }
+.voluma-skel-title { width: 92%; height: 2.75rem; margin-top: 0.9rem; border-radius: 0.5rem; }
+.voluma-skel-title-short { width: 64%; margin-top: 0.65rem; }
+.voluma-skel-subtitle { width: 78%; height: 1rem; margin-top: 1.1rem; border-radius: 0.375rem; }
+.voluma-skel-subtitle-sm { width: 14rem; height: 0.85rem; margin-top: 0.65rem; border-radius: 0.25rem; }
+.voluma-skel-heading { width: 16rem; height: 2rem; margin-top: 0.6rem; border-radius: 0.375rem; }
+.voluma-skel-heading-lg { width: 20rem; max-width: 90%; height: 2.5rem; margin-top: 0.65rem; border-radius: 0.5rem; }
+.voluma-skel-cta-row { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.75rem; }
+.voluma-skel-btn { width: 8.5rem; height: 2.5rem; border-radius: 9999px; }
+.voluma-skel-btn-ghost { width: 7rem; }
+.voluma-skel-pill-lg { width: 6.5rem; height: 1rem; border-radius: 9999px; }
+
+.voluma-skel-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 2.5rem 0 1.25rem;
+}
+.voluma-skel-section-copy { display: flex; flex-direction: column; }
+.voluma-skel-arrows { display: flex; gap: 0.5rem; }
+.voluma-skel-circle { width: 2.5rem; height: 2.5rem; border-radius: 9999px; }
+.voluma-skel-breadcrumb { padding-top: 1.75rem; }
+
+.voluma-skel-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  padding: 1rem 0 2rem;
+}
+.voluma-skel-strip-card { aspect-ratio: 4 / 5; border-radius: 1rem; }
+
+.voluma-skel-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  padding: 0.25rem 0 1.25rem;
+}
+.voluma-skel-chip { width: 4.75rem; height: 2rem; border-radius: 9999px; }
+
+.voluma-skel-shelf {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+  padding: 1.25rem 0;
+}
+
+.voluma-skel-card { display: flex; flex-direction: column; gap: 0.6rem; }
+.voluma-skel-cover { aspect-ratio: 2 / 3; width: 100%; border-radius: 0.375rem; }
+.voluma-skel-line { width: 82%; height: 0.8rem; border-radius: 0.25rem; }
+.voluma-skel-line-short { width: 54%; height: 0.7rem; border-radius: 0.25rem; }
+.voluma-skel-line-full { width: 100%; height: 0.85rem; border-radius: 0.25rem; }
+
+.voluma-skel-stage { width: 100%; height: 18rem; margin-top: 2rem; border-radius: 1.25rem; }
+.voluma-skel-promo-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.25rem;
+  margin-top: 1.25rem;
+}
+.voluma-skel-promo { height: 13rem; border-radius: 1.25rem; }
+
+.voluma-skel-spotlight {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2rem;
+  padding: 2.5rem 0;
+  align-items: center;
+}
+.voluma-skel-spotlight-art { aspect-ratio: 4 / 3; width: 100%; border-radius: 1.25rem; }
+.voluma-skel-spotlight-copy { display: flex; flex-direction: column; gap: 0.75rem; }
+
+.voluma-skel-faq-list { margin-top: 0.5rem; }
+.voluma-skel-faq-row {
+  padding: 1.4rem 0;
+  border-top: 1px solid var(--line, #dadbd2);
+}
+
+.voluma-skel-book-detail {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2rem;
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 2.5rem 0;
+}
+.voluma-skel-book-cover { aspect-ratio: 2 / 3; max-width: 18rem; width: 100%; border-radius: 0.75rem; }
+.voluma-skel-book-meta { display: flex; flex-direction: column; gap: 0.85rem; }
+
+.voluma-skel-doc { max-width: 44rem; padding: 3rem 0; }
+.voluma-skel-doc-lines { display: flex; flex-direction: column; gap: 0.9rem; margin-top: 2rem; }
+
+@media (min-width: 640px) {
+  .voluma-skel-inner { padding: 0 2rem; }
+  .voluma-skel-nav { display: flex; }
+  .voluma-skel-hero { padding: 4rem 0 2.5rem; }
+  .voluma-skel-shelf { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.75rem; }
+  .voluma-skel-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.25rem; }
+  .voluma-skel-promo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .voluma-skel-spotlight { grid-template-columns: 1fr 1fr; gap: 3.5rem; padding: 4rem 0; }
+  .voluma-skel-book-detail { grid-template-columns: 20rem 1fr; gap: 3rem; padding: 3.5rem 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voluma-skeleton::after { animation: none; }
 }
 
 /* Apply the palette in one paint, then restore normal interface transitions. */
