@@ -66,6 +66,7 @@
 
 .voluma-restore-status { display: none; }
 
+html[data-booting] #root,
 html[data-restoring-scroll] #root,
 .voluma-quick-prose[data-restoring-scroll] > :not(.voluma-restore-status) {
   visibility: hidden;
@@ -81,6 +82,7 @@ html[data-restoring-scroll] #root,
 }
 
 #root:empty + .voluma-restore-status,
+html[data-booting] body > .voluma-restore-status,
 html[data-restoring-scroll] body > .voluma-restore-status {
   display: block;
   position: fixed;
