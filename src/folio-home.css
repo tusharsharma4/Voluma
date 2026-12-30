@@ -1681,7 +1681,7 @@
   margin: 0;
   border-top: 1px solid #ffffff12;
   border-bottom: 1px solid #ffffff12;
-  background: radial-gradient(ellipse at 50% 115%,#42352b 0,transparent 62%);
+  background: radial-gradient(ellipse at 50% 115%, var(--pile-glow) 0,transparent 62%);
 }
 .folio-ui .site-footer .falling-books canvas {
   position: absolute;

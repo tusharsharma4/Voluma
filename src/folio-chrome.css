@@ -641,10 +641,16 @@
   transform: perspective(1000px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));
 }
 .folio-ui .site-footer {
+  --pile-glow: #42352b;
   padding: 0;
   background: #1f1c1b;
   background-image: var(--night-sheet);
   color: #f6eee3;
+}
+html.dark .folio-ui .site-footer {
+  --pile-glow: #30221d;
+  background-color: #100e0d;
+  background-image: linear-gradient(#0a0807f2 0 0), var(--paper-grain);
 }
 .folio-ui .footer-club .button {
   margin: 0;
