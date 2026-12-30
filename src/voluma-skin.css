@@ -57,27 +57,43 @@ html.dark {
 .folio-ui .voluma-mobile-genres { display: none; }
 .folio-ui .site-header .header-actions { gap: clamp(.25rem, 1vw, .85rem); }
 .folio-ui .header-actions .icon-button { flex-shrink: 0; color: var(--ink); }
-.voluma-theme-glyph { display: inline-grid; place-items: center; }
-.voluma-theme-glyph > span { grid-area: 1 / 1; }
-.voluma-theme-glyph-out { opacity: 0; }
+@property --bulb-radius {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+html.bulb-transition { view-transition-name: none; }
+html.bulb-transition::view-transition { pointer-events: none; }
+html.bulb-transition::view-transition-old(root) {
+  mix-blend-mode: normal;
+  mask-image: radial-gradient(circle farthest-corner at var(--bulb-x) var(--bulb-y),
+    transparent calc(var(--bulb-radius) * .52), black var(--bulb-radius));
+  animation: bulb-light 650ms ease-in-out both;
+}
+html.bulb-transition.dark::view-transition-old(root) {
+  mask-image: radial-gradient(circle farthest-corner at var(--bulb-x) var(--bulb-y),
+    black calc(var(--bulb-radius) * .52), transparent var(--bulb-radius));
+  animation-duration: 450ms;
+  animation-direction: reverse;
+}
+@keyframes bulb-light {
+  from { --bulb-radius: 0%; }
+  to { --bulb-radius: 195%; }
+}
 
+.folio-ui .site-header .icon-button:has(.reading-bulb) { background: transparent; }
+.reading-bulb { transform-origin: 50% -20px; overflow: visible; }
+.bulb-glass { fill: #ffe6a0; filter: drop-shadow(0 3px 7px #ffba31); }
+.dark .bulb-glass { fill: #ffffff0d; filter: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .folio-ui:not(.motion-paused) .voluma-theme-glyph[data-animated] .voluma-theme-glyph-out {
-    animation: theme-glyph-out 160ms ease-in both;
-  }
-  .folio-ui:not(.motion-paused) .voluma-theme-glyph[data-animated] .voluma-theme-glyph-in {
-    animation: theme-glyph-in 220ms var(--ease) both;
+  .folio-ui:not(.motion-paused) .reading-bulb[data-animated] {
+    animation: bulb-swing 400ms var(--ease);
   }
 }
-
-@keyframes theme-glyph-out {
-  from { opacity: 1; transform: rotate(0) scale(1); }
-  to { opacity: 0; transform: rotate(35deg) scale(.65); }
-}
-
-@keyframes theme-glyph-in {
-  from { opacity: 0; transform: rotate(-35deg) scale(.65); }
-  to { opacity: 1; transform: rotate(0) scale(1); }
+@keyframes bulb-swing {
+  0% { transform: rotate(-9deg); }
+  45% { transform: rotate(4deg); }
+  75% { transform: rotate(-3deg); }
 }
 
 .folio-ui .site-header .wordmark { color: var(--ink); white-space: nowrap; }

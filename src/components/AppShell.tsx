@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import {
   Bookmark,
   FileUp,
   LogOut,
   Menu,
-  Moon,
   Search,
   Shield,
-  Sun,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -83,26 +82,58 @@ export function AppShell({
   const progressRef = useRef<HTMLSpanElement>(null);
   const themeFrame = useRef(0);
   const themeChanged = useRef(false);
+  const lightTransition = useRef<ViewTransition | null>(null);
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const { user, loading: authLoading, signInWithGoogle, signOutUser } = useAuth();
 
   useEffect(() => () => {
+    lightTransition.current?.skipTransition();
     window.cancelAnimationFrame(themeFrame.current);
     document.documentElement.classList.remove('theme-switching');
   }, []);
 
-  const toggleTheme = () => {
+  const toggleTheme = (event: ReactMouseEvent<HTMLButtonElement>) => {
     const root = document.documentElement;
-    root.classList.add('theme-switching');
-    const nextDark = root.classList.toggle('dark');
-    themeChanged.current = true;
-    setDark(nextDark);
-    writeSiteTheme(nextDark ? 'dark' : 'light');
-    window.cancelAnimationFrame(themeFrame.current);
-    themeFrame.current = window.requestAnimationFrame(() => {
-      themeFrame.current = window.requestAnimationFrame(() => root.classList.remove('theme-switching'));
+    const switchTheme = () => {
+      root.classList.add('theme-switching');
+      const nextDark = root.classList.toggle('dark');
+      themeChanged.current = true;
+      setDark(nextDark);
+      writeSiteTheme(nextDark ? 'dark' : 'light');
+      window.cancelAnimationFrame(themeFrame.current);
+      themeFrame.current = window.requestAnimationFrame(() => {
+        themeFrame.current = window.requestAnimationFrame(() => root.classList.remove('theme-switching'));
+      });
+    };
+
+    lightTransition.current?.skipTransition();
+    root.classList.remove('bulb-transition');
+    if (motionPaused || matchMedia('(prefers-reduced-motion: reduce)').matches ||
+        !document.startViewTransition || !CSS.supports('mask-image', 'radial-gradient(black, transparent)') ||
+        !('registerProperty' in CSS)) {
+      switchTheme();
+      return;
+    }
+
+    const glass = event.currentTarget.querySelector('.bulb-glass')!.getBoundingClientRect();
+    root.style.setProperty('--bulb-x', `${glass.left + glass.width / 2}px`);
+    root.style.setProperty('--bulb-y', `${glass.top + glass.height / 2}px`);
+    const transition = document.startViewTransition(() => {
+      // Capture only the outgoing page so the new one stays interactive.
+      if (lightTransition.current === transition) root.classList.add('bulb-transition');
+      flushSync(switchTheme);
+    });
+    lightTransition.current = transition;
+    // A second toggle can skip capture before the animation is ready.
+    void transition.ready.catch(() => {});
+    void transition.finished.finally(() => {
+      if (lightTransition.current !== transition) return;
+      lightTransition.current = null;
+      root.classList.remove('bulb-transition');
+      root.style.removeProperty('--bulb-x');
+      root.style.removeProperty('--bulb-y');
     });
   };
 
@@ -269,12 +300,13 @@ export function AppShell({
             <FileUp size={18} />
           </button>
           <button type="button" className="icon-button" aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'} onClick={toggleTheme}>
-            <span key={Number(dark)} className="voluma-theme-glyph" data-animated={themeChanged.current ? '' : undefined} aria-hidden="true">
-              {themeChanged.current && (
-                <span className="voluma-theme-glyph-out">{dark ? <Moon size={18} /> : <Sun size={18} />}</span>
-              )}
-              <span className="voluma-theme-glyph-in">{dark ? <Sun size={18} /> : <Moon size={18} />}</span>
-            </span>
+            <svg key={Number(dark)} className="reading-bulb" data-animated={themeChanged.current ? '' : undefined}
+              aria-hidden="true" width="32" height="42" viewBox="0 0 32 42" fill="none" stroke="currentColor" strokeWidth="1.45" strokeLinecap="round">
+              <path d="M16 -30v42" />
+              <path fill="currentColor" d="M12 12h8v6h-8z" />
+              <path className="bulb-glass" d="M12 18c0 5-6 6-6 12a10 10 0 0 0 20 0c0-6-6-7-6-12z" />
+              <path d="M14 19l-1 12 3-3 3 3-1-12" />
+            </svg>
           </button>
             <div ref={accountMenuRef} className="voluma-account">
               {!authLoading &&
