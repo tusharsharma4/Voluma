@@ -75,7 +75,7 @@ export function CookiePolicyPage({
           <button
             type="button"
             onClick={onOpenPrivacySettings}
-            className="cursor-pointer rounded-full bg-[#1c1c18] px-4 py-2 text-xs font-semibold text-[#fdf9f3] transition hover:bg-[#2e2a27] dark:bg-[#f4efe6] dark:text-[#141210]"
+            className="cursor-pointer rounded-full bg-[#1c1c18] px-4 py-2 text-xs font-semibold text-[#fdf9f3] transition hover:bg-[#2e2a27] dark:bg-ink dark:text-paper"
           >
             Open Cookie &amp; Storage Settings
           </button>
@@ -213,13 +213,13 @@ export function HelpPage() {
         <div className="flex flex-wrap gap-3">
           <Link
             to="/faq"
-            className="rounded-full bg-[#1c1c18] px-4 py-2 text-xs font-semibold text-[#fdf9f3] dark:bg-[#f4efe6] dark:text-[#141210]"
+            className="rounded-full bg-[#1c1c18] px-4 py-2 text-xs font-semibold text-[#fdf9f3] dark:bg-ink dark:text-paper"
           >
             Read FAQ
           </Link>
           <Link
             to="/contact"
-            className="rounded-full border border-[#d0c4be] px-4 py-2 text-xs font-semibold text-[#1c1c18] dark:border-[#322d27] dark:text-[#f4efe6]"
+            className="rounded-full border border-[#d0c4be] px-4 py-2 text-xs font-semibold text-[#1c1c18] dark:border-line dark:text-ink"
           >
             Contact Support
           </Link>
@@ -288,10 +288,10 @@ export function ContactPage() {
       sections={CONTACT_SECTIONS}
       afterArticle={
         <section aria-labelledby="feedback-form-heading">
-          <h2 id="feedback-form-heading" className="text-lg font-semibold text-[#141414] dark:text-[#F3F0EA]">
+          <h2 id="feedback-form-heading" className="text-lg font-semibold text-[#141414] dark:text-ink">
             3. Compose Email Inquiry
           </h2>
-          <p className="mt-1 text-xs text-[#73716C] dark:text-[#9A958C]">
+          <p className="mt-1 text-xs text-[#73716C] dark:text-muted">
             Opens cleanly in your email app without transmitting form data through third-party marketing trackers.
           </p>
           <form onSubmit={handleComposeMail} className="mt-4 space-y-4">
@@ -307,7 +307,7 @@ export function ContactPage() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Reader name"
-                  className="mt-1.5 w-full rounded-lg border border-[#d0c4be] bg-white px-3 py-2 text-xs text-[#1c1c18] focus:border-[#7d562d] focus:outline-none dark:border-[#322d27] dark:bg-[#141210] dark:text-[#f4efe6]"
+                  className="mt-1.5 w-full rounded-lg border border-[#d0c4be] bg-white px-3 py-2 text-xs text-[#1c1c18] focus:border-[#7d562d] focus:outline-none dark:border-line dark:bg-paper dark:text-ink"
                 />
               </div>
               <div>
@@ -318,7 +318,7 @@ export function ContactPage() {
                   id="contact-topic"
                   value={topic}
                   onChange={(e) => setTopic(e.target.value)}
-                  className="mt-1.5 w-full rounded-lg border border-[#d0c4be] bg-white px-3 py-2 text-xs text-[#1c1c18] focus:border-[#7d562d] focus:outline-none dark:border-[#322d27] dark:bg-[#141210] dark:text-[#f4efe6]"
+                  className="mt-1.5 w-full rounded-lg border border-[#d0c4be] bg-white px-3 py-2 text-xs text-[#1c1c18] focus:border-[#7d562d] focus:outline-none dark:border-line dark:bg-paper dark:text-ink"
                 >
                   <option value="General Feedback">General Feedback</option>
                   <option value="Bug or Book Text Issue">Bug or Book Text Issue</option>
@@ -341,12 +341,12 @@ export function ContactPage() {
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 placeholder="Share your feedback, edition URL, or request details..."
-                className="mt-1.5 w-full rounded-lg border border-[#d0c4be] bg-white px-3 py-2 text-xs text-[#1c1c18] focus:border-[#7d562d] focus:outline-none dark:border-[#322d27] dark:bg-[#141210] dark:text-[#f4efe6]"
+                className="mt-1.5 w-full rounded-lg border border-[#d0c4be] bg-white px-3 py-2 text-xs text-[#1c1c18] focus:border-[#7d562d] focus:outline-none dark:border-line dark:bg-paper dark:text-ink"
               />
             </div>
 
             {status && (
-              <p role="status" className="text-xs font-medium text-[#7d562d] dark:text-[#f0bd8b]">
+              <p role="status" className="text-xs font-medium text-[#7d562d] dark:text-copper">
                 {status}
               </p>
             )}
@@ -361,7 +361,7 @@ export function ContactPage() {
               </button>
               <a
                 href={`mailto:${CONTACT_EMAIL}`}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#7d562d] underline dark:text-[#f0bd8b]"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#7d562d] underline dark:text-copper"
               >
                 <Mail className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{CONTACT_EMAIL}</span>
@@ -632,7 +632,7 @@ export function HtmlSitemapPage() {
         <div className="space-y-10">
           <div className="grid grid-cols-1 gap-8 sm:grid-cols-2">
             <div>
-              <h2 className="text-base font-semibold text-[#141414] dark:text-[#F3F0EA]">
+              <h2 className="text-base font-semibold text-[#141414] dark:text-ink">
                 Core &amp; Policy Pages
               </h2>
               <ul className="mt-3 space-y-2 text-sm">
@@ -640,7 +640,7 @@ export function HtmlSitemapPage() {
                   <li key={item.to}>
                     <Link
                       to={item.to}
-                      className="text-[#4d4540] underline-offset-2 hover:text-[#7d562d] hover:underline dark:text-[#b5aba0] dark:hover:text-[#f0bd8b]"
+                      className="text-[#4d4540] underline-offset-2 hover:text-[#7d562d] hover:underline dark:text-muted dark:hover:text-copper"
                     >
                       {item.label}
                     </Link>
@@ -650,7 +650,7 @@ export function HtmlSitemapPage() {
             </div>
 
             <div>
-              <h2 className="text-base font-semibold text-[#141414] dark:text-[#F3F0EA]">
+              <h2 className="text-base font-semibold text-[#141414] dark:text-ink">
                 Browse by Genre
               </h2>
               <ul className="mt-3 grid grid-cols-2 gap-2 text-sm">
@@ -658,7 +658,7 @@ export function HtmlSitemapPage() {
                   <li key={genre}>
                     <Link
                       to={`/?tab=all-books&genre=${encodeURIComponent(genre)}`}
-                      className="text-[#4d4540] underline-offset-2 hover:text-[#7d562d] hover:underline dark:text-[#b5aba0] dark:hover:text-[#f0bd8b]"
+                      className="text-[#4d4540] underline-offset-2 hover:text-[#7d562d] hover:underline dark:text-muted dark:hover:text-copper"
                     >
                       {genre}
                     </Link>
@@ -669,7 +669,7 @@ export function HtmlSitemapPage() {
           </div>
 
           <div>
-            <h2 className="text-base font-semibold text-[#141414] dark:text-[#F3F0EA]">
+            <h2 className="text-base font-semibold text-[#141414] dark:text-ink">
               Curated 100 Classic Editions
             </h2>
             <ul className="mt-4 grid grid-cols-1 gap-x-6 gap-y-2 text-xs sm:grid-cols-2">
@@ -677,9 +677,9 @@ export function HtmlSitemapPage() {
                 <li key={book.id} className="truncate">
                   <PreviewBookLink
                     book={book}
-                    className="text-[#4d4540] hover:text-[#7d562d] hover:underline dark:text-[#b5aba0] dark:hover:text-[#f0bd8b]"
+                    className="text-[#4d4540] hover:text-[#7d562d] hover:underline dark:text-muted dark:hover:text-copper"
                   >
-                    <span className="font-medium text-[#1c1c18] dark:text-[#f4efe6]">
+                    <span className="font-medium text-[#1c1c18] dark:text-ink">
                       {book.title}
                     </span>{' '}
                     — {book.author}

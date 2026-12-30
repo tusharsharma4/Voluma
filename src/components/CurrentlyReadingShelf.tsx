@@ -308,7 +308,7 @@ function SpineShelfBookCard({
             : 'pointer-events-none opacity-0 [transform:rotateY(72deg)]'
             }`}
         >
-          <div data-current-cover className="voluma-current-cover relative aspect-[1/1.5] w-[144px] shrink-0 overflow-hidden rounded-r-[4px] rounded-l-[2px] bg-[#f1ede7] shadow-[0_18px_36px_-10px_rgba(28,25,23,0.38)] dark:bg-[#221f1b] dark:shadow-[0_18px_36px_-10px_rgba(0,0,0,0.65)]">
+          <div data-current-cover className="voluma-current-cover relative aspect-[1/1.5] w-[144px] shrink-0 overflow-hidden rounded-r-[4px] rounded-l-[2px] bg-[#f1ede7] shadow-[0_18px_36px_-10px_rgba(28,25,23,0.38)] dark:bg-surface dark:shadow-[0_18px_36px_-10px_rgba(0,0,0,0.65)]">
             {showImage ? (
               <img
                 src={book.coverUrl}
@@ -331,7 +331,7 @@ function SpineShelfBookCard({
               className="pointer-events-none absolute inset-y-0 left-0 w-3 bg-gradient-to-r from-black/35 via-white/10 to-transparent"
             />
             {badge && (
-              <span className="absolute top-2 right-2 rounded bg-[#fdf9f3]/92 px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase text-[#1c1c18] backdrop-blur-xs dark:bg-[#1c1a17]/92 dark:text-[#f4efe6]">
+              <span className="absolute top-2 right-2 rounded bg-[#fdf9f3]/92 px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase text-[#1c1c18] backdrop-blur-xs dark:bg-surface/92 dark:text-ink">
                 {badge}
               </span>
             )}
@@ -339,50 +339,50 @@ function SpineShelfBookCard({
 
           <div className="voluma-current-copy flex h-[216px] min-w-[168px] flex-1 flex-col justify-between py-0.5 pr-1">
             <div>
-              <h3 className="font-editorial line-clamp-2 text-[16px] leading-snug font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
+              <h3 className="font-editorial line-clamp-2 text-[16px] leading-snug font-semibold text-[#1c1c18] dark:text-ink">
                 {book.title}
               </h3>
-              <p className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-[#4d4540] dark:text-[#b5aba0]">
+              <p className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-[#4d4540] dark:text-muted">
                 {book.summary}
               </p>
             </div>
 
-            <div className="space-y-1.5 border-t border-[#d0c4be]/45 pt-2.5 text-[10.5px] dark:border-[#322d27]">
+            <div className="space-y-1.5 border-t border-[#d0c4be]/45 pt-2.5 text-[10.5px] dark:border-line">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold tracking-wider uppercase text-[#7e7570] dark:text-[#a19589]">
+                <span className="font-semibold tracking-wider uppercase text-[#7e7570] dark:text-muted">
                   Author
                 </span>
-                <span className="truncate font-medium text-[#1c1c18] dark:text-[#f4efe6]">
+                <span className="truncate font-medium text-[#1c1c18] dark:text-ink">
                   {book.author}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold tracking-wider uppercase text-[#7e7570] dark:text-[#a19589]">
+                <span className="font-semibold tracking-wider uppercase text-[#7e7570] dark:text-muted">
                   Genre
                 </span>
-                <span className="font-medium text-[#1c1c18] dark:text-[#f4efe6]">
+                <span className="font-medium text-[#1c1c18] dark:text-ink">
                   {book.genre} · {yearLabel}
                 </span>
               </div>
               {progress && (
                 <div className="pt-1">
                   <div className="flex items-center justify-between text-[10.5px] font-semibold">
-                    <span className="text-[#4d4540] dark:text-[#b5aba0]">
+                    <span className="text-[#4d4540] dark:text-muted">
                       Page {progress.currentPage} of {progress.totalPages}
                     </span>
-                    <span className="text-[#7d562d] tabular-nums dark:text-[#f0bd8b]">
+                    <span className="text-[#7d562d] tabular-nums dark:text-copper">
                       {pct}%
                     </span>
                   </div>
-                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#e6e2dc] dark:bg-[#322d27]">
+                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#e6e2dc] dark:bg-line">
                     <div
-                      className="h-full rounded-full bg-[#7d562d] dark:bg-[#f0bd8b]"
+                      className="h-full rounded-full bg-[#7d562d] dark:bg-copper"
                       style={{ width: `${Math.max(4, pct)}%` }}
                     />
                   </div>
                 </div>
               )}
-              <p className="pt-1 text-[10.5px] font-semibold text-[#7d562d] dark:text-[#f0bd8b]">
+              <p className="pt-1 text-[10.5px] font-semibold text-[#7d562d] dark:text-copper">
                 Open book details →
               </p>
             </div>
@@ -489,7 +489,7 @@ export function CurrentlyReadingShelf({
         <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-3">
-              <h2 className="font-editorial text-2xl font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
+              <h2 className="font-editorial text-2xl font-semibold text-[#1c1c18] dark:text-ink">
                 {title}
               </h2>
               <span className="rounded-full bg-[#ffdcbd]/60 px-2.5 py-0.5 text-[11px] font-semibold text-[#2c1600] dark:bg-[#7d562d]/40 dark:text-[#ffdcbd]">
@@ -497,7 +497,7 @@ export function CurrentlyReadingShelf({
               </span>
             </div>
             {subtitle && (
-              <p className="mt-0.5 text-xs text-[#7e7570] dark:text-[#a19589]">{subtitle}</p>
+              <p className="mt-0.5 text-xs text-[#7e7570] dark:text-muted">{subtitle}</p>
             )}
           </div>
 
@@ -505,7 +505,7 @@ export function CurrentlyReadingShelf({
             <button
               type="button"
               onClick={onAction}
-              className="group inline-flex cursor-pointer items-center gap-1 text-[13px] font-semibold text-[#7d562d] transition-colors hover:text-[#1c1c18] dark:text-[#f0bd8b] dark:hover:text-[#f4efe6]"
+              className="group inline-flex cursor-pointer items-center gap-1 text-[13px] font-semibold text-[#7d562d] transition-colors hover:text-[#1c1c18] dark:text-copper dark:hover:text-ink"
             >
               <span>{actionLabel}</span>
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />

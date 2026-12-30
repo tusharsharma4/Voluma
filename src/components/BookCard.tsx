@@ -49,7 +49,7 @@ export function BookCard({ book, badge, progressLabel, onSelect, onRemove }: Boo
       >
         <div
           data-preview-cover
-          className="relative aspect-[1/1.5] w-full overflow-hidden rounded-r-[4px] rounded-l-[2px] bg-[#f1ede7] transition-all duration-300 ease-out group-hover:-translate-y-1.5 group-focus-visible:ring-2 group-focus-visible:ring-[#1c1c18] dark:bg-[#221f1b] dark:group-focus-visible:ring-[#f4efe6]"
+          className="relative aspect-[1/1.5] w-full overflow-hidden rounded-r-[4px] rounded-l-[2px] bg-[#f1ede7] transition-all duration-300 ease-out group-hover:-translate-y-1.5 group-focus-visible:ring-2 group-focus-visible:ring-[#1c1c18] dark:bg-surface dark:group-focus-visible:ring-ink"
           style={{
             transform: tilt.active
               ? `rotateX(${tilt.rotateX.toFixed(2)}deg) rotateY(${tilt.rotateY.toFixed(2)}deg)`
@@ -69,7 +69,7 @@ export function BookCard({ book, badge, progressLabel, onSelect, onRemove }: Boo
             <span
               className={`absolute top-2 right-2 z-20 rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase backdrop-blur-xs ${badge === '3D'
                 ? 'bg-[#ffdcbd] text-[#2c1600]'
-                : 'bg-[#fdf9f3]/90 text-[#1c1c18] dark:bg-[#1c1a17]/90 dark:text-[#f4efe6]'
+                : 'bg-[#fdf9f3]/90 text-[#1c1c18] dark:bg-surface/90 dark:text-ink'
                 }`}
             >
               {badge}
@@ -96,14 +96,14 @@ export function BookCard({ book, badge, progressLabel, onSelect, onRemove }: Boo
           )}
         </div>
 
-        <h3 className="mt-3 line-clamp-1 text-[13px] font-semibold leading-snug text-[#1c1c18] transition-colors group-hover:text-[#7d562d] dark:text-[#f4efe6] dark:group-hover:text-[#f0bd8b]">
+        <h3 className="mt-3 line-clamp-1 text-[13px] font-semibold leading-snug text-[#1c1c18] transition-colors group-hover:text-[#7d562d] dark:text-ink dark:group-hover:text-copper">
           {book.title}
         </h3>
-        <p className="mt-0.5 line-clamp-1 text-xs text-[#7e7570] dark:text-[#a19589]">
+        <p className="mt-0.5 line-clamp-1 text-xs text-[#7e7570] dark:text-muted">
           {book.author}
         </p>
         {progressLabel && (
-          <p className="mt-1 text-[11px] font-semibold text-[#7d562d] tabular-nums dark:text-[#f0bd8b]">
+          <p className="mt-1 text-[11px] font-semibold text-[#7d562d] tabular-nums dark:text-copper">
             {progressLabel}
           </p>
         )}
@@ -119,7 +119,7 @@ export function BookCard({ book, badge, progressLabel, onSelect, onRemove }: Boo
           }}
           aria-label={`Remove ${book.title}`}
           title={`Remove ${book.title}`}
-          className="absolute top-2 left-2 z-20 rounded-full bg-white/90 p-1.5 text-[#4d4540] opacity-90 shadow-xs backdrop-blur-xs transition-all hover:bg-[#ba1a1a] hover:text-white sm:opacity-0 sm:group-hover:opacity-100 dark:bg-[#1c1a17]/90 dark:text-[#b5aba0]"
+          className="absolute top-2 left-2 z-20 rounded-full bg-white/90 p-1.5 text-[#4d4540] opacity-90 shadow-xs backdrop-blur-xs transition-all hover:bg-[#ba1a1a] hover:text-white sm:opacity-0 sm:group-hover:opacity-100 dark:bg-surface/90 dark:text-muted"
         >
           <Trash2 className="h-3.5 w-3.5" />
         </button>

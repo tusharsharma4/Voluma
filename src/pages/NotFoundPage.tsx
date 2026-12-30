@@ -22,7 +22,7 @@ export function NotFoundPage({
       aria-labelledby="not-found-heading"
       className="voluma-missing mx-auto flex max-w-2xl flex-col items-center justify-center px-4 py-20 text-center"
     >
-      <p className="text-[11px] font-bold tracking-[0.22em] uppercase text-[#7d562d] dark:text-[#f0bd8b]">
+      <p className="text-[11px] font-bold tracking-[0.22em] uppercase text-[#7d562d] dark:text-copper">
         Archive Index 404
       </p>
       <h1
@@ -31,7 +31,7 @@ export function NotFoundPage({
       >
         {title}
       </h1>
-      <p className="mt-4 max-w-lg text-sm leading-relaxed text-[#4d4540] dark:text-[#b5aba0]">
+      <p className="mt-4 max-w-lg text-sm leading-relaxed text-[#4d4540] dark:text-muted">
         {description}
       </p>
 
@@ -52,14 +52,14 @@ export function NotFoundPage({
         </Link>
         <Link
           to="/sitemap"
-          className="inline-flex items-center gap-2 rounded-full border border-[#d0c4be] px-4 py-2.5 text-xs font-medium text-[#4d4540] transition hover:text-[#1c1c18] dark:border-[#322d27] dark:text-[#b5aba0] dark:hover:text-[#f4efe6]"
+          className="inline-flex items-center gap-2 rounded-full border border-[#d0c4be] px-4 py-2.5 text-xs font-medium text-[#4d4540] transition hover:text-[#1c1c18] dark:border-line dark:text-muted dark:hover:text-ink"
         >
           <Map className="h-3.5 w-3.5" aria-hidden="true" />
           <span>HTML Sitemap</span>
         </Link>
         <Link
           to="/help"
-          className="inline-flex items-center gap-2 rounded-full border border-[#d0c4be] px-4 py-2.5 text-xs font-medium text-[#4d4540] transition hover:text-[#1c1c18] dark:border-[#322d27] dark:text-[#b5aba0] dark:hover:text-[#f4efe6]"
+          className="inline-flex items-center gap-2 rounded-full border border-[#d0c4be] px-4 py-2.5 text-xs font-medium text-[#4d4540] transition hover:text-[#1c1c18] dark:border-line dark:text-muted dark:hover:text-ink"
         >
           <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Help &amp; Support</span>

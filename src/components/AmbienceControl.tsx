@@ -72,7 +72,7 @@ export function AmbienceControl({
   const activeChip =
     variant === 'night'
       ? 'bg-[#F4EFE6] text-[#141210]'
-      : 'bg-[#1D1C16] text-[#FEF9F0] dark:bg-[#F4EFE6] dark:text-[#141210]';
+      : 'bg-[#1D1C16] text-[#FEF9F0] dark:bg-ink dark:text-paper';
 
   const idleChip =
     variant === 'night'
@@ -85,7 +85,7 @@ export function AmbienceControl({
 
   const defaultTriggerClass = `inline-flex items-center gap-1.5 rounded-full px-2.5 py-2 text-xs font-medium transition-colors active:scale-[0.97] ${
     ambience.enabled
-      ? 'bg-[#AA361E]/15 text-[#AA361E] dark:bg-[#ff9f88]/20 dark:text-[#ff9f88]'
+      ? 'bg-[#AA361E]/15 text-[#AA361E] dark:bg-copper/20 dark:text-copper'
       : 'text-[var(--muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--ink)]'
   }`;
 
@@ -185,7 +185,7 @@ export function AmbienceControl({
           </div>
 
           {ambience.error && (
-            <p role="status" className="mt-1.5 text-[10px] leading-snug text-[#AA361E] dark:text-[#ff9f88]">
+            <p role="status" className="mt-1.5 text-[10px] leading-snug text-[#AA361E] dark:text-copper">
               {ambience.error}
             </p>
           )}

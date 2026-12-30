@@ -102,12 +102,12 @@ export function PrivacyPreferencesModal({
       >
         <div className="voluma-dialog-heading flex items-start justify-between border-b px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <Shield className="h-5 w-5 text-[#7d562d] dark:text-[#f0bd8b]" aria-hidden="true" />
+            <Shield className="h-5 w-5 text-[#7d562d] dark:text-copper" aria-hidden="true" />
             <div>
               <h2 id="privacy-modal-title">
                 Privacy &amp; Cookie Settings
               </h2>
-              <p className="text-xs text-[#4d4540] dark:text-[#b5aba0]">
+              <p className="text-xs text-[#4d4540] dark:text-muted">
                 Manage consent preferences and your stored reading data.
               </p>
             </div>
@@ -116,7 +116,7 @@ export function PrivacyPreferencesModal({
             type="button"
             onClick={onClose}
             aria-label="Close privacy settings"
-            className="rounded-full p-1.5 text-[#4d4540] hover:bg-[#f1ede7] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:bg-[#28241f] dark:hover:text-[#f4efe6]"
+            className="rounded-full p-1.5 text-[#4d4540] hover:bg-[#f1ede7] hover:text-[#1c1c18] dark:text-muted dark:hover:bg-pressed dark:hover:text-ink"
           >
             <X className="h-4 w-4" />
           </button>
@@ -126,35 +126,35 @@ export function PrivacyPreferencesModal({
           {statusMessage && (
             <div
               role="status"
-              className="flex items-center gap-2 rounded-xl border border-[#7d562d]/30 bg-[#7d562d]/10 px-3.5 py-2.5 text-xs font-medium text-[#1c1c18] dark:border-[#f0bd8b]/30 dark:bg-[#f0bd8b]/10 dark:text-[#f4efe6]"
+              className="flex items-center gap-2 rounded-xl border border-[#7d562d]/30 bg-[#7d562d]/10 px-3.5 py-2.5 text-xs font-medium text-[#1c1c18] dark:border-copper/30 dark:bg-copper/10 dark:text-ink"
             >
-              <Check className="h-4 w-4 shrink-0 text-[#7d562d] dark:text-[#f0bd8b]" />
+              <Check className="h-4 w-4 shrink-0 text-[#7d562d] dark:text-copper" />
               <span>{statusMessage}</span>
             </div>
           )}
 
           {/* Category 1: Essential */}
-          <div className="rounded-xl border border-[#d0c4be]/50 bg-white/80 p-4 dark:border-[#322d27] dark:bg-[#221f1b]/80">
+          <div className="rounded-xl border border-[#d0c4be]/50 bg-white/80 p-4 dark:border-line dark:bg-surface/80">
             <div className="flex items-center justify-between gap-4">
               <div>
                 <p className="text-sm font-semibold">Essential Storage &amp; Security</p>
-                <p className="mt-0.5 leading-relaxed text-[#4d4540] dark:text-[#b5aba0]">
+                <p className="mt-0.5 leading-relaxed text-[#4d4540] dark:text-muted">
                   Required for routing, proxy security checks, consent choices, and optional
                   Google Sign-In authentication sessions. Always active.
                 </p>
               </div>
-              <span className="shrink-0 rounded-full bg-[#1c1c18]/8 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#4d4540] dark:bg-white/10 dark:text-[#b5aba0]">
+              <span className="shrink-0 rounded-full bg-[#1c1c18]/8 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#4d4540] dark:bg-white/10 dark:text-muted">
                 Always On
               </span>
             </div>
           </div>
 
           {/* Category 2: Functional */}
-          <div className="rounded-xl border border-[#d0c4be]/50 bg-white/80 p-4 dark:border-[#322d27] dark:bg-[#221f1b]/80">
+          <div className="rounded-xl border border-[#d0c4be]/50 bg-white/80 p-4 dark:border-line dark:bg-surface/80">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-sm font-semibold">Functional Preferences &amp; Shelf State</p>
-                <p className="mt-0.5 leading-relaxed text-[#4d4540] dark:text-[#b5aba0]">
+                <p className="mt-0.5 leading-relaxed text-[#4d4540] dark:text-muted">
                   Remembers light/dark theme, audio mute setting, saved books, and reading
                   progress locally in your browser (`localStorage` &amp; `sessionStorage`).
                 </p>
@@ -167,18 +167,18 @@ export function PrivacyPreferencesModal({
                   aria-label="Enable functional storage preferences"
                   className="peer sr-only"
                 />
-                <span className="h-6 w-11 rounded-full bg-[#d0c4be] transition-colors peer-checked:bg-[#7d562d] peer-focus-visible:ring-2 peer-focus-visible:ring-[#7d562d] peer-focus-visible:ring-offset-2 dark:bg-[#322d27] dark:peer-checked:bg-[#f0bd8b]" />
-                <span className="pointer-events-none absolute left-1 h-4 w-4 rounded-full bg-white transition-transform peer-checked:translate-x-5 dark:bg-[#141210]" />
+                <span className="h-6 w-11 rounded-full bg-[#d0c4be] transition-colors peer-checked:bg-[#7d562d] peer-focus-visible:ring-2 peer-focus-visible:ring-[#7d562d] peer-focus-visible:ring-offset-2 dark:bg-line dark:peer-checked:bg-copper" />
+                <span className="pointer-events-none absolute left-1 h-4 w-4 rounded-full bg-white transition-transform peer-checked:translate-x-5 dark:bg-paper" />
               </label>
             </div>
           </div>
 
           {/* Category 3: Analytics */}
-          <div className="rounded-xl border border-[#d0c4be]/50 bg-white/80 p-4 dark:border-[#322d27] dark:bg-[#221f1b]/80">
+          <div className="rounded-xl border border-[#d0c4be]/50 bg-white/80 p-4 dark:border-line dark:bg-surface/80">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-sm font-semibold">Analytics &amp; Reliability Telemetry</p>
-                <p className="mt-0.5 leading-relaxed text-[#4d4540] dark:text-[#b5aba0]">
+                <p className="mt-0.5 leading-relaxed text-[#4d4540] dark:text-muted">
                   Controlled via Google Consent Mode v2. Helps understand aggregate page visits
                   and reader stability when Firebase Measurement is configured. Disabled by default.
                 </p>
@@ -191,24 +191,24 @@ export function PrivacyPreferencesModal({
                   aria-label="Enable optional analytics telemetry"
                   className="peer sr-only"
                 />
-                <span className="h-6 w-11 rounded-full bg-[#d0c4be] transition-colors peer-checked:bg-[#7d562d] peer-focus-visible:ring-2 peer-focus-visible:ring-[#7d562d] peer-focus-visible:ring-offset-2 dark:bg-[#322d27] dark:peer-checked:bg-[#f0bd8b]" />
-                <span className="pointer-events-none absolute left-1 h-4 w-4 rounded-full bg-white transition-transform peer-checked:translate-x-5 dark:bg-[#141210]" />
+                <span className="h-6 w-11 rounded-full bg-[#d0c4be] transition-colors peer-checked:bg-[#7d562d] peer-focus-visible:ring-2 peer-focus-visible:ring-[#7d562d] peer-focus-visible:ring-offset-2 dark:bg-line dark:peer-checked:bg-copper" />
+                <span className="pointer-events-none absolute left-1 h-4 w-4 rounded-full bg-white transition-transform peer-checked:translate-x-5 dark:bg-paper" />
               </label>
             </div>
           </div>
 
           {/* Category 4: Advertising Disclosure */}
-          <div className="rounded-xl border border-[#d0c4be]/40 bg-[#f7f3ed]/70 p-3.5 dark:border-[#322d27] dark:bg-[#141210]/50">
+          <div className="rounded-xl border border-[#d0c4be]/40 bg-[#f7f3ed]/70 p-3.5 dark:border-line dark:bg-paper/50">
             <p className="font-semibold">Advertising &amp; Marketing Cookies</p>
-            <p className="mt-0.5 text-[#4d4540] dark:text-[#b5aba0]">
+            <p className="mt-0.5 text-[#4d4540] dark:text-muted">
               Not used. Voluma does not display third-party ads or set marketing trackers
               (`ad_storage` remains permanently denied).
             </p>
           </div>
 
           {/* Data Control & Deletion */}
-          <div className="space-y-3 border-t border-[#d0c4be]/40 pt-4 dark:border-[#322d27]">
-            <p className="text-[11px] font-bold tracking-wider uppercase text-[#7d562d] dark:text-[#f0bd8b]">
+          <div className="space-y-3 border-t border-[#d0c4be]/40 pt-4 dark:border-line">
+            <p className="text-[11px] font-bold tracking-wider uppercase text-[#7d562d] dark:text-copper">
               Your Data Rights &amp; Controls
             </p>
 
@@ -237,7 +237,7 @@ export function PrivacyPreferencesModal({
               <button
                 type="button"
                 onClick={() => setConfirmClearLocal(true)}
-                className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-[#d0c4be]/60 px-3.5 py-2.5 text-left font-medium hover:bg-[#f7f3ed] dark:border-[#322d27] dark:hover:bg-[#221f1b]"
+                className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-[#d0c4be]/60 px-3.5 py-2.5 text-left font-medium hover:bg-[#f7f3ed] dark:border-line dark:hover:bg-surface"
               >
                 <span>Clear local reading progress, saved list &amp; uploaded PDFs</span>
                 <Trash2 className="h-4 w-4 text-[#ba1a1a]" />
@@ -304,7 +304,7 @@ export function PrivacyPreferencesModal({
               )
             )}
 
-            <p className="text-[11px] text-[#4d4540] dark:text-[#b5aba0]">
+            <p className="text-[11px] text-[#4d4540] dark:text-muted">
               Read our full{' '}
               <Link to="/privacy" onClick={onClose} className="underline">
                 Privacy Policy
@@ -325,7 +325,7 @@ export function PrivacyPreferencesModal({
               onRejectAll();
               onClose();
             }}
-            className="cursor-pointer rounded-full border border-[#d0c4be] px-3.5 py-1.5 text-xs font-semibold hover:bg-white dark:border-[#322d27] dark:hover:bg-[#221f1b]"
+            className="cursor-pointer rounded-full border border-[#d0c4be] px-3.5 py-1.5 text-xs font-semibold hover:bg-white dark:border-line dark:hover:bg-surface"
           >
             Reject Non-Essential
           </button>

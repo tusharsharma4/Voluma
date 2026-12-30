@@ -242,7 +242,7 @@ export function PrivacyPage({ onOpenPrivacySettings }: { onOpenPrivacySettings?:
           <button
             type="button"
             onClick={onOpenPrivacySettings}
-            className="cursor-pointer rounded-full bg-[#1c1c18] px-4 py-2 text-xs font-semibold text-[#fdf9f3] transition hover:bg-[#2e2a27] dark:bg-[#f4efe6] dark:text-[#141210]"
+            className="cursor-pointer rounded-full bg-[#1c1c18] px-4 py-2 text-xs font-semibold text-[#fdf9f3] transition hover:bg-[#2e2a27] dark:bg-ink dark:text-paper"
           >
             Manage Privacy &amp; Cookie Settings
           </button>

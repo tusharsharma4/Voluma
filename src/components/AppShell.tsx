@@ -91,18 +91,22 @@ export function AppShell({
   useEffect(() => () => {
     lightTransition.current?.skipTransition();
     window.cancelAnimationFrame(themeFrame.current);
-    document.documentElement.classList.remove('theme-switching');
+    const root = document.documentElement;
+    root.classList.remove('theme-switching', 'bulb-transition');
+    root.style.removeProperty('--bulb-x');
+    root.style.removeProperty('--bulb-y');
   }, []);
 
   const toggleTheme = (event: ReactMouseEvent<HTMLButtonElement>) => {
     const root = document.documentElement;
-    const switchTheme = () => {
-      root.classList.add('theme-switching');
+    const switchTheme = (animated = false) => {
+      root.classList.toggle('theme-switching', !animated);
       const nextDark = root.classList.toggle('dark');
       themeChanged.current = true;
       setDark(nextDark);
       writeSiteTheme(nextDark ? 'dark' : 'light');
       window.cancelAnimationFrame(themeFrame.current);
+      if (animated) return;
       themeFrame.current = window.requestAnimationFrame(() => {
         themeFrame.current = window.requestAnimationFrame(() => root.classList.remove('theme-switching'));
       });
@@ -118,22 +122,41 @@ export function AppShell({
     }
 
     const glass = event.currentTarget.querySelector('.bulb-glass')!.getBoundingClientRect();
-    root.style.setProperty('--bulb-x', `${glass.left + glass.width / 2}px`);
-    root.style.setProperty('--bulb-y', `${glass.top + glass.height / 2}px`);
     const transition = document.startViewTransition(() => {
       // Capture only the outgoing page so the new one stays interactive.
-      if (lightTransition.current === transition) root.classList.add('bulb-transition');
-      flushSync(switchTheme);
+      const active = lightTransition.current === transition;
+      if (active) {
+        root.style.setProperty('--bulb-x', `${glass.left + glass.width / 2}px`);
+        root.style.setProperty('--bulb-y', `${glass.top + glass.height / 2}px`);
+        root.classList.add('bulb-transition');
+      }
+      flushSync(() => switchTheme(active));
     });
     lightTransition.current = transition;
     // A second toggle can skip capture before the animation is ready.
-    void transition.ready.catch(() => {});
+    void transition.ready.then(() => {
+      if (!matchMedia('(max-width: 760px), (pointer: coarse)').matches) return;
+      const sweep = document.getAnimations().find(
+        animation => animation instanceof CSSAnimation && animation.animationName === 'bulb-light',
+      );
+      if (!sweep) return;
+      // A slow snapshot or raster pass can advance the clock before the light
+      // is visible. Only correct long gaps, leaving ordinary frames to CSS.
+      let previous = 0;
+      const followSweep = () => {
+        if (lightTransition.current !== transition || sweep.playState !== 'running') return;
+        const elapsed = Number(sweep.currentTime);
+        previous = Math.min(elapsed, previous + 32);
+        if (elapsed > previous) sweep.currentTime = previous;
+        window.requestAnimationFrame(followSweep);
+      };
+      window.requestAnimationFrame(followSweep);
+    }, () => {});
     void transition.finished.finally(() => {
       if (lightTransition.current !== transition) return;
       lightTransition.current = null;
+      // Leave the origin in place to avoid invalidating inherited styles again.
       root.classList.remove('bulb-transition');
-      root.style.removeProperty('--bulb-x');
-      root.style.removeProperty('--bulb-y');
     });
   };
 
@@ -331,19 +354,19 @@ export function AppShell({
                           {userInitial}
                         </span>
                       )}
-                      <span className="hidden max-w-[110px] truncate text-xs font-medium text-[#1c1c18] sm:inline dark:text-[#f4efe6]">
+                      <span className="hidden max-w-[110px] truncate text-xs font-medium text-[#1c1c18] sm:inline dark:text-ink">
                         {user.displayName ?? 'Reader'}
                       </span>
                     </button>
 
                     {accountMenuOpen && (
                       <div className="voluma-account-panel">
-                        <div className="border-b border-[#d0c4be]/30 px-3.5 py-2 dark:border-[#322d27]">
-                          <p className="truncate text-xs font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
+                        <div className="border-b border-[#d0c4be]/30 px-3.5 py-2 dark:border-line">
+                          <p className="truncate text-xs font-semibold text-[#1c1c18] dark:text-ink">
                             {user.displayName ?? 'Reader'}
                           </p>
                           {user.email && (
-                            <p className="truncate text-[11px] text-[#7e7570] dark:text-[#b5aba0]">
+                            <p className="truncate text-[11px] text-[#7e7570] dark:text-muted">
                               {user.email}
                             </p>
                           )}
@@ -355,7 +378,7 @@ export function AppShell({
                               setAccountMenuOpen(false);
                               onOpenPrivacySettings();
                             }}
-                            className="flex w-full cursor-pointer items-center gap-2 px-3.5 py-2 text-left text-xs text-[#4d4540] hover:bg-[#f7f3ed] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:bg-[#28241f] dark:hover:text-[#f4efe6]"
+                            className="flex w-full cursor-pointer items-center gap-2 px-3.5 py-2 text-left text-xs text-[#4d4540] hover:bg-[#f7f3ed] hover:text-[#1c1c18] dark:text-muted dark:hover:bg-pressed dark:hover:text-ink"
                           >
                             <Shield className="h-3.5 w-3.5" />
                             <span>Privacy &amp; Account Data</span>
@@ -367,7 +390,7 @@ export function AppShell({
                             setAccountMenuOpen(false);
                             void signOutUser();
                           }}
-                          className="flex w-full cursor-pointer items-center gap-2 px-3.5 py-2 text-left text-xs text-[#4d4540] hover:bg-[#f7f3ed] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:bg-[#28241f] dark:hover:text-[#f4efe6]"
+                          className="flex w-full cursor-pointer items-center gap-2 px-3.5 py-2 text-left text-xs text-[#4d4540] hover:bg-[#f7f3ed] hover:text-[#1c1c18] dark:text-muted dark:hover:bg-pressed dark:hover:text-ink"
                         >
                           <LogOut className="h-3.5 w-3.5" />
                           <span>Sign out</span>
@@ -381,7 +404,7 @@ export function AppShell({
                     onClick={() => void signInWithGoogle()}
                     title="Sign in with Google"
                     aria-label="Sign in with Google"
-                    className="voluma-sign-in inline-flex h-8 cursor-pointer items-center justify-center gap-2 rounded-full border border-[#d0c4be]/60 bg-white px-2.5 text-xs font-medium text-[#1c1c18] shadow-xs transition-colors hover:bg-[#f7f3ed] sm:px-3 dark:border-[#322d27] dark:bg-[#221f1b] dark:text-[#f4efe6] dark:hover:bg-[#28241f]"
+                    className="voluma-sign-in inline-flex h-8 cursor-pointer items-center justify-center gap-2 rounded-full border border-[#d0c4be]/60 bg-white px-2.5 text-xs font-medium text-[#1c1c18] shadow-xs transition-colors hover:bg-[#f7f3ed] sm:px-3 dark:border-line dark:bg-surface dark:text-ink dark:hover:bg-pressed"
                   >
                     <GoogleMark />
                     <span className="hidden whitespace-nowrap sm:inline">Sign in</span>

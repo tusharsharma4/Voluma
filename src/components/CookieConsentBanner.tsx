@@ -23,27 +23,27 @@ export function CookieConsentBanner({
       className="voluma-dialog voluma-consent fixed right-3 bottom-4 left-3 z-50 mx-auto max-w-xl border p-4 shadow-2xl sm:right-6 sm:bottom-6 sm:left-auto sm:p-5"
     >
       <div className="flex items-start gap-3">
-        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#7d562d]/12 text-[#7d562d] dark:bg-[#f0bd8b]/15 dark:text-[#f0bd8b]">
+        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#7d562d]/12 text-[#7d562d] dark:bg-copper/15 dark:text-copper">
           <ShieldCheck className="h-4 w-4" aria-hidden="true" />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="text-sm font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
+          <h2 className="text-sm font-semibold text-[#1c1c18] dark:text-ink">
             Your privacy &amp; reading preferences
           </h2>
-          <p className="mt-1 text-xs leading-relaxed text-[#4d4540] dark:text-[#b5aba0]">
+          <p className="mt-1 text-xs leading-relaxed text-[#4d4540] dark:text-muted">
             Voluma uses essential browser storage to keep the library running and functional
             storage for reading progress and local PDF/TXT books. With your consent, optional
             analytics help improve site reliability. See our{' '}
             <Link
               to="/cookies"
-              className="font-medium underline underline-offset-2 hover:text-[#7d562d] dark:hover:text-[#f0bd8b]"
+              className="font-medium underline underline-offset-2 hover:text-[#7d562d] dark:hover:text-copper"
             >
               Cookie Policy
             </Link>{' '}
             and{' '}
             <Link
               to="/privacy"
-              className="font-medium underline underline-offset-2 hover:text-[#7d562d] dark:hover:text-[#f0bd8b]"
+              className="font-medium underline underline-offset-2 hover:text-[#7d562d] dark:hover:text-copper"
             >
               Privacy Policy
             </Link>
@@ -68,7 +68,7 @@ export function CookieConsentBanner({
             <button
               type="button"
               onClick={onOpenCustomise}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-[#4d4540] transition-colors hover:bg-[#f1ede7] hover:text-[#1c1c18] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7d562d] dark:text-[#b5aba0] dark:hover:bg-[#28241f] dark:hover:text-[#f4efe6]"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-[#4d4540] transition-colors hover:bg-[#f1ede7] hover:text-[#1c1c18] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7d562d] dark:text-muted dark:hover:bg-pressed dark:hover:text-ink"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Customise</span>

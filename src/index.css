@@ -6,6 +6,16 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme inline {
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-surface: var(--surface);
+  --color-pressed: var(--surface-muted);
+  --color-copper: var(--accent-ink);
+}
+
 @theme {
   --font-display: "Playfair Display", "Newsreader", Georgia, serif;
   --font-editorial: "Playfair Display", "Newsreader", Georgia, serif;
@@ -52,15 +62,15 @@
   }
 
   html.dark ::-webkit-scrollbar-track {
-    background: #141210;
+    background: var(--paper);
   }
 
   html.dark ::-webkit-scrollbar-thumb {
-    background: #2f2a24;
+    background: var(--surface-muted);
   }
 
   html.dark ::-webkit-scrollbar-thumb:hover {
-    background: #473f36;
+    background: var(--line);
   }
 }
 
@@ -270,7 +280,8 @@ html[data-skel="doc"] .voluma-skel-view--doc {
 html.theme-switching,
 html.theme-switching *,
 html.theme-switching *::before,
-html.theme-switching *::after {
+html.theme-switching *::after,
+html.bulb-transition :is(a, button, input, select, textarea, .transition, .transition-colors, .idea-go) {
   transition: none !important;
 }
 

@@ -52,7 +52,7 @@ function ShelfBookItem({
             {badge && <span className="voluma-shelf-format">{badge}</span>}
           </div>
         ) : (
-          <div data-preview-cover className="voluma-shelf-cover relative aspect-[1/1.5] w-full overflow-hidden rounded-xs bg-[#f1ede7] shadow-[0_8px_16px_rgba(28,25,23,0.18)] dark:bg-[#221f1b] dark:shadow-[0_10px_20px_rgba(0,0,0,0.45)]">
+          <div data-preview-cover className="voluma-shelf-cover relative aspect-[1/1.5] w-full overflow-hidden rounded-xs bg-[#f1ede7] shadow-[0_8px_16px_rgba(28,25,23,0.18)] dark:bg-surface dark:shadow-[0_10px_20px_rgba(0,0,0,0.45)]">
             {showImage ? (
               <img
                 src={book.coverUrl}
@@ -82,7 +82,7 @@ function ShelfBookItem({
             <span
               className={`absolute top-2 right-2 rounded px-1.5 py-0.5 text-[9px] font-bold tracking-wider uppercase backdrop-blur-xs ${badge === '3D'
                 ? 'bg-[#ffdcbd] text-[#2c1600]'
-                : 'bg-[#fdf9f3]/90 text-[#1c1c18] dark:bg-[#1c1a17]/90 dark:text-[#f4efe6]'
+                : 'bg-[#fdf9f3]/90 text-[#1c1c18] dark:bg-surface/90 dark:text-ink'
                 }`}
             >
               {badge}
@@ -99,10 +99,10 @@ function ShelfBookItem({
           </div>
         ) : (
           <div className="mt-3 min-w-0">
-            <p className="truncate text-[13px] font-semibold text-[#1c1c18] transition-colors group-hover:text-[#7d562d] dark:text-[#f4efe6] dark:group-hover:text-[#f0bd8b]">
+            <p className="truncate text-[13px] font-semibold text-[#1c1c18] transition-colors group-hover:text-[#7d562d] dark:text-ink dark:group-hover:text-copper">
               {book.title}
             </p>
-            <p className="truncate text-xs text-[#7e7570] dark:text-[#a19589]">{book.author}</p>
+            <p className="truncate text-xs text-[#7e7570] dark:text-muted">{book.author}</p>
             {progressLabel && <p className="voluma-shelf-progress">{progressLabel}</p>}
             {progressPercent !== undefined && (
               <div className="reading-room-progress">
@@ -134,7 +134,7 @@ function ShelfBookItem({
           }}
           aria-label={`Remove ${book.title}`}
           title={`Remove ${book.title}`}
-          className="absolute top-2 left-2 z-20 rounded-full bg-white/90 p-1.5 text-[#4d4540] opacity-90 shadow-xs backdrop-blur-xs transition-[opacity,color,background-color] hover:bg-[#ba1a1a] hover:text-white focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 dark:bg-[#1c1a17]/90 dark:text-[#b5aba0]"
+          className="absolute top-2 left-2 z-20 rounded-full bg-white/90 p-1.5 text-[#4d4540] opacity-90 shadow-xs backdrop-blur-xs transition-[opacity,color,background-color] hover:bg-[#ba1a1a] hover:text-white focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100 dark:bg-surface/90 dark:text-muted"
         >
           <Trash2 className="h-3.5 w-3.5" />
         </button>
@@ -245,7 +245,7 @@ export function BookshelfRow({
       <div className={`${compact ? 'mb-5' : 'mb-7'} flex flex-col justify-between gap-3 md:flex-row md:items-baseline`}>
         <div>
           <div className="flex flex-wrap items-center gap-3">
-            <h2 className="font-editorial text-2xl font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
+            <h2 className="font-editorial text-2xl font-semibold text-[#1c1c18] dark:text-ink">
               {title}
             </h2>
             {countBadge && (
@@ -255,13 +255,13 @@ export function BookshelfRow({
             )}
           </div>
           {subtitle && (
-            <p className="mt-0.5 text-xs text-[#7e7570] dark:text-[#a19589]">{subtitle}</p>
+            <p className="mt-0.5 text-xs text-[#7e7570] dark:text-muted">{subtitle}</p>
           )}
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           {filterChips && filterChips.length > 0 && onSelectChip && (
-            <div className="inline-flex flex-wrap items-center rounded-full bg-[#f1ede7] p-1 dark:bg-[#28241f]">
+            <div className="inline-flex flex-wrap items-center rounded-full bg-[#f1ede7] p-1 dark:bg-pressed">
               {filterChips.map((chip) => {
                 const isActive = activeChip === chip;
                 return (
@@ -271,8 +271,8 @@ export function BookshelfRow({
                     aria-pressed={isActive}
                     onClick={() => onSelectChip(chip)}
                     className={`rounded-full px-3 py-1 text-[11px] font-semibold transition-colors ${isActive
-                      ? 'bg-white text-[#1c1c18] shadow-[0_1px_3px_rgba(28,25,23,0.06)] dark:bg-[#1c1a17] dark:text-[#f4efe6]'
-                      : 'text-[#4d4540] hover:text-[#1c1c18] dark:text-[#b5aba0] dark:hover:text-[#f4efe6]'
+                      ? 'bg-white text-[#1c1c18] shadow-[0_1px_3px_rgba(28,25,23,0.06)] dark:bg-surface dark:text-ink'
+                      : 'text-[#4d4540] hover:text-[#1c1c18] dark:text-muted dark:hover:text-ink'
                       }`}
                   >
                     {chip}
@@ -286,7 +286,7 @@ export function BookshelfRow({
             <button
               type="button"
               onClick={onAction}
-              className="group inline-flex items-center gap-1 text-[13px] font-semibold text-[#7d562d] transition-colors hover:text-[#1c1c18] dark:text-[#f0bd8b] dark:hover:text-[#f4efe6]"
+              className="group inline-flex items-center gap-1 text-[13px] font-semibold text-[#7d562d] transition-colors hover:text-[#1c1c18] dark:text-copper dark:hover:text-ink"
             >
               <span>{actionLabel}</span>
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
@@ -349,7 +349,7 @@ export function BookshelfRow({
                     <div key={book.id} className="flex items-center gap-2">
                       <div className="h-1 flex-1 overflow-hidden rounded-full bg-black/15 dark:bg-black/35">
                         <div
-                          className="h-full rounded-full bg-[#7d562d] dark:bg-[#f0bd8b]"
+                          className="h-full rounded-full bg-[#7d562d] dark:bg-copper"
                           style={{ width: `${Math.max(4, pct)}%` }}
                         />
                       </div>

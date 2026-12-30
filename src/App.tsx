@@ -253,7 +253,7 @@ function UnresolvedEdition({
     );
   }
   return (
-    <div className="mx-auto max-w-6xl px-5 py-16 text-center text-sm text-[#4d4540] dark:text-[#b5aba0]">
+    <div className="mx-auto max-w-6xl px-5 py-16 text-center text-sm text-[#4d4540] dark:text-muted">
       {status === 'loading' ? (
         <ShelfSkeleton count={4} label={local ? 'Loading local edition…' : 'Loading archive edition…'} />
       ) : (
@@ -262,7 +262,7 @@ function UnresolvedEdition({
           <button
             type="button"
             onClick={retry}
-            className="mt-4 rounded-full bg-[#1c1c18] px-5 py-2 font-semibold text-[#fdf9f3] dark:bg-[#f4efe6] dark:text-[#141210]"
+            className="mt-4 rounded-full bg-[#1c1c18] px-5 py-2 font-semibold text-[#fdf9f3] dark:bg-ink dark:text-paper"
           >
             Retry
           </button>
@@ -1328,11 +1328,11 @@ export default function App() {
                   />
                 ) : activeNav === 'my-library' ? (
                   uploadedBooksReady ? (
-                  <div className="flex flex-col items-center rounded-2xl border border-dashed border-[#d0c4be] bg-white px-6 py-12 text-center dark:border-[#322d27] dark:bg-[#1c1a17]">
-                    <h3 className="font-editorial text-2xl font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
+                  <div className="flex flex-col items-center rounded-2xl border border-dashed border-[#d0c4be] bg-white px-6 py-12 text-center dark:border-line dark:bg-surface">
+                    <h3 className="font-editorial text-2xl font-semibold text-[#1c1c18] dark:text-ink">
                       No local PDF or TXT editions yet
                     </h3>
-                    <p className="mt-2 max-w-md text-sm text-[#4d4540] dark:text-[#b5aba0]">
+                    <p className="mt-2 max-w-md text-sm text-[#4d4540] dark:text-muted">
                       Drop any PDF or plain-text book to read it inside Voluma&apos;s interactive 3D
                       volume viewer—saved privately in your browser.
                     </p>
@@ -1374,13 +1374,13 @@ export default function App() {
 
                 {selectedSubject.length >= 2 && activeSection === 'library' && searchQuery.trim() === '' && (
                   <div className="mb-5 flex items-center gap-2">
-                    <span className="rounded-full bg-[#7d562d]/12 px-3 py-1 text-xs font-medium text-[#7d562d] dark:bg-[#f0bd8b]/15 dark:text-[#f0bd8b]">
+                    <span className="rounded-full bg-[#7d562d]/12 px-3 py-1 text-xs font-medium text-[#7d562d] dark:bg-copper/15 dark:text-copper">
                       Topic: {selectedSubject}
                     </span>
                     <button
                       type="button"
                       onClick={() => updateLibraryParams({ subject: '' })}
-                      className="cursor-pointer text-xs font-medium text-[#7e7570] underline hover:text-[#1c1c18] dark:text-[#a19589] dark:hover:text-[#f4efe6]"
+                      className="cursor-pointer text-xs font-medium text-[#7e7570] underline hover:text-[#1c1c18] dark:text-muted dark:hover:text-ink"
                     >
                       Clear topic
                     </button>
@@ -1416,10 +1416,10 @@ export default function App() {
                     className={
                       selectedSubject.length >= 2
                         ? 'py-4'
-                        : 'mt-4 border-t border-[#d0c4be]/40 py-8 dark:border-[#322d27]'
+                        : 'mt-4 border-t border-[#d0c4be]/40 py-8 dark:border-line'
                     }
                   >
-                    <h2 className="font-editorial text-2xl font-semibold text-[#1c1c18] sm:text-3xl dark:text-[#f4efe6]">
+                    <h2 className="font-editorial text-2xl font-semibold text-[#1c1c18] sm:text-3xl dark:text-ink">
                       {selectedSubject ? `Topic: ${selectedSubject}` : `More in ${selectedGenre}`}
                     </h2>
                     {(!subjectResults || subjectResults.isLoading) && (
@@ -1450,7 +1450,7 @@ export default function App() {
                     )}
                     {subjectResults && !subjectResults.isLoading && !subjectResults.error &&
                       !subjectResults.nextPage && visibleGenreArchiveBooks.length === 0 && (
-                        <p className="py-4 text-sm text-[#4d4540] dark:text-[#b5aba0]">
+                        <p className="py-4 text-sm text-[#4d4540] dark:text-muted">
                           No additional editions found.
                         </p>
                       )}
@@ -1459,14 +1459,14 @@ export default function App() {
 
                 {activeNav === 'all-books' && trimmedQuery.length === 1 &&
                   filteredBooks.length === 0 && filteredUploadedBooks.length === 0 && (
-                    <p role="status" className="py-6 text-sm text-[#4d4540] dark:text-[#b5aba0]">
+                    <p role="status" className="py-6 text-sm text-[#4d4540] dark:text-muted">
                       Enter at least two characters to search the wider catalog.
                     </p>
                   )}
 
                 {remoteQuery && (
                   <section aria-label="Wider catalog" className="mt-4 py-6">
-                    <div role="status" className="text-sm text-[#4d4540] dark:text-[#b5aba0]">
+                    <div role="status" className="text-sm text-[#4d4540] dark:text-muted">
                       {archiveSearch.isLoading && 'Searching the wider catalog…'}
                       {archiveResult?.isLoadingMore && 'Searching for more editions…'}
                       {archiveResult && !archiveResult.error && !archiveResult.nextPage &&
@@ -1486,7 +1486,7 @@ export default function App() {
                     )}
                     {visibleArchiveBooks.length > 0 && (
                       <>
-                        <h2 className="font-editorial text-2xl font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
+                        <h2 className="font-editorial text-2xl font-semibold text-[#1c1c18] dark:text-ink">
                           Wider catalog
                         </h2>
                         <CatalogGrid
@@ -1588,7 +1588,7 @@ export default function App() {
       >
         <Suspense
           fallback={
-            <div className="mx-auto max-w-6xl px-4 py-16 text-xs text-[#73716C] dark:text-[#9A958C]">
+            <div className="mx-auto max-w-6xl px-4 py-16 text-xs text-[#73716C] dark:text-muted">
               Loading page…
             </div>
           }

@@ -104,11 +104,11 @@ export function CurrentlyReadingPage({
     <section aria-labelledby="currently-reading-heading" className="voluma-reading-library mx-auto max-w-[1440px]">
       <nav
         aria-label="Breadcrumb"
-        className="flex items-center gap-2 border-b border-[#d0c4be]/40 pb-4 text-xs text-[#7e7570] dark:border-[#322d27] dark:text-[#a19589]"
+        className="flex items-center gap-2 border-b border-[#d0c4be]/40 pb-4 text-xs text-[#7e7570] dark:border-line dark:text-muted"
       >
         <Link
           to="/"
-          className="inline-flex items-center gap-1.5 hover:text-[#1c1c18] dark:hover:text-[#f4efe6]"
+          className="inline-flex items-center gap-1.5 hover:text-[#1c1c18] dark:hover:text-ink"
         >
           <Home className="h-3.5 w-3.5" />
           <span>Home</span>
@@ -119,27 +119,27 @@ export function CurrentlyReadingPage({
             <button
               type="button"
               onClick={() => setFocusedGenre(null)}
-              className="cursor-pointer hover:text-[#1c1c18] dark:hover:text-[#f4efe6]"
+              className="cursor-pointer hover:text-[#1c1c18] dark:hover:text-ink"
             >
               Currently Reading
             </button>
             <ChevronRight className="h-3.5 w-3.5 opacity-60" />
-            <span className="font-medium text-[#1c1c18] dark:text-[#f4efe6]">
+            <span className="font-medium text-[#1c1c18] dark:text-ink">
               {activeFocusedShelf.genre}
             </span>
           </>
         ) : (
-          <span className="font-medium text-[#1c1c18] dark:text-[#f4efe6]">Currently Reading</span>
+          <span className="font-medium text-[#1c1c18] dark:text-ink">Currently Reading</span>
         )}
       </nav>
 
-      <div className="border-b border-[#d0c4be]/45 py-7 dark:border-[#322d27]">
+      <div className="border-b border-[#d0c4be]/45 py-7 dark:border-line">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-3">
               <h1
                 id="currently-reading-heading"
-                className="font-editorial text-3xl font-semibold tracking-tight text-[#1c1c18] sm:text-4xl dark:text-[#f4efe6]"
+                className="font-editorial text-3xl font-semibold tracking-tight text-[#1c1c18] sm:text-4xl dark:text-ink"
               >
                 {activeFocusedShelf
                   ? `${activeFocusedShelf.genre} — Currently Reading`
@@ -152,12 +152,12 @@ export function CurrentlyReadingPage({
                   : 'Volumes'}
               </span>
               {!activeFocusedShelf && genreShelves.length > 0 && (
-                <span className="rounded-full bg-[#f1ede7] px-3 py-0.5 text-xs font-medium text-[#4d4540] dark:bg-[#28241f] dark:text-[#b5aba0]">
+                <span className="rounded-full bg-[#f1ede7] px-3 py-0.5 text-xs font-medium text-[#4d4540] dark:bg-pressed dark:text-muted">
                   {genreShelves.length} {genreShelves.length === 1 ? 'Genre' : 'Genres'}
                 </span>
               )}
             </div>
-            <p className="mt-2 max-w-2xl text-sm text-[#4d4540] dark:text-[#b5aba0]">
+            <p className="mt-2 max-w-2xl text-sm text-[#4d4540] dark:text-muted">
               {activeFocusedShelf
                 ? `All your active ${activeFocusedShelf.genre} books with live reading progress.`
                 : 'Every book in your reading progress organized by genre on Voluma shelves.'}
@@ -174,8 +174,8 @@ export function CurrentlyReadingPage({
               onClick={() => setFocusedGenre(null)}
               className={`cursor-pointer rounded-full px-3.5 py-1 text-xs font-medium transition ${
                 activeFocusedShelf === null
-                  ? 'bg-[#1c1c18] text-[#fdf9f3] dark:bg-[#f4efe6] dark:text-[#141210]'
-                  : 'bg-[#f1ede7] text-[#4d4540] hover:text-[#1c1c18] dark:bg-[#28241f] dark:text-[#b5aba0] dark:hover:text-[#f4efe6]'
+                  ? 'bg-[#1c1c18] text-[#fdf9f3] dark:bg-ink dark:text-paper'
+                  : 'bg-[#f1ede7] text-[#4d4540] hover:text-[#1c1c18] dark:bg-pressed dark:text-muted dark:hover:text-ink'
               }`}
             >
               All Genres ({books.length})
@@ -189,8 +189,8 @@ export function CurrentlyReadingPage({
                   onClick={() => setFocusedGenre(genre)}
                   className={`cursor-pointer rounded-full px-3.5 py-1 text-xs font-medium transition ${
                     isSelected
-                      ? 'bg-[#1c1c18] text-[#fdf9f3] dark:bg-[#f4efe6] dark:text-[#141210]'
-                      : 'bg-[#f1ede7] text-[#4d4540] hover:text-[#1c1c18] dark:bg-[#28241f] dark:text-[#b5aba0] dark:hover:text-[#f4efe6]'
+                      ? 'bg-[#1c1c18] text-[#fdf9f3] dark:bg-ink dark:text-paper'
+                      : 'bg-[#f1ede7] text-[#4d4540] hover:text-[#1c1c18] dark:bg-pressed dark:text-muted dark:hover:text-ink'
                   }`}
                 >
                   {genre} ({genreBooks.length})
@@ -207,17 +207,17 @@ export function CurrentlyReadingPage({
             <ShelfSkeleton count={4} label="Loading your reading shelf…" />
           </div>
         ) : (
-        <div className="my-12 flex flex-col items-center rounded-2xl border border-dashed border-[#d0c4be] bg-white px-6 py-16 text-center dark:border-[#322d27] dark:bg-[#1c1a17]">
-          <BookOpen className="h-9 w-9 text-[#7d562d] dark:text-[#f0bd8b]" />
-          <h2 className="font-editorial mt-4 text-2xl font-semibold text-[#1c1c18] dark:text-[#f4efe6]">
+        <div className="my-12 flex flex-col items-center rounded-2xl border border-dashed border-[#d0c4be] bg-white px-6 py-16 text-center dark:border-line dark:bg-surface">
+          <BookOpen className="h-9 w-9 text-[#7d562d] dark:text-copper" />
+          <h2 className="font-editorial mt-4 text-2xl font-semibold text-[#1c1c18] dark:text-ink">
             No active reading sessions yet
           </h2>
-          <p className="mt-2 max-w-md text-sm text-[#4d4540] dark:text-[#b5aba0]">
+          <p className="mt-2 max-w-md text-sm text-[#4d4540] dark:text-muted">
             Open any classic or local PDF past page 1 and it will appear here on your reading shelf.
           </p>
           <Link
             to="/?tab=all-books"
-            className="mt-6 rounded-full bg-[#1c1c18] px-6 py-2.5 text-xs font-semibold text-[#fdf9f3] hover:bg-[#2e2a27] dark:bg-[#f4efe6] dark:text-[#141210]"
+            className="mt-6 rounded-full bg-[#1c1c18] px-6 py-2.5 text-xs font-semibold text-[#fdf9f3] hover:bg-[#2e2a27] dark:bg-ink dark:text-paper"
           >
             Browse Books
           </Link>

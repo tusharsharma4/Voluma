@@ -77,7 +77,7 @@ export function EditorialDocPage({
       >
         <Link
           to="/"
-          className="inline-flex items-center gap-1.5 hover:text-[#141414] dark:hover:text-[#F3F0EA]"
+          className="inline-flex items-center gap-1.5 hover:text-[#141414] dark:hover:text-ink"
         >
           <Home className="h-3.5 w-3.5" />
           <span>Home</span>
@@ -85,7 +85,7 @@ export function EditorialDocPage({
         <ChevronRight className="h-3.5 w-3.5 opacity-60" />
         <span>{category}</span>
         <ChevronRight className="h-3.5 w-3.5 opacity-60" />
-        <span className="font-medium text-[#141414] dark:text-[#F3F0EA]">{pageTitle}</span>
+        <span className="font-medium text-[#141414] dark:text-ink">{pageTitle}</span>
       </nav>
 
       {/* Main 2-Column Editorial Layout */}
@@ -96,7 +96,7 @@ export function EditorialDocPage({
             <p className="eyebrow">
               On this page
             </p>
-            <ul className="mt-4 border-l border-[#EAE7E1] dark:border-[#2A2825]">
+            <ul className="mt-4 border-l border-[#EAE7E1] dark:border-line">
               {sections.map((section) => {
                 const isActive = activeId === section.id;
                 return (
@@ -107,8 +107,8 @@ export function EditorialDocPage({
                       aria-current={isActive ? "location" : undefined}
                       className={`-ml-px block w-full border-l-2 py-1.5 pl-4 text-left text-xs leading-snug ${
                         isActive
-                          ? 'border-[#C85A32] font-medium text-[#141414] dark:border-[#D9774A] dark:text-[#F3F0EA]'
-                          : 'border-transparent text-[#73716C] hover:text-[#141414] dark:text-[#9A958C] dark:hover:text-[#F3F0EA]'
+                          ? 'border-[#C85A32] font-medium text-[#141414] dark:border-copper dark:text-ink'
+                          : 'border-transparent text-[#73716C] hover:text-[#141414] dark:text-muted dark:hover:text-ink'
                       }`}
                     >
                       {section.title}
@@ -122,18 +122,18 @@ export function EditorialDocPage({
 
         {/* Right Document Body */}
         <article className="lg:col-span-9 lg:max-w-3xl">
-          <header className="border-b border-[#EAE7E1] pb-8 dark:border-[#2A2825]">
+          <header className="border-b border-[#EAE7E1] pb-8 dark:border-line">
             <h1 className="voluma-display-title">
               {pageTitle}
             </h1>
-            <p className="mt-3 text-xs text-[#73716C] dark:text-[#9A958C]">{metaLine}</p>
+            <p className="mt-3 text-xs text-[#73716C] dark:text-muted">{metaLine}</p>
             <p className="mt-5 text-base leading-relaxed text-[#2C2A27] dark:text-[#D9D4CB]">
               {lead}
             </p>
             {headerAction && <div className="mt-5">{headerAction}</div>}
           </header>
 
-          <div className="divide-y divide-[#EAE7E1] dark:divide-[#2A2825]">
+          <div className="divide-y divide-[#EAE7E1] dark:divide-line">
             {sections.map((section) => (
               <section
                 key={section.id}
@@ -144,13 +144,13 @@ export function EditorialDocPage({
                   {section.title}
                 </h2>
                 {section.subtitle && (
-                  <p className="mt-1.5 text-sm text-[#73716C] dark:text-[#9A958C]">
+                  <p className="mt-1.5 text-sm text-[#73716C] dark:text-muted">
                     {section.subtitle}
                   </p>
                 )}
 
                 {section.cardBody && section.cardBody.length > 0 && (
-                  <div className="mt-5 space-y-4 rounded-lg border border-[#EAE7E1] bg-[#FFFFFF]/70 p-5 sm:p-6 dark:border-[#2A2825] dark:bg-[#1A1917]/70">
+                  <div className="mt-5 space-y-4 rounded-lg border border-[#EAE7E1] bg-[#FFFFFF]/70 p-5 sm:p-6 dark:border-line dark:bg-surface/70">
                     {section.cardBody.map((para, idx) => (
                       <p
                         key={idx}
@@ -185,7 +185,7 @@ export function EditorialDocPage({
               </section>
             ))}
           </div>
-          {afterArticle && <div className="mt-8 border-t border-[#EAE7E1] pt-8 dark:border-[#2A2825]">{afterArticle}</div>}
+          {afterArticle && <div className="mt-8 border-t border-[#EAE7E1] pt-8 dark:border-line">{afterArticle}</div>}
         </article>
       </div>
     </div>

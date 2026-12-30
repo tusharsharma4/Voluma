@@ -1,6 +1,9 @@
 /* Shared site tokens stay independent of Paper, Sepia, and Night in the reader. */
 :root {
   --paper: #f5f3ed;
+  --paper-grain: url("/crumpled-paper.webp");
+  --night-sheet: linear-gradient(#181513ed 0 0), var(--paper-grain);
+  --sheet: linear-gradient(#fffdf6eb 0 0), var(--paper-grain);
   --ink: #232622;
   --muted: #62645a;
   --line: #dadbd2;
@@ -19,18 +22,21 @@
 }
 
 html.dark {
-  --paper: #181b17;
-  --ink: #f1eee4;
-  --muted: #b8b9af;
-  --line: #44483f;
-  --red: #f37f61;
-  --accent-ink: #ff9f88;
+  --paper: #1f1c1b;
+  --sheet: var(--night-sheet);
+  --ink: #f6eee3;
+  --muted: #c5b8aa;
+  --line: #4a413b;
+  --red: #ee906c;
+  --accent-ink: #ffaf89;
   --navy: #759be1;
-  --surface: #22251f;
-  --surface-muted: #292e25;
-  --button-ink: #ede9dd;
-  --button-paper: #22251f;
+  --surface: #2a2522;
+  --surface-muted: #352e29;
+  --button-ink: var(--ink);
+  --button-paper: var(--paper);
 }
+
+.site.folio-ui { background-image: var(--sheet); }
 
 .folio-ui {
   --font-display: var(--serif);
@@ -81,7 +87,11 @@ html.bulb-transition.dark::view-transition-old(root) {
   to { --bulb-radius: 195%; }
 }
 
-.folio-ui .site-header .icon-button:has(.reading-bulb) { background: transparent; }
+.folio-ui .site-header .icon-button:has(.reading-bulb) {
+  background: transparent;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
 .reading-bulb { transform-origin: 50% -20px; overflow: visible; }
 .bulb-glass { fill: #ffe6a0; filter: drop-shadow(0 3px 7px #ffba31); }
 .dark .bulb-glass { fill: #ffffff0d; filter: none; }
@@ -392,7 +402,7 @@ html.bulb-transition.dark::view-transition-old(root) {
 .folio-ui .falling-books-placeholder { height: clamp(15rem, 24vw, 25rem); }
 .folio-ui.motion-paused .hero-ring-track { will-change: auto; }
 .folio-ui.motion-paused .showcase .shelf-slot { animation: none; opacity: 1; transform: none; }
-.dark .folio-ui .manifesto-bar { background: #2c3027; color: var(--ink); }
+.dark .folio-ui .manifesto-bar { background: var(--surface); color: var(--ink); }
 .dark .folio-ui .marquee span { color: var(--ink); }
 .dark .folio-ui .idea-card { background: color-mix(in srgb, var(--tint) 22%, var(--surface)); color: var(--ink); }
 .dark .folio-ui .idea-card :is(.idea-quote, .idea-foot b, .idea-foot small) { color: var(--ink); }
@@ -408,7 +418,7 @@ html.bulb-transition.dark::view-transition-old(root) {
   border: 1px solid var(--line);
 }
 .folio-ui .showcase-stage .shelf-tag small { color: var(--muted); }
-.dark .folio-ui .featured-art { background: #303829; }
+.dark .folio-ui .featured-art { background: var(--surface-muted); }
 .dark .folio-ui .featured-copy { background: transparent; }
 .dark .folio-ui .hero-ring-floor { background: radial-gradient(ellipse at center, #000a, #0004 48%, transparent 72%); }
 

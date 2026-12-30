@@ -4,8 +4,8 @@
 }
 
 html.dark {
-  --reading-stage: #303b31;
-  --dialog-paper: #22271f;
+  --reading-stage: var(--surface-muted);
+  --dialog-paper: var(--surface);
 }
 
 .voluma-book-details { max-width: 1180px; }
@@ -68,7 +68,7 @@ html.dark {
 
 .voluma-overlay {
   z-index: 1100;
-  background: #20231e91;
+  background: #19151299;
 }
 
 .voluma-dialog,

@@ -109,6 +109,12 @@ export function HeroRing({ books, paused, onOpen }: HeroRingProps) {
         last = 0;
         return;
       }
+      // Keep the live books aligned with the outgoing theme snapshot.
+      if (document.documentElement.classList.contains('bulb-transition')) {
+        last = 0;
+        animation = window.requestAnimationFrame(frame);
+        return;
+      }
       const elapsed = last ? Math.min(.05, (time - last) / 1000) : 0;
       last = time;
       const target = baseSpeed * (live.current.hover ? .22 : 1);

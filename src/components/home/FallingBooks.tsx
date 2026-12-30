@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { RotateCcw, Shuffle } from 'lucide-react';
 import type { BookEntry } from '../../types/book';
-import { preloadCoverImage } from '../../three/coverImageCache';
+import { getCachedCoverImage, preloadCoverImage } from '../../three/coverImageCache';
 import type { OpenBookPreview } from '../bookPreviewSource';
 type Body = {
     x: number;
@@ -93,8 +93,7 @@ export default function FallingBooks({ books, paused, frozen, onOpen }: {
         } | null = null;
         let lastTap = { t: 0, b: null as Body | null, x: 0, y: 0 };
         const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-        let W = 0, H = 0, ready = false;
-        let images: (HTMLImageElement | null)[] = [];
+        let W = 0, H = 0;
         const measure = () => {
             const rect = c.getBoundingClientRect();
             const dpr = Math.min(window.devicePixelRatio || 1, rect.width < 600 ? 1.5 : 2);
@@ -120,9 +119,9 @@ export default function FallingBooks({ books, paused, frozen, onOpen }: {
                     x: w / 2 + ((i * 137.5) % Math.max(1, W - w)),
                     y: stationary
                         ? H - h / 2 - Math.floor(i / booksPerRow) * h * .6
-                        : -h - (i % 4) * 130 - Math.floor(i / 4) * 40,
+                        : 8 - h / 2 - (i % 4) * 65 - Math.floor(i / 4) * 40,
                     vx: Math.sin(i * 4) * 2.2,
-                    vy: 0,
+                    vy: stationary ? 0 : 3,
                     a: Math.sin(i * 11) * .7,
                     va: Math.sin(i * 3) * .03,
                     w,
@@ -130,7 +129,7 @@ export default function FallingBooks({ books, paused, frozen, onOpen }: {
                     radius: Math.hypot(w, h) / 2,
                     inv: 1 / mass,
                     invI: 12 / (mass * (w * w + h * h)),
-                    img: images[i] ?? null,
+                    img: getCachedCoverImage(book),
                     book,
                     delay: stationary ? 0 : i * 2,
                 };
@@ -298,7 +297,7 @@ export default function FallingBooks({ books, paused, frozen, onOpen }: {
                 context.restore();
             }
         }
-        const canRender = () => alive && ready && visible.current && active.current && !document.hidden;
+        const canRender = () => alive && visible.current && active.current && !document.hidden;
         const hasWork = () => redraw || quiet < 60 || Boolean(drag) || shake.current !== 0;
         function scheduleFrame() {
             if (!canRender() || !hasWork()) {
@@ -505,18 +504,23 @@ export default function FallingBooks({ books, paused, frozen, onOpen }: {
             }
             draw();
             scheduleFrame();
+            // Let the title art fall immediately, then fill in each cover in place.
+            for (const body of bodies) {
+                if (body.img) continue;
+                void preloadCoverImage(body.book).then(image => {
+                    if (!alive || !image || !bodies.includes(body)) return;
+                    body.img = image;
+                    redraw = true;
+                    if (active.current) scheduleFrame();
+                    else if (visible.current && !document.hidden) draw();
+                });
+            }
         };
-        const resize = new ResizeObserver(() => { if (measure() && ready)
-            reset(); });
-        resize.observe(c);
-        measure();
-        Promise.all(pileBooks.map(preloadCoverImage)).then(loaded => {
-            if (!alive)
-                return;
-            ready = true;
-            images = loaded;
-            reset();
+        const resize = new ResizeObserver(() => {
+            if (measure()) reset();
         });
+        resize.observe(c);
+        if (measure()) reset();
         return () => {
             alive = false;
             syncFrames.current = () => {};
