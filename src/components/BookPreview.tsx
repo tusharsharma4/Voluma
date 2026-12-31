@@ -119,8 +119,9 @@ export function BookPreview({
   const [supports3D, setSupports3D] = useState(webGLAvailable);
   const [imageFailed, setImageFailed] = useState(false);
   // Start loading content immediately so quotes resolve while the opening animation runs.
-  const { loaded } = useBookContent(book, !suspended);
+  const { loaded, error: loadError } = useBookContent(book, !suspended);
   const [extractedQuote, setExtractedQuote] = useState<{ id: number; quote: string } | null>(null);
+  const [pdfScanDoneId, setPdfScanDoneId] = useState<number | null>(null);
   const featuredQuote = featuredQuotes[book.id] ?? resolvedQuotes.get(book.id);
   const excerpt = useMemo(() => {
     if (featuredQuote) return featuredQuote;
@@ -133,6 +134,9 @@ export function BookPreview({
     }
     return extractedQuote?.id === book.id ? extractedQuote.quote : null;
   }, [featuredQuote, loaded, extractedQuote, book.id]);
+  const isPdfScanning = Boolean(loaded?.pdfDocument) && !excerpt && pdfScanDoneId !== book.id && !loadError;
+  const isQuoteLoading = !excerpt && !loadError && (!loaded || isPdfScanning);
+  const fallbackExcerpt = !excerpt && !isQuoteLoading && book.summary?.trim() ? book.summary.trim() : null;
   useEffect(() => {
     if (!ready || closing || suspended) return;
     const probe = window.setTimeout(() => setSupports3D(supportsPreview3D()), 0);
@@ -154,11 +158,15 @@ export function BookPreview({
         if (quote) {
           resolvedQuotes.set(book.id, quote);
           setExtractedQuote({ id: book.id, quote });
+          setPdfScanDoneId(book.id);
           return;
         }
       }
+      if (!cancelled) setPdfScanDoneId(book.id);
     }
-    void readQuote().catch(() => {});
+    void readQuote().catch(() => {
+      if (!cancelled) setPdfScanDoneId(book.id);
+    });
     return () => { cancelled = true; };
   }, [loaded, closing, suspended, featuredQuote, extractedQuote, book.id]);
   // Local file records may have a synthetic upload year and omit their content type.
@@ -321,7 +329,17 @@ export function BookPreview({
           <div className="voluma-preview-book" ref={bookObject}>
             <div className="voluma-preview-paper">
               <div className="voluma-preview-excerpt" ref={excerptRef}>
-                {excerpt && <blockquote><p>{excerpt}</p></blockquote>}
+                {excerpt ? (
+                  <blockquote><p>{excerpt}</p></blockquote>
+                ) : isQuoteLoading ? (
+                  <div className="voluma-preview-excerpt-skel" role="status" aria-label="Loading excerpt">
+                    <div className="voluma-skeleton" style={{ width: '100%' }} />
+                    <div className="voluma-skeleton" style={{ width: '92%' }} />
+                    <div className="voluma-skeleton" style={{ width: '64%' }} />
+                  </div>
+                ) : fallbackExcerpt ? (
+                  <p className="voluma-preview-summary">{fallbackExcerpt}</p>
+                ) : null}
               </div>
             </div>
             <div className="voluma-preview-cover" ref={cover} aria-hidden="true">

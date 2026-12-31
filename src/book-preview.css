@@ -163,6 +163,21 @@ html:has(.voluma-preview-dialog[open], .voluma-quick-dialog[open], [data-preview
   font-size: 1.8em;
   line-height: .65;
 }
+.voluma-preview-excerpt-skel {
+  display: flex;
+  flex-direction: column;
+  gap: .55rem;
+}
+.voluma-preview-excerpt-skel .voluma-skeleton {
+  height: .72rem;
+  border-radius: .25rem;
+}
+.voluma-preview-summary {
+  margin: 0;
+  color: var(--muted);
+  font-size: .88em;
+  line-height: 1.5;
+}
 .voluma-preview-details {
   pointer-events: auto;
   min-width: 0;
