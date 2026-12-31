@@ -1,9 +1,10 @@
 export type AmbienceSoundId =
   | 'soft-rain'
-  | 'night-forest'
+  | 'academia'
   | 'warm-piano'
-  | 'moonlight-drift'
-  | 'library-lofi';
+  | 'library-lofi'
+  | 'escape'
+  | 'solace';
 
 export interface AmbienceTrack {
   id: AmbienceSoundId;
@@ -13,10 +14,11 @@ export interface AmbienceTrack {
 
 export const AMBIENCE_TRACKS: readonly AmbienceTrack[] = [
   { id: 'soft-rain', label: 'Soft Rain', src: '/audio/soft-rain.mp3' },
-  { id: 'night-forest', label: 'Night Forest', src: '/audio/night-forest.mp3' },
+  { id: 'academia', label: 'Academia', src: '/audio/academia.mp3' },
   { id: 'warm-piano', label: 'Warm Piano', src: '/audio/warm-piano.mp3' },
-  { id: 'moonlight-drift', label: 'Moonlight Drift', src: '/audio/moonlight-drift.mp3' },
   { id: 'library-lofi', label: 'Library Lo-Fi', src: '/audio/library-lofi.mp3' },
+  { id: 'escape', label: 'Escape', src: '/audio/escape.mp3' },
+  { id: 'solace', label: 'Solace', src: '/audio/solace.mp3' },
 ] as const;
 
 export interface AmbienceState {
