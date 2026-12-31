@@ -102,6 +102,8 @@ function flightTransform(origin: DOMRect, destination: DOMRect, angle = 0) {
   return `translate(${x}px, ${y}px) rotate(${angle}rad) scale(${origin.width / destination.width}, ${origin.height / destination.height})`;
 }
 
+const resolvedQuotes = new Map<number, string>();
+
 export function BookPreview({
   book, source, arrived, closing, suspended, reducedMotion, saved, knownPages, onArrive, onClose, onExited, onSave, onRead,
 }: BookPreviewProps) {
@@ -116,12 +118,21 @@ export function BookPreview({
   const [ready, setReady] = useState(arrived);
   const [supports3D, setSupports3D] = useState(webGLAvailable);
   const [imageFailed, setImageFailed] = useState(false);
-  const { loaded } = useBookContent(book, ready && !suspended);
-  const [pdfQuote, setPdfQuote] = useState<string | null>(null);
-  const featuredQuote = featuredQuotes[book.id];
+  // Start loading content immediately so quotes resolve while the opening animation runs.
+  const { loaded } = useBookContent(book, !suspended);
+  const [extractedQuote, setExtractedQuote] = useState<{ id: number; quote: string } | null>(null);
+  const featuredQuote = featuredQuotes[book.id] ?? resolvedQuotes.get(book.id);
   const excerpt = useMemo(() => {
-    return featuredQuote ?? (ready && loaded && !loaded.pdfDocument ? selectPreviewQuote(previewTextPages(loaded)) : null);
-  }, [featuredQuote, loaded, ready]) ?? pdfQuote;
+    if (featuredQuote) return featuredQuote;
+    if (loaded && !loaded.pdfDocument) {
+      const picked = selectPreviewQuote(previewTextPages(loaded));
+      if (picked) {
+        resolvedQuotes.set(book.id, picked);
+        return picked;
+      }
+    }
+    return extractedQuote?.id === book.id ? extractedQuote.quote : null;
+  }, [featuredQuote, loaded, extractedQuote, book.id]);
   useEffect(() => {
     if (!ready || closing || suspended) return;
     const probe = window.setTimeout(() => setSupports3D(supportsPreview3D()), 0);
@@ -129,7 +140,7 @@ export function BookPreview({
   }, [ready, closing, suspended]);
   useEffect(() => {
     const pdf = loaded?.pdfDocument;
-    if (!ready || closing || suspended || !pdf || featuredQuote || pdfQuote) return;
+    if (closing || suspended || !pdf || featuredQuote || extractedQuote?.id === book.id) return;
     let cancelled = false;
     async function readQuote() {
       if (!pdf) return;
@@ -140,12 +151,16 @@ export function BookPreview({
         if (cancelled) return;
         const text = items.map((item) => 'str' in item ? item.str + (item.hasEOL ? '\n' : ' ') : '').join('');
         const quote = selectPreviewQuote([text]);
-        if (quote) { setPdfQuote(quote); return; }
+        if (quote) {
+          resolvedQuotes.set(book.id, quote);
+          setExtractedQuote({ id: book.id, quote });
+          return;
+        }
       }
     }
     void readQuote().catch(() => {});
     return () => { cancelled = true; };
-  }, [loaded, ready, closing, suspended, featuredQuote, pdfQuote]);
+  }, [loaded, closing, suspended, featuredQuote, extractedQuote, book.id]);
   // Local file records may have a synthetic upload year and omit their content type.
   const isLocal = book.id < 0;
   const publicationYear = isLocal ? 0 : book.year;
