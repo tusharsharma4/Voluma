@@ -164,7 +164,9 @@ export function CurrentlyReadingPage({
             </p>
           </div>
 
-          <SortDropdown label="Order" options={READING_SORT_OPTIONS} value={sortBy} onChange={setSortBy} />
+          <div className="voluma-reading-sort">
+            <SortDropdown label="Order" options={READING_SORT_OPTIONS} value={sortBy} onChange={setSortBy} />
+          </div>
         </div>
 
         {genreShelves.length > 1 && (

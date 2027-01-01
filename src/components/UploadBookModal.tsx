@@ -10,6 +10,7 @@ import {
 import { Check, FileText, Globe, Sparkles, Upload, X } from 'lucide-react';
 import { parseLocalTxtFile, setCachedBook } from '../services/bookLoader';
 import { loadPdfFromUrl, renderPdfCoverDataUrl } from '../services/pdfLoader';
+import { SortDropdown } from './SortDropdown';
 import {
   BOOK_GENRES,
   type BookEntry,
@@ -443,26 +444,13 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
                 />
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="remote-pdf-genre"
-                    className="block text-xs font-medium text-[var(--ink)]"
-                  >
-                    Genre / Shelf
-                  </label>
-                  <select
-                    id="remote-pdf-genre"
-                    value={genre}
-                    onChange={(e) => setGenre(e.target.value as BookGenre)}
-                    className="mt-1 w-full rounded-lg border border-[var(--line)] bg-[var(--paper)] px-3 py-1.5 text-xs text-[var(--ink)] focus:border-[var(--accent-ink)] focus:outline-none"
-                  >
-                    {BOOK_GENRES.map((g) => (
-                      <option key={g} value={g}>
-                        {g}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <SortDropdown
+                  label="Genre / Shelf"
+                  stacked
+                  value={genre}
+                  onChange={setGenre}
+                  options={BOOK_GENRES.map((g) => ({ value: g, label: g }))}
+                />
                 <div>
                   <label
                     htmlFor="remote-pdf-cover"
@@ -554,75 +542,47 @@ export function UploadBookModal({ isOpen, onClose, onLoaded }: UploadBookModalPr
               3D Flipbook Preset
             </p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="upload-binding-select"
-                  className="block text-[11px] font-medium text-[var(--ink)]"
-                >
-                  Binding
-                </label>
-                <select
-                  id="upload-binding-select"
-                  value={coverStyle}
-                  onChange={(e) => setCoverStyle(e.target.value as FlipbookCoverStyle)}
-                  className="mt-1 w-full rounded-lg border border-[var(--line)] bg-[var(--paper)] px-2.5 py-1.5 text-xs text-[var(--ink)] focus:border-[var(--accent-ink)] focus:outline-none"
-                >
-                  <option value="hardcover">Hardcover</option>
-                  <option value="softcover">Paperback</option>
-                </select>
-              </div>
-              <div>
-                <label
-                  htmlFor="upload-layout-select"
-                  className="block text-[11px] font-medium text-[var(--ink)]"
-                >
-                  Page Layout
-                </label>
-                <select
-                  id="upload-layout-select"
-                  value={displayMode}
-                  onChange={(e) => setDisplayMode(e.target.value as FlipbookDisplayMode)}
-                  className="mt-1 w-full rounded-lg border border-[var(--line)] bg-[var(--paper)] px-2.5 py-1.5 text-xs text-[var(--ink)] focus:border-[var(--accent-ink)] focus:outline-none"
-                >
-                  <option value="auto">Auto (Responsive)</option>
-                  <option value="double">Double Spread</option>
-                  <option value="single">Single Page</option>
-                </select>
-              </div>
-              <div>
-                <label
-                  htmlFor="upload-direction-select"
-                  className="block text-[11px] font-medium text-[var(--ink)]"
-                >
-                  Direction
-                </label>
-                <select
-                  id="upload-direction-select"
-                  value={direction}
-                  onChange={(e) => setDirection(e.target.value as FlipbookDirection)}
-                  className="mt-1 w-full rounded-lg border border-[var(--line)] bg-[var(--paper)] px-2.5 py-1.5 text-xs text-[var(--ink)] focus:border-[var(--accent-ink)] focus:outline-none"
-                >
-                  <option value="ltr">LTR (Standard)</option>
-                  <option value="rtl">RTL (Manga/Arabic)</option>
-                </select>
-              </div>
-              <div>
-                <label
-                  htmlFor="upload-cover-theme-select"
-                  className="block text-[11px] font-medium text-[var(--ink)]"
-                >
-                  Cover Style
-                </label>
-                <select
-                  id="upload-cover-theme-select"
-                  value={coverTheme}
-                  onChange={(e) => setCoverTheme(e.target.value as FlipbookCoverTheme)}
-                  className="mt-1 w-full rounded-lg border border-[var(--line)] bg-[var(--paper)] px-2.5 py-1.5 text-xs text-[var(--ink)] focus:border-[var(--accent-ink)] focus:outline-none"
-                >
-                  <option value="first-page">PDF First Page</option>
-                  <option value="cloth">Cloth Binding (Title &amp; Author)</option>
-                </select>
-              </div>
+              <SortDropdown<FlipbookCoverStyle>
+                label="Binding"
+                stacked
+                value={coverStyle}
+                onChange={setCoverStyle}
+                options={[
+                  { value: 'hardcover', label: 'Hardcover' },
+                  { value: 'softcover', label: 'Paperback' },
+                ]}
+              />
+              <SortDropdown<FlipbookDisplayMode>
+                label="Page Layout"
+                stacked
+                value={displayMode}
+                onChange={setDisplayMode}
+                options={[
+                  { value: 'auto', label: 'Auto (Responsive)' },
+                  { value: 'double', label: 'Double Spread' },
+                  { value: 'single', label: 'Single Page' },
+                ]}
+              />
+              <SortDropdown<FlipbookDirection>
+                label="Direction"
+                stacked
+                value={direction}
+                onChange={setDirection}
+                options={[
+                  { value: 'ltr', label: 'LTR (Standard)' },
+                  { value: 'rtl', label: 'RTL (Manga/Arabic)' },
+                ]}
+              />
+              <SortDropdown<FlipbookCoverTheme>
+                label="Cover Style"
+                stacked
+                value={coverTheme}
+                onChange={setCoverTheme}
+                options={[
+                  { value: 'first-page', label: 'PDF First Page' },
+                  { value: 'cloth', label: 'Cloth Binding (Title & Author)' },
+                ]}
+              />
             </div>
             <label className="flex cursor-pointer items-center gap-2 text-xs text-[var(--ink)]">
               <input

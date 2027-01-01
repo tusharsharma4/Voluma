@@ -6,9 +6,11 @@ interface SortDropdownProps<T extends string> {
   options: readonly { value: T; label: string }[];
   value: T;
   onChange: (value: T) => void;
+  /** Stacked full-width form field layout (used in modals/forms). */
+  stacked?: boolean;
 }
 
-export function SortDropdown<T extends string>({ label, options, value, onChange }: SortDropdownProps<T>) {
+export function SortDropdown<T extends string>({ label, options, value, onChange, stacked = false }: SortDropdownProps<T>) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const wrapper = useRef<HTMLDivElement>(null);
@@ -27,7 +29,7 @@ export function SortDropdown<T extends string>({ label, options, value, onChange
   return (
     <div
       ref={wrapper}
-      className="voluma-catalog-sort"
+      className={stacked ? `voluma-catalog-sort voluma-field-select${open ? ' is-open' : ''}` : 'voluma-catalog-sort'}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}

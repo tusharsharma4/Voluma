@@ -646,6 +646,102 @@ html.bulb-transition.dark::view-transition-old(root) {
   font-weight: 600;
   color: var(--accent-ink);
 }
+/* Full-width stacked form select variant (works inside modals outside .folio-ui). */
+.voluma-field-select {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: .3rem;
+  width: 100%;
+  position: relative;
+  color: var(--ink);
+}
+.voluma-field-select.is-open { z-index: 40; }
+.voluma-field-select .voluma-sort-label {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+  clip-path: none;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.voluma-field-select .voluma-sort-dropdown { position: relative; width: 100%; }
+.voluma-field-select .voluma-sort-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  width: 100%;
+  height: 2.2rem;
+  padding: 0 .65rem 0 .75rem;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: .78rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 160ms var(--ease), background-color 160ms var(--ease), transform 120ms var(--ease);
+}
+.voluma-field-select .voluma-sort-trigger:hover { background: var(--surface-muted); }
+.voluma-field-select .voluma-sort-trigger:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.voluma-field-select .voluma-sort-trigger:active { transform: scale(0.985); }
+.voluma-field-select .voluma-sort-trigger svg { color: var(--muted); transition: transform 200ms var(--ease); }
+.voluma-field-select .voluma-sort-trigger svg.rotated { transform: rotate(180deg); }
+.voluma-field-select .voluma-sort-menu {
+  position: absolute;
+  top: calc(100% + .35rem);
+  left: 0;
+  right: 0;
+  z-index: 45;
+  min-width: 0;
+  max-height: 14rem;
+  overflow-y: auto;
+  margin: 0;
+  padding: .3rem;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  background: var(--surface);
+  box-shadow: 0 14px 35px rgba(0, 0, 0, 0.16);
+  transform-origin: top center;
+  opacity: 0;
+  transform: scale(0.96) translateY(-4px);
+  pointer-events: none;
+  transition: opacity 150ms var(--ease), transform 170ms var(--ease);
+}
+.voluma-field-select .voluma-sort-menu.open {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  pointer-events: auto;
+}
+.voluma-field-select .voluma-sort-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  width: 100%;
+  padding: .45rem .65rem;
+  border: 0;
+  border-radius: .5rem;
+  background: transparent;
+  font-size: .78rem;
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color 140ms var(--ease);
+}
+.voluma-field-select .voluma-sort-option:hover,
+.voluma-field-select .voluma-sort-option:focus-visible {
+  background: var(--surface-muted);
+  outline: none;
+}
+.voluma-field-select .voluma-sort-option.selected {
+  font-weight: 600;
+  color: var(--accent-ink);
+}
 .folio-ui .voluma-catalog-results { margin: 1.35rem 0 2.25rem; }
 .folio-ui .voluma-catalog-shelves {
   --shelf-frame: #976943;
@@ -1293,6 +1389,11 @@ html.dark .folio-ui .arch-item .arch-book {
 }
 
 @media (max-width: 760px) {
+  .folio-ui .voluma-reading-sort .voluma-sort-menu {
+    left: 0;
+    right: auto;
+    transform-origin: top left;
+  }
   .folio-ui .voluma-home .hero.voluma-arch-hero {
     min-height: clamp(560px, 76svh, 660px);
     padding-bottom: 2.25rem;

@@ -40,7 +40,7 @@ export function EditorialHero({
             Your Shelf, in 3D
           </h1>
           <p className="arch-hero-description">
-            Free classics and your own PDFs, in 2D and 3D.
+            Read any book or your own PDFs in 2D and 3D.
           </p>
           <div className="arch-hero-ctas">
             <button type="button" className="button ink-button magnetic" onClick={onBrowse}>
