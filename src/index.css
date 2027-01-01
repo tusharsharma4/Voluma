@@ -162,6 +162,44 @@ html[data-skel="doc"] .voluma-skel-view--doc {
   display: block;
 }
 
+.voluma-skel-arch-hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: min(74vh, 660px);
+  padding: 2rem 0 3rem;
+}
+.voluma-skel-arch-cards {
+  position: relative;
+  width: 100%;
+  max-width: 60rem;
+  height: 15rem;
+  margin-bottom: 1.5rem;
+}
+.voluma-skel-arch-card {
+  position: absolute;
+  left: 50%;
+  top: 2rem;
+  width: 6.25rem;
+  aspect-ratio: 2 / 3;
+  border-radius: 0.4rem;
+}
+.voluma-skel-arch-1 { transform: translate(-22rem, 6rem) rotate(-52deg) scale(0.84); opacity: 0.55; }
+.voluma-skel-arch-2 { transform: translate(-12rem, 1.8rem) rotate(-26deg) scale(0.92); opacity: 0.8; }
+.voluma-skel-arch-3 { transform: translate(-50%, 0) scale(1); }
+.voluma-skel-arch-4 { transform: translate(5.75rem, 1.8rem) rotate(26deg) scale(0.92); opacity: 0.8; }
+.voluma-skel-arch-5 { transform: translate(15.75rem, 6rem) rotate(52deg) scale(0.84); opacity: 0.55; }
+.voluma-skel-arch-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  width: min(32rem, 92%);
+}
+.voluma-skel-arch-copy .voluma-skel-cta-row { justify-content: center; }
+
 .voluma-skel-hero {
   max-width: 42rem;
   padding: 3rem 0 2rem;

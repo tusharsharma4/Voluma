@@ -1588,12 +1588,17 @@ export default function App() {
       >
         <Suspense
           fallback={
-            <div className="mx-auto max-w-6xl px-4 py-16 text-xs text-[#73716C] dark:text-muted">
-              Loading page…
+            <div className="mx-auto max-w-6xl px-5 py-12">
+              <ShelfSkeleton count={4} label="Loading page…" />
             </div>
           }
         >
-          <Routes location={pageLocation}>
+          <div
+            key={`${pageLocation.pathname}:${pageLocation.pathname === '/' ? activeNav : ''}`}
+            className="voluma-route-stage"
+            data-enter={hasMountedRef.current ? '' : undefined}
+          >
+            <Routes location={pageLocation}>
             <Route
               path="/"
               element={
@@ -1643,7 +1648,8 @@ export default function App() {
               }
             />
             <Route path="*" element={<NotFoundPage />} />
-          </Routes>
+            </Routes>
+          </div>
         </Suspense>
       </AppShell>
       </div>}

@@ -270,7 +270,7 @@ export function AppShell({
       <header className="site-header">
         <span className="scroll-progress" ref={progressRef} aria-hidden="true" />
         <Link className="wordmark" to="/" aria-label="Voluma home" onClick={(event) => selectNav(event, 'home')}>
-          Voluma<i>THE OPEN BOOK LIBRARY</i>
+          Voluma
         </Link>
         <nav id="voluma-navigation" ref={navRef} className={mobileNavOpen ? 'mobile-open' : ''} aria-label="Main navigation" onPointerLeave={() => moveIndicator()} onBlur={() => moveIndicator()}>
           {navItems.map(({ id, label, href }) => (

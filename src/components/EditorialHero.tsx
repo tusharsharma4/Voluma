@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUpRight, BookOpen } from 'lucide-react';
+import { ArrowUpRight, BookOpen } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { BookEntry, LastReadProgress } from '../types/book';
 import { HeroRing } from './home/HeroRing';
@@ -31,35 +31,30 @@ export function EditorialHero({
 
   return (
     <>
-      <section className="hero" id="home" data-scroll-anchor="hero" aria-labelledby="voluma-hero-title">
-        <div className="hero-copy">
-          <div className="eyebrow"><span className="red-dot" /> Free classics · Your own PDFs and TXT files</div>
-          <p className="hero-script">Where books</p>
-          <h1 id="voluma-hero-title"><span className="sr-only">Voluma Library — Where books </span>COME TO LIFE.</h1>
-          <p className="hero-description">
-            Over 100 free classics, plus a shelf for your own books.<br />{' '}
-            Open a PDF or TXT and read it in an interactive 3D book.
+      <section className="hero voluma-arch-hero" id="home" data-scroll-anchor="hero" aria-labelledby="voluma-hero-title">
+        <HeroRing books={spotlightBooks} paused={motionPaused || previewOpen} onOpen={onOpenBook} />
+
+        <div className="arch-hero-copy">
+          <h1 id="voluma-hero-title">
+            <span className="sr-only">Voluma — </span>
+            Your Shelf, in 3D
+          </h1>
+          <p className="arch-hero-description">
+            Free classics and your own PDFs, in 2D and 3D.
           </p>
-          <div className="hero-ctas">
+          <div className="arch-hero-ctas">
             <button type="button" className="button ink-button magnetic" onClick={onBrowse}>
-              Find your next chapter <ArrowUpRight size={17} />
+              Browse books <ArrowUpRight size={16} />
             </button>
-            <button type="button" className="underlined" onClick={onOpenPdf}>
-              Or open your PDF <BookOpen size={16} />
+            <button type="button" className="button outline arch-cta-secondary" onClick={onOpenPdf}>
+              <BookOpen size={15} /> Open PDF
             </button>
           </div>
-        </div>
-        <div className="hero-meta" aria-hidden="true">
-          <span>GOOD BOOKS.<br />UNEXPECTED PLACES.</span>
-          <span>DRAG THE RING · EXPLORE THE LIBRARY <ArrowDown size={14} /></span>
-        </div>
-        <HeroRing books={spotlightBooks} paused={motionPaused || previewOpen} onOpen={onOpenBook} />
-        <div className="hero-bottom">
-          {resume && featured ? (
-            <Link className="underlined" to={`/read/${featured.id}?page=${Math.max(1, resume.currentPage)}`}>
+          {resume && featured && (
+            <Link className="underlined arch-hero-resume" to={`/read/${featured.id}?page=${Math.max(1, resume.currentPage)}`}>
               Continue reading {featured.title}
             </Link>
-          ) : <span>CURATED WITH CURIOSITY. READ WITH FEELING.</span>}
+          )}
         </div>
       </section>
       <HomeMarquee lines={marqueeLines} />
