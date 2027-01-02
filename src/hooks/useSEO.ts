@@ -53,7 +53,7 @@ export function useSEO({
     const baseUrl = getSiteBaseUrl();
     const normalizedPath = canonicalPath.startsWith('/') ? canonicalPath : `/${canonicalPath}`;
     const canonicalUrl = `${baseUrl}${normalizedPath}`;
-    const resolvedOgImage = ogImage || `${baseUrl}/og-image.png`;
+    const resolvedOgImage = ogImage || `${baseUrl}/voluma-og.jpg`;
 
     document.title = title;
     upsertMeta('name', 'description', description);
